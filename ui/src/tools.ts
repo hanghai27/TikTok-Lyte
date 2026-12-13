@@ -513,7 +513,7 @@
       }
 
       window.scrollFeedBy = function (deltaY: number) {
-        var behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+        var behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
         var container = findScrollContainer();
         if (container && typeof container.scrollBy === 'function') {
           var before = container.scrollTop;
@@ -684,6 +684,7 @@
 
       var observer = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
+          if (!(entry.target instanceof HTMLVideoElement)) return;
           var vid = entry.target;
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
             if (activeVideo && activeVideo !== vid) {
@@ -1091,7 +1092,7 @@
       // rehydration caches and signed API endpoints come up empty.
       function probeFiberPayload(id: string, targetUrl: string): string {
         try {
-          var pv = null;
+          var pv: HTMLVideoElement | null = null;
           var allVids = document.querySelectorAll('video');
           for (var vi = 0; vi < allVids.length; vi++) {
             var cand = allVids[vi];
@@ -1508,7 +1509,7 @@
 
       // ── Playback Helpers ─────────────────────────────────────────────────
       window.pauseAllVideos = function () {
-        document.querySelectorAll('video, audio').forEach(function (m) {
+        document.querySelectorAll<HTMLMediaElement>('video, audio').forEach(function (m) {
           if (!m.paused) m.pause();
         });
       };
@@ -1541,8 +1542,8 @@
         if (window.__tiktoklyte_is_dm()) return;
         var v = activeVideo || document.querySelector('video');
         if (!v) {
-          var nextBtn = document.querySelector('[data-e2e="arrow-next"]');
-          var prevBtn = document.querySelector('[data-e2e="arrow-prev"]');
+          var nextBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-next"]');
+          var prevBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-prev"]');
           if (delta > 0 && nextBtn) nextBtn.click();
           else if (delta < 0 && prevBtn) prevBtn.click();
           return;
