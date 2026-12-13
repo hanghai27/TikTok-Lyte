@@ -92,8 +92,6 @@ const CSS = `
 #${HUD_ID}.tt-lyte-busy .tt-lyte-spinner { display: block; }
 #${HUD_ID}.tt-lyte-busy .tt-lyte-icon { display: none; }
 @keyframes tt-lyte-spin { to { transform: rotate(360deg); } }
-/* Never allow per-card download buttons to render (legacy matrix bug). */
-.ttnow-download-btn { display: none !important; }
 `;
 
 const ICON_DOWNLOAD =
