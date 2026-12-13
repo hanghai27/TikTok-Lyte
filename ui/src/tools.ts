@@ -989,9 +989,9 @@
         }
       }
 
-      async async function openNativeDownloader(initialUrl: string = "", targetMedia: HTMLMediaElement | null = null, stage: Element | null = null): Promise<boolean> {
+      async async function openNativeDownloader(initialUrl: string | null = "", targetMedia: Element | null = null, stage: Element | null = null): Promise<boolean> {
         var container = findPostContainerForMedia(targetMedia || stage);
-        var initNorm = normalizeTikTokPostUrl(initialUrl);
+        var initNorm = normalizeTikTokPostUrl(initialUrl || "");
         var detectedUrl = (videoIdFromUrl(initNorm) ? initNorm : '')
           || (targetMedia ? postUrlForMedia(targetMedia) : '')
           || (stage ? postUrlForMedia(stage) : '')
