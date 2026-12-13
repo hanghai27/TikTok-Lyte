@@ -1371,18 +1371,38 @@
         }, wait);
       }
 
-      new MutationObserver(function (mutations) {
+      function cleanupDetachedMedia(node: Node): void {
+        if (!(node instanceof Element)) return;
+        const videos = node instanceof HTMLVideoElement
+          ? [node]
+          : Array.from(node.querySelectorAll<HTMLVideoElement>('video'));
+        videos.forEach(function (video) {
+          observer.unobserve(video);
+          mountGuardReleaseTree(video);
+          if (activeVideo === video) {
+            activeVideo = null;
+            _intendedPlaying = false;
+          }
+        });
+        _playingAudios = _playingAudios.filter(function (audio) { return audio.isConnected; });
+      }
+
+      var stageMutationObserver = new MutationObserver(function (mutations) {
         var needsScan = false;
         for (var i = 0; i < mutations.length; i++) {
+          var removed = mutations[i].removedNodes;
+          for (var r = 0; r < removed.length; r++) {
+            if (!removed[r].isConnected) cleanupDetachedMedia(removed[r]);
+          }
           var added = mutations[i].addedNodes;
           for (var j = 0; j < added.length; j++) {
             var node = added[j];
-            if (node.nodeType !== 1) continue;
+            if (!(node instanceof Element)) continue;
             if (node.id === 'TikTok-Lyte-toast') continue;
-            if (node.tagName === 'VIDEO') {
+            if (node instanceof HTMLVideoElement) {
               setupVideoListeners(node);
               needsScan = true;
-            } else if (node.querySelector) {
+            } else {
               if (node.querySelector('video, img')) needsScan = true;
               if (checkAuthToastNodes(node)) {
                 var handle = getTikTokUserHandle();
@@ -1393,7 +1413,19 @@
           }
         }
         if (needsScan) scheduleStageScan();
-      }).observe(document.documentElement, { childList: true, subtree: true });
+      });
+      stageMutationObserver.observe(document.documentElement, { childList: true, subtree: true });
+
+      window.addEventListener('beforeunload', function () {
+        stageMutationObserver.disconnect();
+        observer.disconnect();
+        if (_scanTimer !== null) clearTimeout(_scanTimer);
+        if (_pollTimer !== null) clearTimeout(_pollTimer);
+        if (window._toastTimeout) clearTimeout(window._toastTimeout);
+        document.querySelectorAll<HTMLVideoElement>('video').forEach(mountGuardReleaseTree);
+        _playingAudios = [];
+        activeVideo = null;
+      }, { once: true });
 
       window.addEventListener('scroll', function () {
         scheduleStageScan();
@@ -1434,26 +1466,26 @@
       window.__resumeIfNeeded = function () {
         if (!_resumeOnVisible) return;
         _resumeOnVisible = false;
-        var v = activeVideo || document.querySelector('video');
-        if (!v) {
-          _playingAudios.forEach(function (a) {
-            if (a.paused) {
-              var p = a.play();
-              if (p && p.catch) p.catch(function () {});
-            }
-          });
-          _playingAudios = [];
-          return;
+        var v = activeVideo || document.querySelector<HTMLVideoElement>('video');
+        if (v) {
+          if (_mutedByHide) {
+            _programmaticAudio = true;
+            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
+            _mutedByHide = false;
+          }
+          if (v.paused) {
+            var p2 = v.play();
+            if (p2 && p2.catch) p2.catch(function () {});
+          }
         }
-        if (_mutedByHide) {
-          _programmaticAudio = true;
-          try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
-          _mutedByHide = false;
-        }
-        if (v.paused) {
-          var p2 = v.play();
-          if (p2 && p2.catch) p2.catch(function () {});
-        }
+        var audiosToResume = _playingAudios.filter(function (audio) { return audio.isConnected; });
+        _playingAudios = [];
+        audiosToResume.forEach(function (audio) {
+          if (audio.paused) {
+            var p = audio.play();
+            if (p && p.catch) p.catch(function () {});
+          }
+        });
       };
 
       window.__tiktoklytePauseReport = function () {
