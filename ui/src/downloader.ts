@@ -194,7 +194,7 @@
       audioSpecPreview.textContent = dims ? `${dims} (${desc})` : desc;
     } else if (item.kind === "video") {
       const codec = fmt?.codecs ? fmt.codecs.toUpperCase() : "";
-      const bitrate = fmt?.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
+      const bitrate = fmt && fmt.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
       const meta = [codec, bitrate].filter(Boolean).join(" \u00b7 ")
         || (currentPost?.ffmpegAvailable ? "AAC 192 kbps \u00b7 MP4 / M4A" : "MP4 stream");
       audioSpecPreview.textContent = dims ? `${dims} (${meta})` : meta;
@@ -380,16 +380,18 @@
       : item.kind === "video"
         ? "MP4"
         : (fmt?.ext || "JPG").toUpperCase();
-    previewTag.textContent = (currentPost?.items?.length || 0) > 1
-      ? `${slideIndex + 1} / ${currentPost.items.length} ${kindTag}`
+    const postItemCount = currentPost?.items.length ?? 0;
+    previewTag.textContent = postItemCount > 1
+      ? `${slideIndex + 1} / ${postItemCount} ${kindTag}`
       : kindTag;
     previewTag.hidden = false;
     const isImageItem = item.kind === "image";
 
     const thumbCandidates = [
       item.thumbnailUrl,
-      ...(item.kind === "image" ? (item.formats || []).map(f => f.videoUrl) : [])
-    ].filter((u, idx, arr) => u && /^https?:\/\//i.test(u) && arr.indexOf(u) === idx);
+      ...(item.kind === "image" ? item.formats.map(f => f.videoUrl) : [])
+    ].filter((url): url is string => typeof url === "string" && /^https?:\/\//i.test(url))
+      .filter((url, index, all) => all.indexOf(url) === index);
     let thumbIdx = 0;
 
     if (thumbCandidates.length) {
@@ -509,8 +511,12 @@
       );
       if (exactIdx >= 0) return exactIdx;
     }
-    if (Number.isInteger(ctx?.itemIndex) && ctx.itemIndex >= 0 && ctx.itemIndex < items.length) {
-      return ctx.itemIndex;
+    const requestedItemIndex = ctx?.itemIndex;
+    if (typeof requestedItemIndex === "number"
+      && Number.isInteger(requestedItemIndex)
+      && requestedItemIndex >= 0
+      && requestedItemIndex < items.length) {
+      return requestedItemIndex;
     }
     const idxMatch = String(rawUrl || "").match(/[?&]img_index=(\d+)/i);
     if (idxMatch) {
@@ -578,7 +584,7 @@
     syncSlideStrip(slideIndex);
     updatePreview(item, slideIndex);
     updateActionButtons();
-    if (!busy && /^Ready:/i.test(statusBox?.textContent || "")) {
+    if (!busy && currentPost && /^Ready:/i.test(statusBox.textContent || "")) {
       setStatus(formatReadyStatus(currentPost, slideIndex), "ok");
     }
   }
@@ -822,7 +828,7 @@
     }
     const activeEl = document.activeElement;
     const activeTag = activeEl?.tagName;
-    const inRange = activeTag === "INPUT" && activeEl?.type === "range";
+    const inRange = activeEl instanceof HTMLInputElement && activeEl.type === "range";
     if (!event.altKey && !event.ctrlKey && !event.metaKey
       && activeTag !== "TEXTAREA" && activeTag !== "SELECT" && (activeTag !== "INPUT" || inRange)) {
       const canZoom = Boolean(previewThumb && currentSlideItem()?.kind === "image");
@@ -887,8 +893,9 @@
           : item.kind === "video"
             ? "MP4"
             : (fmt?.ext || "JPG").toUpperCase();
-        previewTag.textContent = (currentPost?.items?.length || 0) > 1
-          ? `${idx + 1} / ${currentPost.items.length} ${kindTag}`
+        const postItemCount = currentPost?.items.length ?? 0;
+        previewTag.textContent = postItemCount > 1
+          ? `${idx + 1} / ${postItemCount} ${kindTag}`
           : kindTag;
       }
       updatePrimaryButtonForSelection(item, idx);
@@ -991,7 +998,7 @@
         setStatus(result.warning ? `${msg}\nNote: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
       }
     } catch (error) {
-      setStatus(error?.message || String(error), "err");
+      setStatus(getErrorMessage(error), "err");
     } finally {
       activeDownloadMode = "";
       setBusy(false);
