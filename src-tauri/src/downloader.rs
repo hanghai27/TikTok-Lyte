@@ -22,6 +22,7 @@ use std::os::windows::process::CommandExt;
 
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, Url};
+use tokio::sync::oneshot;
 
 mod auth;
 pub use auth::*;
@@ -40,7 +41,7 @@ pub use storage::*;
 use storage::{
     collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_to_path,
     fetch_media_with_fallbacks, media_extension, select_fallback_audio,
-    target_path_in_downloads, validate_or_remove_image, validate_or_remove_mp4,
+    target_path_in_downloads, validate_or_remove_mp4,
 };
 mod transport;
 pub use transport::*;
