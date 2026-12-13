@@ -104,20 +104,6 @@ const LABEL_BUSY = "Đang tải...";
 const LABEL_DONE = "Đã lưu ✓";
 const LABEL_NONE = "Không có video";
 
-interface TiktokLyteTools {
-  openDownloader?: (
-    initialUrl: string | null,
-    targetMedia: Element | null,
-    stage: Element | null
-  ) => Promise<boolean> | boolean;
-}
-
-declare global {
-  interface Window {
-    __tiktoklyteTools?: TiktokLyteTools;
-  }
-}
-
 function ensureStyles(): void {
   if (document.getElementById(HUD_STYLE_ID)) return;
   const style = document.createElement("style");
