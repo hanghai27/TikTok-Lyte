@@ -179,18 +179,18 @@
       };
 
       function getInvoke(): NativeInvoke | null {
-        if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === 'function') {
-          const invoke = window.__TAURI_INTERNALS__.invoke;
-          return (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args);
+        const internalInvoke = window.__TAURI_INTERNALS__?.invoke;
+        if (typeof internalInvoke === 'function') {
+          return (cmd: string, args?: Record<string, unknown>) => internalInvoke(cmd, args);
         }
-        if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
-          const invoke = window.__TAURI__.core.invoke;
-          return (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args);
+        const coreInvoke = window.__TAURI__?.core?.invoke;
+        if (typeof coreInvoke === 'function') {
+          return (cmd: string, args?: Record<string, unknown>) => coreInvoke(cmd, args);
         }
         return null;
       }
 
-      function nativeInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+      function nativeInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
         var fn = getInvoke();
         if (!fn) return Promise.reject(new Error('TikTok-Lyte native bridge unavailable'));
         return fn(cmd, args);
@@ -478,19 +478,19 @@
       }, true);
 
       // ── 3. Smart Scroll Targeting ────────────────────────────────────────
-      var _scrollContainerCache = { el: null, at: 0 };
-      function findScrollContainer() {
+      var _scrollContainerCache: { el: Element | null; at: number } = { el: null, at: 0 };
+      function findScrollContainer(): Element | null {
         var now = Date.now();
         var cached = _scrollContainerCache.el;
         if (cached && cached.isConnected && now - _scrollContainerCache.at < 2000) {
           return cached;
         }
         var candidates = document.querySelectorAll('main, [id*="main-content"], [class*="DivFeed"], [class*="DivList"], [class*="ColumnList"], [data-e2e="recommend-list-item-container"]');
-        var best = null;
+        var best: Element | null = null;
         var bestHeight = 0;
         for (var i = 0; i < candidates.length; i++) {
           var el = candidates[i];
-          var cur = el;
+          var cur: Element | null = el;
           for (var hop = 0; cur && cur !== document.body && cur !== document.documentElement && hop < 5; hop++, cur = cur.parentElement) {
             try {
               var cs = getComputedStyle(cur);
@@ -507,7 +507,7 @@
         return best;
       }
 
-      window.scrollFeedBy = function (deltaY) {
+      window.scrollFeedBy = function (deltaY: number) {
         var behavior = prefersReducedMotion() ? 'auto' : 'smooth';
         var container = findScrollContainer();
         if (container && typeof container.scrollBy === 'function') {
@@ -731,7 +731,7 @@
       }
 
       // ── Downloader Extraction & Bridge ───────────────────────────────────
-      function videoIdFromUrl(url: string): string | null {
+      function videoIdFromUrl(url: string): string {
         var m = String(url || '').match(/\/(?:video|photo)\/(\d{15,22})/i);
         return m ? m[1] : '';
       }
@@ -748,12 +748,12 @@
         return '';
       }
 
-      function findPostContainerForMedia(mediaEl: HTMLMediaElement): Element | null {
+      function findPostContainerForMedia(mediaEl: Element | null): Element | null {
         if (!mediaEl || !mediaEl.closest) return null;
         return mediaEl.closest('[data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="user-post-item"], [class*="DivItemContainer"], [class*="DivBrowserModeContainer"], article') || mediaEl.parentElement;
       }
 
-      function postUrlForMedia(mediaEl: HTMLMediaElement): string | null {
+      function postUrlForMedia(mediaEl: Element | null): string {
         var container = findPostContainerForMedia(mediaEl);
         if (container) {
           var link = container.querySelector('a[href*="/video/"], a[href*="/photo/"]');
@@ -766,14 +766,14 @@
         return videoIdFromUrl(cur) ? cur : '';
       }
 
-      function idFromXgAttribute(val: string | null): string | null {
+      function idFromXgAttribute(val: string | null): string {
         var s = String(val || '').trim();
         if (!s) return '';
         var m = s.match(/(?:^|-)(\d{15,22})$/);
         return m ? m[1] : '';
       }
 
-      function extractVideoIdFromStageDom(stage: Element, mediaEl: HTMLMediaElement, container: Element | null): string | null {
+      function extractVideoIdFromStageDom(stage: Element | null, mediaEl: Element | null, container: Element | null): string {
         var scopes = [stage, mediaEl && mediaEl.parentElement, container];
         for (var s = 0; s < scopes.length; s++) {
           var sc = scopes[s];
@@ -799,7 +799,7 @@
         return '';
       }
 
-      function extractFromRehydration(targetId: string): TikTokApiRecord | null {
+      function extractFromRehydration(targetId: string): string {
         try {
           var u = window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
           var scope = u && u.__DEFAULT_SCOPE__;
@@ -830,7 +830,7 @@
         return '';
       }
 
-      function findReactKeyOnElement(el: Element): string | null {
+      function findReactKeyOnElement(el: Element): string {
         var keys;
         try { keys = Object.keys(el); } catch (_) { return ''; }
         var propsKey = '';
@@ -841,7 +841,7 @@
         return propsKey;
       }
 
-      function extractVideoIdFromReactFiber(anchorEl: Element): string | null {
+      function extractVideoIdFromReactFiber(anchorEl: Element | null): string {
         if (!(anchorEl instanceof Element)) return '';
         try {
           var pickId = function (obj: TikTokApiRecord): string | null {
@@ -878,7 +878,7 @@
         return '';
       }
 
-      function extractFromReactFiber(anchorEl: Element, targetId: string): TikTokApiRecord | null {
+      function extractFromReactFiber(anchorEl: Element | null, targetId: string): string {
         if (!(anchorEl instanceof Element)) return '';
         try {
           var seen = new Set();
@@ -927,7 +927,7 @@
         return '';
       }
 
-      function extractAuthorUsernameFromContainer(container: Element): string | null {
+      function extractAuthorUsernameFromContainer(container: Element | null): string {
         if (!(container instanceof Element)) return '';
         var authorEl = container.querySelector('[data-e2e="video-author-uniqueid"], [data-e2e="browse-username"], a[href^="/@"]');
         if (!authorEl) return '';
@@ -940,7 +940,7 @@
         return raw && raw !== 'i' ? raw : '';
       }
 
-      function extractSeedFromDom(container: Element, mediaEl: HTMLMediaElement, postUrl: string, videoIdOverride: string | null): TikTokApiRecord | null {
+      function extractSeedFromDom(container: Element | null, mediaEl: Element | null, postUrl: string, videoIdOverride: string | null): string {
         var scope = container || (mediaEl && mediaEl.parentElement) || document;
         var items = [];
         var seen = new Set();
@@ -983,7 +983,7 @@
         }
       }
 
-      async function openNativeDownloader(initialUrl = "", targetMedia: HTMLMediaElement | null = null, stage: Element | null = null): Promise<boolean> {
+      async async function openNativeDownloader(initialUrl: string = "", targetMedia: HTMLMediaElement | null = null, stage: Element | null = null): Promise<boolean> {
         var container = findPostContainerForMedia(targetMedia || stage);
         var initNorm = normalizeTikTokPostUrl(initialUrl);
         var detectedUrl = (videoIdFromUrl(initNorm) ? initNorm : '')
@@ -1084,7 +1084,7 @@
       // Mine the live React tree / DOM around the playing video. The fiber
       // holds the full aweme object (playAddr, bitrateInfo, author) even when
       // rehydration caches and signed API endpoints come up empty.
-      function probeFiberPayload(id: string, targetUrl: string): Promise<TikTokApiRecord | null> {
+      function probeFiberPayload(id: string, targetUrl: string): string {
         try {
           var pv = null;
           var allVids = document.querySelectorAll('video');
@@ -1106,7 +1106,7 @@
       // Fetch text with a hard deadline — the Rust probe budget is 15s and
       // sequential fetches must share ONE budget instead of each getting its
       // own timeout (worst case used to be 7+6=13s plus invoke latency).
-      function fetchTextWithTimeout(url: string, ms: number, deadline: number): Promise<string | null> {
+      function fetchTextWithTimeout(url: string, ms: number, deadline: number): Promise<string> {
         return new Promise(function (resolve) {
           var remaining = deadline ? (deadline - Date.now()) : ms;
           if (remaining <= 200) { resolve(''); return; }
@@ -1134,7 +1134,7 @@
 
       // Try a same-origin JSON endpoint, ingest it into the item cache, and
       // return whichever payload looks useful (cached aweme or raw body).
-      async function probeApiEndpoint(url: string, id: string, deadline: number): Promise<TikTokApiRecord | null> {
+      async function probeApiEndpoint(url: string, id: string, deadline: number): Promise<string> {
         var txt = await fetchTextWithTimeout(url, 5000, deadline);
         if (!txt) return '';
         try { ingestTikTokJsonText(txt); } catch (_) {}
