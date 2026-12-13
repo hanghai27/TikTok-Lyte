@@ -93,10 +93,10 @@ declare global {
     };
     __ttnowFetchHooked?: boolean;
     __ttnowXhrHooked?: boolean;
-    __tiktoklyteEngineStarted: boolean;
+    __tiktoklyteEngineStarted?: boolean;
     __tiktoklyte_is_dm: () => boolean;
     __tiktoklyteTools: TiktokLyteTools;
-    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<void>;
+    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<boolean>;
     __tiktoklyteActiveVideo: () => HTMLVideoElement | null;
     __tiktoklyteStartupTick: () => void;
     __tiktoklyteEnsureForegroundAudio: () => string;
