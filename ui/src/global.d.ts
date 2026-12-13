@@ -78,8 +78,8 @@ declare global {
     __tiktoklyteLoadDownloaderContext?: () => Promise<void>;
   }
   interface TiktokLyteTools {
-    openDownloader: (initialUrl?: string, targetMedia?: HTMLMediaElement | null, stage?: Element | null) => Promise<boolean>;
-    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<boolean>;
+    openDownloader?: (initialUrl: string | null, targetMedia: Element | null, stage: Element | null) => Promise<boolean> | boolean;
+    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
   }
 
   interface Window {
@@ -95,8 +95,8 @@ declare global {
     __ttnowXhrHooked?: boolean;
     __tiktoklyteEngineStarted?: boolean;
     __tiktoklyte_is_dm: () => boolean;
-    __tiktoklyteTools: TiktokLyteTools;
-    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<boolean>;
+    __tiktoklyteTools?: TiktokLyteTools;
+    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
     __tiktoklyteActiveVideo: () => HTMLVideoElement | null;
     __tiktoklyteStartupTick: () => void;
     __tiktoklyteEnsureForegroundAudio: () => string;
