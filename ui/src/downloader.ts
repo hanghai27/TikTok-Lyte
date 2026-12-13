@@ -1005,7 +1005,8 @@
   }
   downloadBundleBtn.addEventListener("click", () => runDownload("bundle"));
 
-  const tauriEvent = window.__TAURI__?.event;\n  if (typeof tauriEvent?.listen === "function") {
+  const tauriEvent = window.__TAURI__?.event;
+  if (typeof tauriEvent?.listen === "function") {
     // Tauri listeners are native registrations: release them when this WebView
     // navigates or reloads, including while the async registration is pending.
     let progressPageUnloading = false;
