@@ -989,7 +989,17 @@
   downloadBundleBtn.addEventListener("click", () => runDownload("bundle"));
 
   if (typeof window.__TAURI__?.event?.listen === "function") {
-    window.__TAURI__.event.listen("downloader-progress", event => {
+    // Tauri listeners are native registrations: release them when this WebView
+    // navigates or reloads, including while the async registration is pending.
+    let progressPageUnloading = false;
+    let unlistenProgress = null;
+    window.addEventListener("beforeunload", () => {
+      progressPageUnloading = true;
+      unlistenProgress?.();
+      unlistenProgress = null;
+    }, { once: true });
+
+    void window.__TAURI__.event.listen("downloader-progress", event => {
       const payload = event?.payload || {};
 
       // Single-file byte progress: "12.4 MB \u2014 3.8 MB/s" (total unknown, bar hidden).
@@ -1015,6 +1025,9 @@
         setProgress(completed, total);
         setStatus(`Saving full post (${completed}/${total} items)...`);
       }
+    }).then(unlisten => {
+      if (progressPageUnloading) unlisten();
+      else unlistenProgress = unlisten;
     }).catch(() => {});
   }
 
