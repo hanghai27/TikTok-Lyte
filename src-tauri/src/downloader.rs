@@ -39,28 +39,38 @@ struct DownloadProgressSink {
     window_label: String,
 }
 
-static PROGRESS_SINK: Mutex<Option<DownloadProgressSink>> = Mutex::new(None);
+static PROGRESS_SINK: Mutex<Option<(u64, DownloadProgressSink)>> = Mutex::new(None);
+static PROGRESS_SINK_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// RAII registration of the byte-progress sink; clears on drop (any return path).
-struct ProgressSinkGuard;
+/// RAII registration of the byte-progress sink; clears only its own registration.
+struct ProgressSinkGuard {
+    token: u64,
+}
 
 impl ProgressSinkGuard {
     fn register(app: &AppHandle, window_label: &str) -> Self {
+        let token = PROGRESS_SINK_SEQ.fetch_add(1, Ordering::Relaxed);
         *PROGRESS_SINK
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(DownloadProgressSink {
-            app: app.clone(),
-            window_label: window_label.to_string(),
-        });
-        Self
+            .unwrap_or_else(|e| e.into_inner()) = Some((
+            token,
+            DownloadProgressSink {
+                app: app.clone(),
+                window_label: window_label.to_string(),
+            },
+        ));
+        Self { token }
     }
 }
 
 impl Drop for ProgressSinkGuard {
     fn drop(&mut self) {
-        *PROGRESS_SINK
+        let mut slot = PROGRESS_SINK
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+            .unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_some_and(|(token, _)| *token == self.token) {
+            *slot = None;
+        }
     }
 }
 
@@ -2889,7 +2899,8 @@ fn run_curl_download(
     let sink = PROGRESS_SINK
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .clone();
+        .as_ref()
+        .map(|(_, sink)| sink.clone());
     let mut child = spawn_curl_child(cmd, url, cookie_header)?;
     if let Some(sink) = sink {
         let mut last_bytes = 0u64;
