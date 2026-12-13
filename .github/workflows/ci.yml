@@ -33,8 +33,19 @@ jobs:
       - name: Type-check and build frontend
         run: npm run build
 
+      - name: Upload generated frontend assets for Rust checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-frontend-build
+          path: |
+            frontend/
+            src-tauri/inject.js
+          if-no-files-found: error
+          retention-days: 1
+
   rust:
     name: Rust formatting, lint and tests
+    needs: frontend
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -53,6 +64,12 @@ jobs:
         run: |
           mkdir -p tools
           touch tools/ffmpeg.exe
+
+      - name: Download generated frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: tauri-frontend-build
+          path: .
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
