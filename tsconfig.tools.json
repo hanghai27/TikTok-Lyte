@@ -3,7 +3,7 @@
   "compilerOptions": {
     "noEmit": true,
     "noImplicitAny": false,
-    "strictNullChecks": false,
+    "strictNullChecks": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
