@@ -381,13 +381,14 @@
           root.appendChild(t);
         }
         if (!t) return;
-        t.textContent = msg;
-        t.style.opacity = '1';
-        t.style.transform = 'translateX(-50%) translateY(0)';
+        const toast = t;
+        toast.textContent = msg;
+        toast.style.opacity = '1';
+        toast.style.transform = 'translateX(-50%) translateY(0)';
         clearTimeout(window._toastTimeout);
         window._toastTimeout = setTimeout(function () {
-          t.style.opacity = '0';
-          t.style.transform = 'translateX(-50%) translateY(8px)';
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateX(-50%) translateY(8px)';
         }, 2200);
       }
       window.showToast = showToast;
@@ -920,7 +921,7 @@
           for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
-            var fib = el[fKey];
+            var fib = (el as unknown as Record<string, any>)[fKey];
             if (fKey.indexOf('__reactProps$') === 0) {
               var pHit = bfs(fib);
               if (pHit) return JSON.stringify(pHit);
@@ -955,7 +956,8 @@
         var vids = scope.querySelectorAll('video');
         for (var i = 0; i < vids.length; i++) {
           var v = vids[i];
-          var src = v.currentSrc || v.src || (v.querySelector('source') && v.querySelector('source').src) || '';
+          var source = v.querySelector<HTMLSourceElement>('source');
+          var src = v.currentSrc || v.src || source?.src || '';
           if (src && /^https?:\/\//i.test(src) && !seen.has(src)) {
             seen.add(src);
             items.push({ kind: 'video', thumbnailUrl: v.poster || '', urls: [src] });
@@ -1719,7 +1721,7 @@
         var activeTag = ae?.tagName || '';
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'BUTTON' || activeTag === 'SELECT'
           || (ae && (ae.isContentEditable || (ae.getAttribute && ae.getAttribute('contenteditable') === 'true')))) {
-          if (e.key === 'Escape') { try { ae.blur(); } catch (_) {} }
+          if (e.key === 'Escape') { try { ae?.blur(); } catch (_) {} }
           return;
         }
 
