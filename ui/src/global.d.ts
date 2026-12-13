@@ -77,4 +77,59 @@ declare global {
     };
     __tiktoklyteLoadDownloaderContext?: () => Promise<void>;
   }
+  interface TiktokLyteTools {
+    openDownloader: (initialUrl?: string, targetMedia?: HTMLMediaElement | null, stage?: Element | null) => Promise<void>;
+    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<void>;
+  }
+
+  interface Window {
+    // TikTok's page-owned state is undocumented and changes independently of this app.
+    __UNIVERSAL_DATA_FOR_REHYDRATION__?: Record<string, any>;
+    SIGI_STATE?: Record<string, any>;
+    __INITIAL_STATE__?: Record<string, any>;
+
+    __TAURI_INTERNALS__?: {
+      invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+    };
+    __ttnowFetchHooked?: boolean;
+    __ttnowXhrHooked?: boolean;
+    __tiktoklyteEngineStarted?: boolean;
+    __tiktoklyte_is_dm?: () => boolean;
+    __tiktoklyteTools?: TiktokLyteTools;
+    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<void>;
+    __tiktoklyteActiveVideo?: HTMLVideoElement | null;
+    __tiktoklyteStartupTick?: number;
+    __tiktoklyteEnsureForegroundAudio?: () => void;
+    __tiktoklytePauseReport?: () => string;
+    __onWindowHidden?: () => void;
+    __resumeIfNeeded?: () => void;
+    __tiktoklyte_open?: (url: string) => void;
+    __tiktoklyte_typing?: boolean;
+    autoScrollEnabled?: boolean;
+    _toastTimeout?: number;
+    showToast?: (message: string) => void;
+    toggleAutoScroll?: () => void;
+    scrollFeedBy?: (deltaY: number) => void;
+    pauseAllVideos?: () => void;
+    togglePlayPause?: () => void;
+    toggleMute?: () => void;
+    seekBy?: (delta: number) => void;
+    togglePip?: () => void;
+    captureFrame?: () => void;
+    copyCurrentUrl?: () => void;
+  }
+
+  interface XMLHttpRequest {
+    _ttnowUrl?: string | URL;
+    _ttnowLoadBound?: boolean;
+  }
+
+  interface HTMLVideoElement {
+    __ttnowGuardAbort?: AbortController;
+    __ttnowGuardGen?: number;
+    __ttnowGuardHost?: HTMLElement | null;
+    __ttnowGuardSrc?: string;
+    __ttnowGuardTimedOut?: boolean;
+    __ttnowGuardTimer?: number;
+  }
 }
