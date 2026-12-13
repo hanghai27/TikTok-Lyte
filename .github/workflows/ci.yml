@@ -49,6 +49,11 @@ jobs:
             librsvg2-dev \
             patchelf
 
+      - name: Prepare placeholder FFmpeg resource for compile-only checks
+        run: |
+          mkdir -p tools
+          touch tools/ffmpeg.exe
+
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
