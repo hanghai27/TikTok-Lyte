@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Copyright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
 // TikTok-Lyte — Desktop Engine & Downloader Integration (v2.2.0)
 // Licensed under the MIT License.
