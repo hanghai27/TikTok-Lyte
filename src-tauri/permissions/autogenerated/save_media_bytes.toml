@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-media-bytes"
+description = "Enables the save_media_bytes command without any pre-configured scope."
+commands.allow = ["save_media_bytes"]
+
+[[permission]]
+identifier = "deny-save-media-bytes"
+description = "Denies the save_media_bytes command without any pre-configured scope."
+commands.deny = ["save_media_bytes"]

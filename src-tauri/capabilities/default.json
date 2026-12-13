@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2/capability",
+  "identifier": "default",
+  "description": "Local splash/bootstrap permissions for TikTok-Lyte main + settings windows",
+  "windows": ["main", "settings"],
+  "permissions": [
+    "core:default",
+    "allow-open-external-url",
+    "allow-jump-to-external",    "allow-settings-get",
+    "allow-settings-set",
+    "allow-open-settings",
+    "allow-sync-check",
+    "allow-update-check"
+  ]
+}

@@ -1,0 +1,64 @@
+[package]
+name = "tiktok-lyte"
+version = "2.2.0"
+description = "Lightweight TikTok desktop client built with Tauri v2."
+authors = ["5evenTeam"]
+license = "MIT"
+repository = "https://github.com/5evenTeam/tiktok-desktop"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "TikTok-Lyte"
+path = "src/main.rs"
+
+[features]
+devtools = ["tauri/devtools"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+thiserror = "1"
+open = "5.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+# Windows-only: Core Audio session mute/unmute/branding for the process tree (audio.rs),
+# DWM window geometry (geometry.rs), and WebView2 suspend/resume (webview_sleep.rs).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_UI_WindowsAndMessaging",
+] }
+webview2-com = "=0.38.2"
+
+# Linux-only: WebKitGTK runtime tuning and DRI3 probe (lib.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2"
+x11-dl = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

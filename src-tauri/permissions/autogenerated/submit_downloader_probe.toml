@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-submit-downloader-probe"
+description = "Enables the submit_downloader_probe command without any pre-configured scope."
+commands.allow = ["submit_downloader_probe"]
+
+[[permission]]
+identifier = "deny-submit-downloader-probe"
+description = "Denies the submit_downloader_probe command without any pre-configured scope."
+commands.deny = ["submit_downloader_probe"]
