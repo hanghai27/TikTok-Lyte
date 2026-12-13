@@ -37,10 +37,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install frontend dependencies & generate bundles
-        run: |
-          npm ci
-          npm run build:app
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Generate frontend bundles
+        run: npm run build:app
 
       - name: Download ffmpeg for bundling
         # tools/ffmpeg.exe is gitignored (post-install artifact) — the Tauri
@@ -132,10 +133,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install frontend dependencies & build
-        run: |
-          npm ci
-          npm run build:app
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend bundles
+        run: npm run build:app
 
       - name: Placeholder ffmpeg resource (no bundling on macOS job)
         # tauri.conf.json lists ../tools/ffmpeg.exe as a bundle resource.
@@ -213,10 +215,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install frontend dependencies & build
-        run: |
-          npm ci
-          npm run build:app
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend bundles
+        run: npm run build:app
 
       - name: Placeholder ffmpeg resource (no bundling on Linux job)
         run: mkdir -p tools && touch tools/ffmpeg.exe
