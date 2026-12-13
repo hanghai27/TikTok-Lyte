@@ -78,8 +78,8 @@ declare global {
     __tiktoklyteLoadDownloaderContext?: () => Promise<void>;
   }
   interface TiktokLyteTools {
-    openDownloader: (initialUrl?: string, targetMedia?: HTMLMediaElement | null, stage?: Element | null) => Promise<void>;
-    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<void>;
+    openDownloader: (initialUrl?: string, targetMedia?: HTMLMediaElement | null, stage?: Element | null) => Promise<boolean>;
+    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<boolean>;
   }
 
   interface Window {
@@ -93,30 +93,30 @@ declare global {
     };
     __ttnowFetchHooked?: boolean;
     __ttnowXhrHooked?: boolean;
-    __tiktoklyteEngineStarted?: boolean;
-    __tiktoklyte_is_dm?: () => boolean;
-    __tiktoklyteTools?: TiktokLyteTools;
-    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<void>;
-    __tiktoklyteActiveVideo?: HTMLVideoElement | null;
-    __tiktoklyteStartupTick?: number;
-    __tiktoklyteEnsureForegroundAudio?: () => void;
-    __tiktoklytePauseReport?: () => string;
-    __onWindowHidden?: () => void;
-    __resumeIfNeeded?: () => void;
-    __tiktoklyte_open?: (url: string) => void;
-    __tiktoklyte_typing?: boolean;
-    autoScrollEnabled?: boolean;
-    _toastTimeout?: number;
-    showToast?: (message: string) => void;
-    toggleAutoScroll?: () => void;
-    scrollFeedBy?: (deltaY: number) => void;
-    pauseAllVideos?: () => void;
-    togglePlayPause?: () => void;
-    toggleMute?: () => void;
-    seekBy?: (delta: number) => void;
-    togglePip?: () => void;
-    captureFrame?: () => void;
-    copyCurrentUrl?: () => void;
+    __tiktoklyteEngineStarted: boolean;
+    __tiktoklyte_is_dm: () => boolean;
+    __tiktoklyteTools: TiktokLyteTools;
+    probePostForDownloader: (requestId: string, targetUrl: string) => Promise<void>;
+    __tiktoklyteActiveVideo: () => HTMLVideoElement | null;
+    __tiktoklyteStartupTick: () => void;
+    __tiktoklyteEnsureForegroundAudio: () => string;
+    __tiktoklytePauseReport: () => string;
+    __onWindowHidden: () => void;
+    __resumeIfNeeded: () => void;
+    __tiktoklyte_open: (url: string) => void;
+    __tiktoklyte_typing: boolean;
+    autoScrollEnabled: boolean;
+    _toastTimeout: number;
+    showToast: (message: string) => void;
+    toggleAutoScroll: () => void;
+    scrollFeedBy: (deltaY: number) => void;
+    pauseAllVideos: () => void;
+    togglePlayPause: () => void;
+    toggleMute: () => void;
+    seekBy: (delta: number) => void;
+    togglePip: () => void;
+    captureFrame: () => void;
+    copyCurrentUrl: () => void;
   }
 
   interface XMLHttpRequest {
@@ -125,7 +125,7 @@ declare global {
   }
 
   interface HTMLVideoElement {
-    __ttnowGuardAbort?: AbortController;
+    __ttnowGuardAbort?: AbortController | null;
     __ttnowGuardGen?: number;
     __ttnowGuardHost?: HTMLElement | null;
     __ttnowGuardSrc?: string;
