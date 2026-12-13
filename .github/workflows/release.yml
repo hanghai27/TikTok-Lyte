@@ -4,6 +4,17 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'src-tauri/**'
+      - 'src/**'
+      - 'ui/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite*.config.ts'
+      - 'tsconfig*.json'
   workflow_dispatch:
     inputs:
       tag:
@@ -19,6 +30,7 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
   NODE_VERSION: '26'
+  BUILD_TAG: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || inputs.tag || github.ref_name }}
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────
@@ -39,9 +51,6 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
-
-      - name: Generate frontend bundles
-        run: npm run build:app
 
       - name: Download ffmpeg for bundling
         # tools/ffmpeg.exe is gitignored (post-install artifact) — the Tauri
@@ -79,7 +88,7 @@ jobs:
       - name: Collect artifacts & generate checksums
         shell: pwsh
         run: |
-          $tag = "${{ inputs.tag || github.ref_name }}"
+          $tag = "${{ env.BUILD_TAG }}"
           New-Item -ItemType Directory -Force -Path release-files | Out-Null
 
           # 1. Portable single-file exe
@@ -136,8 +145,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build frontend bundles
-        run: npm run build:app
+      - name: Type-check and build frontend bundles
+        run: npm run build
 
       - name: Placeholder ffmpeg resource (no bundling on macOS job)
         # tauri.conf.json lists ../tools/ffmpeg.exe as a bundle resource.
@@ -171,7 +180,7 @@ jobs:
 
       - name: Create Universal Binary with lipo
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           BIN_NAME="TikTok-Lyte"
           lipo -create \
             "src-tauri/target/x86_64-apple-darwin/release/${BIN_NAME}" \
@@ -180,12 +189,12 @@ jobs:
 
       - name: Verify Universal Binary Architecture
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           lipo -info "TikTok-Lyte_${TAG}_macos-universal"
 
       - name: Make executable & checksum
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           BIN="TikTok-Lyte_${TAG}_macos-universal"
           chmod +x "$BIN"
           shasum -a 256 "$BIN" > checksums-macos.txt
@@ -195,7 +204,7 @@ jobs:
         with:
           name: release-macos
           path: |
-            TikTok-Lyte_${{ inputs.tag || github.ref_name }}_macos-universal
+            TikTok-Lyte_${{ env.BUILD_TAG }}_macos-universal
             checksums-macos.txt
           retention-days: 7
 
@@ -218,8 +227,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build frontend bundles
-        run: npm run build:app
+      - name: Type-check and build frontend bundles
+        run: npm run build
 
       - name: Placeholder ffmpeg resource (no bundling on Linux job)
         run: mkdir -p tools && touch tools/ffmpeg.exe
@@ -254,7 +263,7 @@ jobs:
 
       - name: Package & checksum
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           BIN_NAME="TikTok-Lyte"
           SRC="src-tauri/target/release/${BIN_NAME}"
           DST="TikTok-Lyte_${TAG}_linux-x86_64"
@@ -267,7 +276,7 @@ jobs:
         with:
           name: release-linux
           path: |
-            TikTok-Lyte_${{ inputs.tag || github.ref_name }}_linux-x86_64
+            TikTok-Lyte_${{ env.BUILD_TAG }}_linux-x86_64
             checksums-linux.txt
           retention-days: 7
 
@@ -275,6 +284,7 @@ jobs:
   # Publish GitHub Release (Consolidated Multi-Platform)
   # ─────────────────────────────────────────────────────────────────────────
   release:
+    if: github.event_name != 'pull_request'
     name: 🚀 Publish GitHub Release
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
@@ -295,7 +305,7 @@ jobs:
 
       - name: Resolve tag name
         id: tag
-        run: echo "value=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+        run: echo "value=${{ env.BUILD_TAG }}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
