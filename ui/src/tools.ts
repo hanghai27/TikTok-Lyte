@@ -380,6 +380,7 @@
             'text-overflow: ellipsis;';
           root.appendChild(t);
         }
+        if (!t) return;
         t.textContent = msg;
         t.style.opacity = '1';
         t.style.transform = 'translateX(-50%) translateY(0)';
@@ -540,7 +541,7 @@
       function isDarkSurface(color: string): boolean {
         var m = color && color.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
         if (!m) return false;
-        return (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) <= 40;
+        return (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) <= 40;
       }
 
       function mountGuardRelease(el: Element | null): void {
@@ -762,7 +763,7 @@
       function postUrlForMedia(mediaEl: Element | null): string {
         var container = findPostContainerForMedia(mediaEl);
         if (container) {
-          var link = container.querySelector('a[href*="/video/"], a[href*="/photo/"]');
+          var link = container.querySelector<HTMLAnchorElement>('a[href*="/video/"], a[href*="/photo/"]');
           if (link && link.href) {
             var u = normalizeTikTokPostUrl(link.href);
             if (videoIdFromUrl(u)) return u;
@@ -784,7 +785,7 @@
         for (var s = 0; s < scopes.length; s++) {
           var sc = scopes[s];
           if (!(sc instanceof Element)) continue;
-          var link = sc.querySelector('a[href*="/video/"], a[href*="/photo/"]');
+          var link = sc.querySelector<HTMLAnchorElement>('a[href*="/video/"], a[href*="/photo/"]');
           if (link && link.href) {
             var lid = videoIdFromUrl(link.href);
             if (lid) return lid;
@@ -866,10 +867,10 @@
             }
             return '';
           };
-          for (var el = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
+          for (var el: Element | null = anchorEl; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
-            var fib = el[fKey];
+            var fib = (el as unknown as Record<string, any>)[fKey];
             if (fKey.indexOf('__reactProps$') === 0) {
               var direct = pickId(fib);
               if (direct) return direct;
@@ -900,6 +901,7 @@
             var count = 0;
             while (q.length && count < 100) {
               var cur = q.shift();
+              if (!cur) continue;
               var v = cur.v;
               if (!v || typeof v !== 'object' || v === window || seen.has(v) || cur.d > 6) continue;
               seen.add(v);
@@ -933,8 +935,8 @@
         return '';
       }
 
-      function extractAuthorUsernameFromContainer(container: Element | null): string {
-        if (!(container instanceof Element)) return '';
+      function extractAuthorUsernameFromContainer(container: ParentNode | null): string {
+        if (!container || typeof container.querySelector !== 'function') return '';
         var authorEl = container.querySelector('[data-e2e="video-author-uniqueid"], [data-e2e="browse-username"], a[href^="/@"]');
         if (!authorEl) return '';
         var href = authorEl.getAttribute && authorEl.getAttribute('href');
@@ -947,7 +949,7 @@
       }
 
       function extractSeedFromDom(container: Element | null, mediaEl: Element | null, postUrl: string, videoIdOverride: string | null): string {
-        var scope = container || (mediaEl && mediaEl.parentElement) || document;
+        var scope: ParentNode = container || mediaEl?.parentElement || document;
         var items = [];
         var seen = new Set();
         var vids = scope.querySelectorAll('video');
@@ -989,7 +991,7 @@
         }
       }
 
-      async async function openNativeDownloader(initialUrl: string | null = "", targetMedia: Element | null = null, stage: Element | null = null): Promise<boolean> {
+      async function openNativeDownloader(initialUrl: string | null = "", targetMedia: Element | null = null, stage: Element | null = null): Promise<boolean> {
         var container = findPostContainerForMedia(targetMedia || stage);
         var initNorm = normalizeTikTokPostUrl(initialUrl || "");
         var detectedUrl = (videoIdFromUrl(initNorm) ? initNorm : '')
@@ -1060,7 +1062,7 @@
           });
           return true;
         } catch (err) {
-          var reason = (err && (err.message || (typeof err === 'string' ? err : String(err)))) || '';
+          var reason = err instanceof Error ? err.message : (typeof err === 'string' ? err : String(err));
           try { console.error('[TikTok-Lyte] open_downloader_window failed:', err); } catch (_) {}
           showToast(reason
             ? ('Could not open TikTok-Lyte Downloader: ' + reason)
@@ -1119,7 +1121,7 @@
           if (ms > remaining) ms = remaining;
           var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
           var done = false;
-          var finish = function (val) {
+          var finish = function (val: string) {
             if (done) return;
             done = true;
             clearTimeout(timer);
@@ -1210,8 +1212,8 @@
       var _suppressClickWrap: Element | null = null;
 
       function findEdgeButtons(wrap: Element, r: DOMRect): { next: HTMLButtonElement; prev: HTMLButtonElement } | null {
-        var buttons = wrap.querySelectorAll('button');
-        var leftBtn = null, rightBtn = null;
+        var buttons = wrap.querySelectorAll<HTMLButtonElement>('button');
+        var leftBtn: HTMLButtonElement | null = null, rightBtn: HTMLButtonElement | null = null;
         for (var j = 0; j < buttons.length; j++) {
           var br = buttons[j].getBoundingClientRect();
           if (br.width === 0 || br.height === 0) continue;
@@ -1224,10 +1226,10 @@
         return (leftBtn && rightBtn) ? { next: rightBtn, prev: leftBtn } : null;
       }
 
-      function findCarouselTrack(wrap: Element): Element | null {
-        var t = wrap.querySelector('[style*="transform"]');
+      function findCarouselTrack(wrap: Element): HTMLElement | null {
+        var t = wrap.querySelector<HTMLElement>('[style*="transform"]');
         if (t && t.querySelectorAll('img').length >= 2) return t;
-        var cands = wrap.querySelectorAll('div');
+        var cands = wrap.querySelectorAll<HTMLDivElement>('div');
         for (var i = 0; i < cands.length; i++) {
           var c = cands[i];
           if (c.querySelectorAll('img').length >= 2 && (c.style.transform || c.style.transition)) return c;
@@ -1250,11 +1252,11 @@
       }
 
       function findPhotoContext(target: Element): PhotoContext | null {
-        var el = target;
+        var el: Element | null = target;
         for (var depth = 0; el && depth < 8; depth++, el = el.parentElement) {
           if (!el.querySelectorAll || el === document.body || el === document.documentElement) continue;
-          var next = el.querySelector('[data-e2e="arrow-next"]');
-          var prev = el.querySelector('[data-e2e="arrow-prev"]');
+          var next = el.querySelector<HTMLButtonElement>('[data-e2e="arrow-next"]');
+          var prev = el.querySelector<HTMLButtonElement>('[data-e2e="arrow-prev"]');
           if (next && prev) {
             return { wrap: el, next: next, prev: prev, track: findCarouselTrack(el), single: false };
           }
@@ -1606,7 +1608,7 @@
       }
 
       window.captureFrame = function () {
-        var v = activeVideo || document.querySelector('video');
+        const v = activeVideo || document.querySelector<HTMLVideoElement>('video');
         if (!v || !v.videoWidth || !v.videoHeight) {
           showToast('No video frame available');
           return;
@@ -1615,7 +1617,9 @@
           var c = document.createElement('canvas');
           c.width = v.videoWidth;
           c.height = v.videoHeight;
-          c.getContext('2d').drawImage(v, 0, 0);
+          const context = c.getContext('2d');
+          if (!context) throw new Error('Canvas 2D context is unavailable');
+          context.drawImage(v, 0, 0);
           triggerPngDownload(c.toDataURL('image/png'));
         } catch (_) {
           // CORS-tainted video element fallback: retry via temporary CORS-enabled clone at currentTime
@@ -1649,7 +1653,9 @@
                 var c2 = document.createElement('canvas');
                 c2.width = tmp.videoWidth || v.videoWidth;
                 c2.height = tmp.videoHeight || v.videoHeight;
-                c2.getContext('2d').drawImage(tmp, 0, 0);
+                const context = c2.getContext('2d');
+                if (!context) throw new Error('Canvas 2D context is unavailable');
+                context.drawImage(tmp, 0, 0);
                 triggerPngDownload(c2.toDataURL('image/png'));
               } catch (_) {
                 showToast('Frame capture blocked by TikTok CORS');
@@ -1709,8 +1715,8 @@
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (window.__tiktoklyte_typing) return;
 
-        var ae = document.activeElement;
-        var activeTag = ae ? ae.tagName : '';
+        var ae = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        var activeTag = ae?.tagName || '';
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'BUTTON' || activeTag === 'SELECT'
           || (ae && (ae.isContentEditable || (ae.getAttribute && ae.getAttribute('contenteditable') === 'true')))) {
           if (e.key === 'Escape') { try { ae.blur(); } catch (_) {} }
@@ -1743,7 +1749,7 @@
       });
 
       function isTextField(el: Element | null): boolean {
-        return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+        return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el instanceof HTMLElement && el.isContentEditable));
       }
       window.addEventListener('keydown', function () {
         if (isTextField(document.activeElement)) {
@@ -1751,7 +1757,7 @@
         }
       }, true);
       window.addEventListener('focusout', function (e) {
-        if (isTextField(e.target) && !isTextField(document.activeElement)) {
+        if (isTextField(asElement(e.target)) && !isTextField(asElement(document.activeElement))) {
           window.__tiktoklyte_typing = false;
         }
       }, true);
@@ -1827,10 +1833,10 @@
 
       // ── 8. Global External Link Opener ───────────────────────────────────
       window.__tiktoklyte_open = function (url) {
-        var fn = getInvoke();
-        if (fn) {
-          fn('open_external_url', { url: url }).catch(function () {
-            fn('jump_to_external', { url: url }).catch(function () {
+        const invoke = getInvoke();
+        if (invoke) {
+          invoke('open_external_url', { url: url }).catch(function () {
+            invoke('jump_to_external', { url: url }).catch(function () {
               window.open(url, '_blank');
             });
           });
@@ -1841,7 +1847,8 @@
 
       // ── 9. Link-Aware External Handler ───────────────────────────────────
       document.addEventListener('click', function (e) {
-        var a = e.target && e.target.closest ? e.target.closest('a') : null;
+        var target = asElement(e.target);
+        var a = target?.closest<HTMLAnchorElement>('a') || null;
         if (!a) return;
         var href = a.getAttribute('href') || a.href || '';
         if (!href || href.indexOf('#') === 0 || href.indexOf('javascript:') === 0) return;
