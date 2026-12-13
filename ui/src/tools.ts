@@ -5,6 +5,29 @@
 (function () {
   'use strict';
 
+  type TikTokApiRecord = Record<string, any>;
+  type NativeInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+  interface PhotoContext {
+    wrap: Element;
+    next: HTMLButtonElement | null;
+    prev: HTMLButtonElement | null;
+    track: Element | null;
+    single: boolean;
+  }
+
+  interface CarouselDragState {
+    ctx: PhotoContext;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    moved: boolean;
+    active: boolean;
+    bailed: boolean;
+    savedTrackStyle: string | null;
+  }
+
   var isTikTokPage = location.hostname === 'tiktok.com' || location.hostname.endsWith('.tiktok.com');
 
   // ── 0. Immediate Dark Canvas at Document Creation (No White Flash) ───────
@@ -35,9 +58,9 @@
   }
 
   // ── Network Cache Hook (Early, catches TikTok feed/detail JSON) ──────────
-  var _ttnowItemCache = new Map();
+  var _ttnowItemCache = new Map<string, { payload: string; ts: number }>();
   var _TTNOW_CACHE_TTL_MS = 10 * 60 * 1000;
-  function cacheTikTokItem(item) {
+  function cacheTikTokItem(item: TikTokApiRecord): void {
     if (!item || typeof item !== 'object') return;
     var id = String(item.id || item.aweme_id || (item.itemInfo && item.itemInfo.itemStruct && item.itemInfo.itemStruct.id) || '');
     if (!/^\d{15,22}$/.test(id)) return;
@@ -56,7 +79,7 @@
     }
   }
 
-  function getCachedTikTokItem(id) {
+  function getCachedTikTokItem(id: string): string {
     if (!id) return '';
     var entry = _ttnowItemCache.get(id);
     if (!entry) return '';
@@ -67,7 +90,7 @@
     return entry.payload || '';
   }
 
-  function ingestTikTokJsonText(text) {
+  function ingestTikTokJsonText(text: string): void {
     if (!text || text.length < 40 || text.charAt(0) !== '{') return;
     try {
       var data = JSON.parse(text);
@@ -155,17 +178,19 @@
         return location.pathname === '/messages' || location.pathname.indexOf('/messages/') === 0;
       };
 
-      function getInvoke() {
+      function getInvoke(): NativeInvoke | null {
         if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === 'function') {
-          return function (cmd, args) { return window.__TAURI_INTERNALS__.invoke(cmd, args); };
+          const invoke = window.__TAURI_INTERNALS__.invoke;
+          return (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args);
         }
         if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
-          return function (cmd, args) { return window.__TAURI__.core.invoke(cmd, args); };
+          const invoke = window.__TAURI__.core.invoke;
+          return (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args);
         }
         return null;
       }
 
-      function nativeInvoke(cmd, args) {
+      function nativeInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
         var fn = getInvoke();
         if (!fn) return Promise.reject(new Error('TikTok-Lyte native bridge unavailable'));
         return fn(cmd, args);
@@ -260,7 +285,7 @@
       }
 
       // ── 0b. Targeted Auth Toast Detection (No innerText Reflow Jank!) ────
-      function checkAuthToastNodes(root) {
+      function checkAuthToastNodes(root: ParentNode): boolean {
         if (!root || !root.querySelectorAll) return false;
         var candidates = root.querySelectorAll('[role="alert"], [role="status"], [class*="Toast"], [class*="toast"], [class*="Notice"], [data-e2e*="modal"], [class*="Modal"], [role="dialog"]');
         for (var i = 0; i < candidates.length; i++) {
@@ -319,7 +344,7 @@
       window.__tiktoklyte_typing = false;
 
       // ── 1. Bottom-Center Floating Toast Notification ─────────────────────
-      function showToast(msg) {
+      function showToast(msg: string): void {
         var root = document.body || document.documentElement;
         if (!root) return;
         var t = document.getElementById('TikTok-Lyte-toast');
@@ -497,29 +522,29 @@
       // ── 4. Video Mount Guard + Observer + Non-Fighting Audio Defaults ────
       var MOUNT_GUARD_ATTR = 'data-ttnow-mount-wait';
       var MOUNT_GUARD_TIMEOUT_MS = 1500;
-      var activeVideo = null;
+      var activeVideo: HTMLVideoElement | null = null;
       var _intendedPlaying = false;
       var _resumeOnVisible = false;
       var _wasMutedBeforeHide = false;
       var _mutedByHide = false;
-      var _playingAudios = [];
+      var _playingAudios: HTMLAudioElement[] = [];
       var _userTouchedAudio = false;
       var _startupGraceUntil = Date.now() + 60000;
       var _programmaticAudio = false;
 
-      function isDarkSurface(color) {
+      function isDarkSurface(color: string): boolean {
         var m = color && color.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
         if (!m) return false;
         return (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) <= 40;
       }
 
-      function mountGuardRelease(el) {
+      function mountGuardRelease(el: Element | null): void {
         if (el && el.getAttribute && el.getAttribute(MOUNT_GUARD_ATTR) !== null) {
           el.removeAttribute(MOUNT_GUARD_ATTR);
         }
       }
 
-      function mountGuardCleanup(video) {
+      function mountGuardCleanup(video: HTMLVideoElement | null): void {
         if (!video) return;
         if (video.__ttnowGuardTimer) {
           clearTimeout(video.__ttnowGuardTimer);
@@ -531,7 +556,7 @@
         }
       }
 
-      function mountGuardReleaseTree(video) {
+      function mountGuardReleaseTree(video: HTMLVideoElement | null): void {
         mountGuardCleanup(video);
         mountGuardRelease(video);
         if (video && video.__ttnowGuardHost) {
@@ -540,7 +565,7 @@
         }
       }
 
-      function mountGuardMark(video, force) {
+      function mountGuardMark(video: HTMLVideoElement, force: boolean): void {
         if (!(video instanceof HTMLVideoElement)) return;
         if (video.readyState >= 2) {
           video.__ttnowGuardTimedOut = false;
@@ -600,7 +625,7 @@
         }, true);
       });
 
-      function maybeStartupUnmute(v) {
+      function maybeStartupUnmute(v: HTMLVideoElement | null): void {
         if (!v || _mutedByHide || document.hidden) return;
         if (_userTouchedAudio || v.dataset.ttnowUserAudio === '1') return;
         if (Date.now() > _startupGraceUntil && v.dataset.ttnowAudioInitialized === '1') return;
@@ -671,7 +696,7 @@
         });
       }, { threshold: [0.5] });
 
-      function setupVideoListeners(v) {
+      function setupVideoListeners(v: HTMLVideoElement): void {
         if (!(v instanceof HTMLVideoElement)) return;
         mountGuardMark(v, false);
         observer.observe(v);
@@ -706,12 +731,12 @@
       }
 
       // ── Downloader Extraction & Bridge ───────────────────────────────────
-      function videoIdFromUrl(url) {
+      function videoIdFromUrl(url: string): string | null {
         var m = String(url || '').match(/\/(?:video|photo)\/(\d{15,22})/i);
         return m ? m[1] : '';
       }
 
-      function normalizeTikTokPostUrl(url) {
+      function normalizeTikTokPostUrl(url: string): string {
         var raw = String(url || '').trim();
         if (!raw) return '';
         try {
@@ -723,12 +748,12 @@
         return '';
       }
 
-      function findPostContainerForMedia(mediaEl) {
+      function findPostContainerForMedia(mediaEl: HTMLMediaElement): Element | null {
         if (!mediaEl || !mediaEl.closest) return null;
         return mediaEl.closest('[data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="user-post-item"], [class*="DivItemContainer"], [class*="DivBrowserModeContainer"], article') || mediaEl.parentElement;
       }
 
-      function postUrlForMedia(mediaEl) {
+      function postUrlForMedia(mediaEl: HTMLMediaElement): string | null {
         var container = findPostContainerForMedia(mediaEl);
         if (container) {
           var link = container.querySelector('a[href*="/video/"], a[href*="/photo/"]');
@@ -741,14 +766,14 @@
         return videoIdFromUrl(cur) ? cur : '';
       }
 
-      function idFromXgAttribute(val) {
+      function idFromXgAttribute(val: string | null): string | null {
         var s = String(val || '').trim();
         if (!s) return '';
         var m = s.match(/(?:^|-)(\d{15,22})$/);
         return m ? m[1] : '';
       }
 
-      function extractVideoIdFromStageDom(stage, mediaEl, container) {
+      function extractVideoIdFromStageDom(stage: Element, mediaEl: HTMLMediaElement, container: Element | null): string | null {
         var scopes = [stage, mediaEl && mediaEl.parentElement, container];
         for (var s = 0; s < scopes.length; s++) {
           var sc = scopes[s];
@@ -774,7 +799,7 @@
         return '';
       }
 
-      function extractFromRehydration(targetId) {
+      function extractFromRehydration(targetId: string): TikTokApiRecord | null {
         try {
           var u = window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
           var scope = u && u.__DEFAULT_SCOPE__;
@@ -805,7 +830,7 @@
         return '';
       }
 
-      function findReactKeyOnElement(el) {
+      function findReactKeyOnElement(el: Element): string | null {
         var keys;
         try { keys = Object.keys(el); } catch (_) { return ''; }
         var propsKey = '';
@@ -816,10 +841,10 @@
         return propsKey;
       }
 
-      function extractVideoIdFromReactFiber(anchorEl) {
+      function extractVideoIdFromReactFiber(anchorEl: Element): string | null {
         if (!(anchorEl instanceof Element)) return '';
         try {
-          var pickId = function (obj) {
+          var pickId = function (obj: TikTokApiRecord): string | null {
             if (!obj || typeof obj !== 'object') return '';
             var candidates = [
               obj.id, obj.itemId, obj.awemeId, obj.aweme_id, obj.videoId,
@@ -853,18 +878,18 @@
         return '';
       }
 
-      function extractFromReactFiber(anchorEl, targetId) {
+      function extractFromReactFiber(anchorEl: Element, targetId: string): TikTokApiRecord | null {
         if (!(anchorEl instanceof Element)) return '';
         try {
           var seen = new Set();
-          var looksLikeAweme = function (obj) {
+          var looksLikeAweme = function (obj: TikTokApiRecord): boolean {
             if (!obj || typeof obj !== 'object') return false;
             var id = String(obj.id || obj.aweme_id || '');
             if (!/^\d{15,22}$/.test(id)) return false;
             if (targetId && id !== targetId) return false;
             return Boolean(obj.video || obj.imagePost || obj.image_post_info || obj.desc || obj.author);
           };
-          var bfs = function (root) {
+          var bfs = function (root: TikTokApiRecord): TikTokApiRecord | null {
             var q = [{ v: root, d: 0 }];
             var count = 0;
             while (q.length && count < 100) {
@@ -902,7 +927,7 @@
         return '';
       }
 
-      function extractAuthorUsernameFromContainer(container) {
+      function extractAuthorUsernameFromContainer(container: Element): string | null {
         if (!(container instanceof Element)) return '';
         var authorEl = container.querySelector('[data-e2e="video-author-uniqueid"], [data-e2e="browse-username"], a[href^="/@"]');
         if (!authorEl) return '';
@@ -915,7 +940,7 @@
         return raw && raw !== 'i' ? raw : '';
       }
 
-      function extractSeedFromDom(container, mediaEl, postUrl, videoIdOverride) {
+      function extractSeedFromDom(container: Element, mediaEl: HTMLMediaElement, postUrl: string, videoIdOverride: string | null): TikTokApiRecord | null {
         var scope = container || (mediaEl && mediaEl.parentElement) || document;
         var items = [];
         var seen = new Set();
@@ -958,7 +983,7 @@
         }
       }
 
-      async function openNativeDownloader(initialUrl, targetMedia, stage) {
+      async function openNativeDownloader(initialUrl = "", targetMedia: HTMLMediaElement | null = null, stage: Element | null = null): Promise<boolean> {
         var container = findPostContainerForMedia(targetMedia || stage);
         var initNorm = normalizeTikTokPostUrl(initialUrl);
         var detectedUrl = (videoIdFromUrl(initNorm) ? initNorm : '')
@@ -1042,7 +1067,7 @@
       // TikTok's unsigned /api/item/detail endpoint answers HTTP 200 with an
       // error JSON body — accepting it verbatim would short-circuit every
       // later fallback (page fetch, React fiber) and guarantee probe failure.
-      function payloadLooksUseful(raw) {
+      function payloadLooksUseful(raw: string): boolean {
         if (!raw || typeof raw !== 'string') return false;
         return raw.indexOf('itemStruct') !== -1
           || raw.indexOf('aweme_detail') !== -1
@@ -1059,7 +1084,7 @@
       // Mine the live React tree / DOM around the playing video. The fiber
       // holds the full aweme object (playAddr, bitrateInfo, author) even when
       // rehydration caches and signed API endpoints come up empty.
-      function probeFiberPayload(id, targetUrl) {
+      function probeFiberPayload(id: string, targetUrl: string): Promise<TikTokApiRecord | null> {
         try {
           var pv = null;
           var allVids = document.querySelectorAll('video');
@@ -1081,7 +1106,7 @@
       // Fetch text with a hard deadline — the Rust probe budget is 15s and
       // sequential fetches must share ONE budget instead of each getting its
       // own timeout (worst case used to be 7+6=13s plus invoke latency).
-      function fetchTextWithTimeout(url, ms, deadline) {
+      function fetchTextWithTimeout(url: string, ms: number, deadline: number): Promise<string | null> {
         return new Promise(function (resolve) {
           var remaining = deadline ? (deadline - Date.now()) : ms;
           if (remaining <= 200) { resolve(''); return; }
@@ -1109,7 +1134,7 @@
 
       // Try a same-origin JSON endpoint, ingest it into the item cache, and
       // return whichever payload looks useful (cached aweme or raw body).
-      async function probeApiEndpoint(url, id, deadline) {
+      async function probeApiEndpoint(url: string, id: string, deadline: number): Promise<TikTokApiRecord | null> {
         var txt = await fetchTextWithTimeout(url, 5000, deadline);
         if (!txt) return '';
         try { ingestTikTokJsonText(txt); } catch (_) {}
@@ -1118,7 +1143,7 @@
         return payloadLooksUseful(txt) ? txt : '';
       }
 
-      async function probePostForDownloader(requestId, targetUrl) {
+      async function probePostForDownloader(requestId: string, targetUrl: string): Promise<boolean> {
         if (!requestId || !getInvoke()) return false;
         var id = videoIdFromUrl(targetUrl);
         // Stay under the 15s Rust-side probe budget with margin for invoke.
@@ -1174,11 +1199,11 @@
 
       var CAROUSEL_DRAG_THRESHOLD = 60;
       var CAROUSEL_CLAIM_PX = 6;
-      var _carouselDrag = null;
+      var _carouselDrag: CarouselDragState | null = null;
       var _suppressClickUntil = 0;
-      var _suppressClickWrap = null;
+      var _suppressClickWrap: Element | null = null;
 
-      function findEdgeButtons(wrap, r) {
+      function findEdgeButtons(wrap: Element, r: DOMRect): { next: HTMLButtonElement; prev: HTMLButtonElement } | null {
         var buttons = wrap.querySelectorAll('button');
         var leftBtn = null, rightBtn = null;
         for (var j = 0; j < buttons.length; j++) {
@@ -1193,7 +1218,7 @@
         return (leftBtn && rightBtn) ? { next: rightBtn, prev: leftBtn } : null;
       }
 
-      function findCarouselTrack(wrap) {
+      function findCarouselTrack(wrap: Element): Element | null {
         var t = wrap.querySelector('[style*="transform"]');
         if (t && t.querySelectorAll('img').length >= 2) return t;
         var cands = wrap.querySelectorAll('div');
@@ -1218,7 +1243,7 @@
         return rect.width >= 180 && rect.height >= 150;
       }
 
-      function findPhotoContext(target) {
+      function findPhotoContext(target: Element): PhotoContext | null {
         var el = target;
         for (var depth = 0; el && depth < 8; depth++, el = el.parentElement) {
           if (!el.querySelectorAll || el === document.body || el === document.documentElement) continue;
@@ -1324,9 +1349,9 @@
       }, true);
 
       // ── Unified Debounced MutationObserver (Zero full-page innerText) ────
-      var _scanTimer = null;
+      var _scanTimer: number | null = null;
       var _lastScrollScanAt = 0;
-      function scheduleStageScan(delayMs) {
+      function scheduleStageScan(delayMs = 0): void {
         if (_scanTimer !== null) return;
         var base = isLinuxWebKitRuntime() ? 450 : 140;
         var wait = typeof delayMs === 'number' ? delayMs : base;
@@ -1453,8 +1478,8 @@
       });
 
       // ── Theme Background Sync (TTNOWBG:r,g,b) ────────────────────────────
-      var _lastThemeBgKey = null;
-      function reportThemeBackground(force) {
+      var _lastThemeBgKey: string | null = null;
+      function reportThemeBackground(force: boolean): void {
         try {
           if (!isTikTokPage) return;
           if (!force && document.hidden) return;
@@ -1532,7 +1557,7 @@
         }
       };
 
-      function triggerPngDownload(dataUrl) {
+      function triggerPngDownload(dataUrl: string): void {
         var a = document.createElement('a');
         a.href = dataUrl;
         a.download = 'TikTok-Lyte-frame-' + Date.now() + '.png';
@@ -1614,7 +1639,7 @@
 
       window.copyCurrentUrl = function () {
         var url = window.location.href;
-        function fallbackCopy(onDone) {
+        function fallbackCopy(onDone?: (ok: boolean) => void): void {
           var ta = document.createElement('textarea');
           ta.value = url;
           ta.style.position = 'fixed';
@@ -1679,7 +1704,7 @@
         }
       });
 
-      function isTextField(el) {
+      function isTextField(el: Element | null): boolean {
         return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
       }
       window.addEventListener('keydown', function () {
@@ -1701,7 +1726,7 @@
       var USER_IDLE_AFTER_MS = 15000;
       var USER_DEEP_IDLE_AFTER_MS = 60000;
       var _lastActivity = Date.now();
-      var _pollTimer = null;
+      var _pollTimer: number | null = null;
       var _pollRunning = false;
       var _lastRoute = window.location.href;
       var _lastReportedHandle = '';
