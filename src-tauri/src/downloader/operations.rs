@@ -1,5 +1,7 @@
 use super::*;
 
+/// Download a direct media URL (video, image, or gif) into `Downloads/TikTok-Lyte/` with byte validation.
+#[allow(clippy::too_many_arguments)]
 pub async fn download_media_url(
     app: &AppHandle,
     url: String,
