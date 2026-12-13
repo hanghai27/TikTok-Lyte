@@ -95,8 +95,8 @@
   if (isTikTokPage && typeof window.fetch === 'function' && !window.__ttnowFetchHooked) {
     window.__ttnowFetchHooked = true;
     var origFetch = window.fetch;
-    window.fetch = function () {
-      return origFetch.apply(this, arguments).then(function (res) {
+    window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
+      return origFetch.call(this, input, init).then(function (res) {
         try {
           var url = (res && res.url) || '';
           if (res && res.ok && /\/api\/(?:post|item|recommend|user|search|related|aweme)/i.test(url)) {
@@ -117,11 +117,17 @@
     window.__ttnowXhrHooked = true;
     var origXhrOpen = XMLHttpRequest.prototype.open;
     var origXhrSend = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.open = function (method, url) {
+    XMLHttpRequest.prototype.open = function (
+      method: string,
+      url: string | URL,
+      async?: boolean,
+      username?: string | null,
+      password?: string | null
+    ) {
       this._ttnowUrl = url;
-      return origXhrOpen.apply(this, arguments);
+      return origXhrOpen.call(this, method, url, async ?? true, username, password);
     };
-    XMLHttpRequest.prototype.send = function () {
+    XMLHttpRequest.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
       try {
         if (!this._ttnowLoadBound) {
           this._ttnowLoadBound = true;
@@ -137,7 +143,7 @@
           });
         }
       } catch (_) {}
-      return origXhrSend.apply(this, arguments);
+      return origXhrSend.call(this, body ?? null);
     };
   }
 
@@ -1196,6 +1202,20 @@
           if (c.querySelectorAll('img').length >= 2 && (c.style.transform || c.style.transition)) return c;
         }
         return null;
+      }
+
+      function isPostImage(img: Element): img is HTMLImageElement {
+        if (!(img instanceof HTMLImageElement) || !img.isConnected) return false;
+        if (img.getAttribute('aria-hidden') === 'true' || img.src.startsWith('data:')) return false;
+        if (img.closest('header, nav, [class*="Comment"], [class*="SideNav"], [class*="Avatar"], [data-e2e*="avatar"], #__tiktoklyte_about')) return false;
+        if (!img.closest('main, [role="dialog"], [class*="DivBrowserModeContainer"]')) return false;
+        const width = img.naturalWidth || 0;
+        const height = img.naturalHeight || 0;
+        if (width > 0 && (width < 160 || height < 160)) return false;
+        const style = getComputedStyle(img);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        const rect = img.getBoundingClientRect();
+        return rect.width >= 180 && rect.height >= 150;
       }
 
       function findPhotoContext(target) {
