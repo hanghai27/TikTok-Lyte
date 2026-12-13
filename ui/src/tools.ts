@@ -398,54 +398,6 @@
           '[data-ttnow-mount-wait="1"] {\n' +
           '  visibility: hidden !important;\n' +
           '}\n' +
-          '/* Stage-anchored Download button (stays inside video/photo stage left of Comments) */\n' +
-          '.ttnow-media-host {\n' +
-          '  position: relative !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn {\n' +
-          '  position: absolute !important;\n' +
-          '  top: 12px !important;\n' +
-          '  right: 12px !important;\n' +
-          '  z-index: 2147483646 !important;\n' +
-          '  width: 36px !important;\n' +
-          '  height: 36px !important;\n' +
-          '  min-width: 36px !important;\n' +
-          '  min-height: 36px !important;\n' +
-          '  padding: 0 !important;\n' +
-          '  margin: 0 !important;\n' +
-          '  border-radius: 9999px !important;\n' +
-          '  border: 1px solid rgba(255, 255, 255, 0.22) !important;\n' +
-          '  background: rgba(13, 14, 21, 0.86) !important;\n' +
-          '  color: #f4f5f8 !important;\n' +
-          '  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45) !important;\n' +
-          '  display: inline-flex !important;\n' +
-          '  align-items: center !important;\n' +
-          '  justify-content: center !important;\n' +
-          '  cursor: pointer !important;\n' +
-          '  opacity: 0.9 !important;\n' +
-          '  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease, transform 100ms ease !important;\n' +
-          '  pointer-events: auto !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn--shifted {\n' +
-          '  right: 56px !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn:hover {\n' +
-          '  background: rgba(24, 27, 40, 0.96) !important;\n' +
-          '  border-color: rgba(0, 242, 254, 0.65) !important;\n' +
-          '  color: #00f2fe !important;\n' +
-          '  opacity: 1 !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn:active {\n' +
-          '  transform: scale(0.95) !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn:focus-visible {\n' +
-          '  outline: 2px solid #00f2fe !important;\n' +
-          '  outline-offset: 2px !important;\n' +
-          '}\n' +
-          '@media (prefers-reduced-motion: reduce) {\n' +
-          '  .ttnow-download-btn { transition: none !important; }\n' +
-          '  .ttnow-download-btn:active { transform: none !important; }\n' +
-          '}\n' +
           '::-webkit-scrollbar { width: 8px; height: 8px; }\n' +
           '::-webkit-scrollbar-track { background: #0d0e15; }\n' +
           '::-webkit-scrollbar-thumb { background: #00F2FE; border-radius: 4px; }\n';
@@ -486,7 +438,7 @@
         if (window.__tiktoklyte_is_dm()) return;
         var t = e.target;
         if (!t || !t.closest) return;
-        if (t.closest(TEXT_EXEMPT_SEL) || t.closest('.ttnow-download-btn')) return;
+        if (t.closest(TEXT_EXEMPT_SEL)) return;
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
           try {
             var sel = window.getSelection();
@@ -738,217 +690,13 @@
         }
       }
 
-      // ── 5. Stage-Anchored Top-Right Download Button ──────────────────────
-      function isPostVideo(video) {
-        if (!(video instanceof HTMLVideoElement) || !video.isConnected) return false;
-        if (video.closest('.ttnow-download-btn, #TikTok-Lyte-toast, #__tiktoklyte_about')) return false;
-        var cs = getComputedStyle(video);
-        if (cs.display === 'none') return false;
-        var r = video.getBoundingClientRect();
-        return r.width >= 180 && r.height >= 150;
-      }
-
-      function isPostImage(img) {
-        if (!(img instanceof HTMLImageElement) || !img.isConnected) return false;
-        if (img.getAttribute('aria-hidden') === 'true' || (img.src && img.src.indexOf('data:') === 0)) return false;
-        if (img.closest('header, nav, [class*="Comment"], [class*="SideNav"], [class*="Avatar"], [data-e2e*="avatar"], .ttnow-download-btn, #__tiktoklyte_about')) return false;
-        if (!img.closest('main, [role="dialog"], [class*="DivBrowserModeContainer"]')) return false;
-        var nw = img.naturalWidth || 0;
-        var nh = img.naturalHeight || 0;
-        if (nw > 0 && (nw < 160 || nh < 160)) return false;
-        var cs = getComputedStyle(img);
-        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-        var r = img.getBoundingClientRect();
-        return r.width >= 180 && r.height >= 150;
-      }
-
-      var OUTER_VIDEO_STAGE_SEL = '[class*="BasePlayerContainer"], [class*="DivVideoPlayerContainer"], section[data-e2e="feed-video"], [class*="DivPlayerContainer"], [class*="DivHeroCover"]';
-
-      function findVideoStageHost(video) {
-        if (!isPostVideo(video)) return null;
-        var vr = video.getBoundingClientRect();
-        var stage = video.parentElement;
-        var fallback = null;
-        for (var hop = 0; stage && hop < 8; hop++, stage = stage.parentElement) {
-          if (stage.matches('body, html, main, article')) break;
-          if (stage.matches('[class*="DivComment"], [class*="CommentList"], [class*="DivBrowserModeContainer"]')) break;
-          if (stage.matches('section') && !stage.matches('[data-e2e="feed-video"]')) break;
-          var sr = stage.getBoundingClientRect();
-          var visOk = sr.width >= 180 && sr.height >= 150 && getComputedStyle(stage).visibility !== 'hidden';
-          if (visOk && stage.matches(OUTER_VIDEO_STAGE_SEL)) {
-            // If DivMediaCardOverlay is a sibling inside an outer [data-e2e="feed-video"] section,
-            // climb one step higher so the button sits above DivMediaCardOverlay.
-            var parentFeed = stage.parentElement && stage.parentElement.matches('[data-e2e="feed-video"]');
-            if (parentFeed && !stage.querySelector('[class*="DivMediaCardOverlay"]') &&
-                stage.parentElement.querySelector('[class*="DivMediaCardOverlay"]')) {
-              fallback = stage;
-              continue;
-            }
-            return stage;
-          }
-          if (visOk) {
-            if (stage.matches('[class*="DivVideoWrapper"], [class*="DivBasicPlayerWrapper"]')) {
-              fallback = stage;
-            } else if (!fallback) {
-              fallback = stage;
-            }
-          }
-          var parent = stage.parentElement;
-          if (!parent || parent.matches('body, html, main, article')) break;
-          if (parent.matches('section') && !parent.matches('[data-e2e="feed-video"]')) break;
-          var pr = parent.getBoundingClientRect();
-          // Allow wide letterboxed stages (e.g. xgplayer-container / DivBasicPlayerWrapper) when height aligns with video
-          var heightAligned = pr.height > 0 &&
-            (Math.abs(pr.height - vr.height) <= 120 ||
-             (pr.height >= vr.height * 0.9 && pr.height <= vr.height * 1.5 + 120));
-          if (pr.height > 0 && pr.width > vr.width * 1.25 + 64 && !heightAligned) break;
-        }
-        return fallback;
-      }
-
-      function hasVideoInImageAncestry(img, ir) {
-        var videoCard = img.closest('[class*="DivVideoPlayerContainer"], [class*="BasePlayerContainer"], [class*="DivBasicPlayerWrapper"], [data-e2e="feed-video"]');
-        if (videoCard) {
-          var cardVideos = videoCard.querySelectorAll('video');
-          for (var i = 0; i < cardVideos.length; i++) {
-            if (isPostVideo(cardVideos[i])) return true;
-          }
-        }
-        var sec = img.closest('section, article');
-        if (sec) {
-          var secVideos = sec.querySelectorAll('video');
-          for (var j = 0; j < secVideos.length; j++) {
-            if (!isPostVideo(secVideos[j])) continue;
-            var vr = secVideos[j].getBoundingClientRect();
-            if (vr.right > ir.left + 20 && vr.left < ir.right - 20 &&
-                vr.bottom > ir.top + 20 && vr.top < ir.bottom - 20) {
-              return true;
-            }
-          }
-        }
-        return false;
-      }
-
-      function findImageStageHost(image) {
-        if (!isPostImage(image)) return null;
-        if (image.closest('.swiper-slide-duplicate')) return null;
-        var ir = image.getBoundingClientRect();
-        if (hasVideoInImageAncestry(image, ir)) return null;
-        var stage = image.closest('ul') ? image.closest('ul').parentElement : image.parentElement;
-        while (stage && stage.matches('picture, a, li, ul, span')) {
-          var p = stage.parentElement;
-          if (!p || p.matches('body, html, main, section, article')) break;
-          stage = p;
-        }
-        var fallback = null;
-        for (var hop = 0; stage && hop < 8; hop++, stage = stage.parentElement) {
-          if (stage.matches('body, html, main, article, [class*="DivComment"], [class*="DivBrowserModeContainer"]')) break;
-          if (stage.matches('section') && !stage.matches('[data-e2e="feed-video"], [class*="SectionMediaCardContainer"]')) break;
-          if (stage.matches('picture, span')) continue;
-          var sr = stage.getBoundingClientRect();
-          var visOk = sr.width >= 180 && sr.height >= 150 && getComputedStyle(stage).visibility !== 'hidden';
-          if (visOk && stage.matches(OUTER_VIDEO_STAGE_SEL + ', [class*="SectionMediaCardContainer"]')) {
-            var parentStage = stage.parentElement && stage.parentElement.matches('[data-e2e="feed-video"], [class*="SectionMediaCardContainer"]');
-            if (parentStage && !stage.querySelector('[class*="DivMediaCardOverlay"]') &&
-                stage.parentElement.querySelector('[class*="DivMediaCardOverlay"]')) {
-              fallback = stage;
-              continue;
-            }
-            return stage;
-          }
-          var inSwiper = stage.matches('.swiper-slide, .swiper-wrapper, .swiper, [class*="DivSwiperContainer"], [class*="DivPhotoVideoContainer"]');
-          if (!inSwiper && (stage.scrollWidth > stage.clientWidth + 8 || sr.width > ir.width * 1.25)) {
-            if (!stage.parentElement || stage.parentElement.matches('body, html, main, section, article')) break;
-            continue;
-          }
-          var vids = stage.querySelectorAll('video');
-          for (var v = 0; v < vids.length; v++) {
-            if (isPostVideo(vids[v])) return null;
-          }
-          if (getComputedStyle(stage).visibility === 'hidden') continue;
-          if (!inSwiper && visOk && !fallback) fallback = stage;
-        }
-        return fallback;
-      }
-
-      function hasTopRightNativeButton(stage, stageRect) {
-        var sr = stageRect || stage.getBoundingClientRect();
-        if (sr.width <= 0 || sr.height <= 0) return false;
-        var btns = stage.querySelectorAll('button, [role="button"], [class*="DivMediaCardOverlayTopActions"] > *');
-        for (var i = 0; i < btns.length; i++) {
-          var el = btns[i];
-          if (el.closest('.ttnow-download-btn')) continue;
-          if (el.matches('[data-e2e="arrow-next"], [data-e2e="arrow-prev"]')) continue;
-          if (getComputedStyle(el).visibility === 'hidden') continue;
-          var r = el.getBoundingClientRect();
-          if (r.width > 0 && r.width <= 120 && r.height > 0 && r.height <= 80 &&
-              r.right >= sr.right - 64 && r.top <= sr.top + 64) {
-            return true;
-          }
-        }
-        return false;
-      }
-
-      var _stageTargetMedia = new WeakMap();
-      function mountStageDownloadButton(stage, targetMedia) {
-        if (!stage || !stage.isConnected) return;
-        if (window.__tiktoklyte_is_dm()) return;
-        var sr = stage.getBoundingClientRect();
-        if (sr.width < 180 || sr.height < 150 || getComputedStyle(stage).visibility === 'hidden') return;
-        // Only apply position: relative when computed position is static; never override
-        // positioned containers (e.g. absolute/relative DivBasicPlayerWrapper or stage wrappers).
-        if (!stage.classList.contains('ttnow-media-host') && getComputedStyle(stage).position === 'static') {
-          stage.classList.add('ttnow-media-host');
-        }
-        stage.setAttribute('data-ttnow-stage-host', '1');
-        var btn = null;
-        for (var i = 0; i < stage.children.length; i++) {
-          if (stage.children[i].classList && stage.children[i].classList.contains('ttnow-download-btn')) {
-            btn = stage.children[i];
-            break;
-          }
-        }
-        if (!btn) {
-          btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'ttnow-download-btn';
-          btn.setAttribute('aria-label', 'Open TikTok-Lyte Downloader');
-          btn.title = 'Open TikTok-Lyte Downloader';
-          btn.innerHTML =
-            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-            '<path d="M12 3v12 m-5-5 5 5 5-5 M5 20h14"/></svg>';
-          btn.addEventListener('contextmenu', function (ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-          });
-          stage.appendChild(btn);
-        }
-        btn.classList.toggle('ttnow-download-btn--shifted', hasTopRightNativeButton(stage, sr));
-        _stageTargetMedia.set(btn, { stage: stage, media: targetMedia });
-      }
-
-      function scanStageButtons() {
+      // TikTok virtualizes and recycles feed videos. Re-scan page nodes so
+      // each media element receives its handlers only once.
+      function scanVideoElements() {
         if (!isTikTokPage || window.__tiktoklyte_is_dm()) return;
         var videos = document.querySelectorAll('video');
         for (var i = 0; i < videos.length; i++) {
           setupVideoListeners(videos[i]);
-        }
-        var imgs = document.querySelectorAll('img');
-        for (var j = 0; j < imgs.length; j++) {
-          var im = imgs[j];
-          if (im.closest('header, nav, [class*="Comment"], [class*="SideNav"], [class*="Avatar"], [data-e2e*="avatar"], .ttnow-media-host, [data-ttnow-stage-host="1"]')) continue;
-          if (!im.closest('main, [role="dialog"], [class*="DivBrowserModeContainer"]')) continue;
-        }
-        var existingBtns = document.querySelectorAll('.ttnow-download-btn');
-        for (var k = 0; k < existingBtns.length; k++) {
-          var btn = existingBtns[k];
-          var st = btn.parentElement;
-          if (!st || !st.isConnected || !st.querySelector('video, img')) {
-            btn.remove();
-            if (st && st.getAttribute('data-ttnow-stage-host') === '1') {
-              st.removeAttribute('data-ttnow-stage-host');
-            }
-          }
         }
       }
 
@@ -1417,110 +1165,8 @@
         }
       }
 
-      // ── Download Button Pointer Isolation (No preventDefault on pointerdown!) ──
-      function downloadButtonFromEvent(target, x, y) {
-        if (target && target.closest) {
-          var direct = target.closest('.ttnow-download-btn');
-          if (direct) return direct;
-        }
-        if (typeof document.elementsFromPoint === 'function' && Number.isFinite(x) && Number.isFinite(y)) {
-          var els = document.elementsFromPoint(x, y);
-          for (var i = 0; i < els.length; i++) {
-            var b = els[i].closest && els[i].closest('.ttnow-download-btn');
-            if (b) return b;
-          }
-        }
-        return null;
-      }
+      // ── Photo-post Drag Navigation ────────────────────────────────────
 
-      var _activeDownloadPress = null;
-      var _activeDownloadMouse = false;
-      var _swallowDownloadClickAt = 0;
-
-      window.addEventListener('pointerdown', function (e) {
-        var btn = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        if (!btn) return;
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        _activeDownloadPress = { btn: btn, pointerId: e.pointerId };
-      }, true);
-
-      window.addEventListener('pointerup', function (e) {
-        var press = _activeDownloadPress;
-        _activeDownloadPress = null;
-        if (!press || e.pointerId !== press.pointerId) return;
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        var rel = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        var rect = press.btn.getBoundingClientRect();
-        var near = e.clientX >= rect.left - 12 && e.clientX <= rect.right + 12 && e.clientY >= rect.top - 12 && e.clientY <= rect.bottom + 12;
-        if (rel === press.btn || (!rel && near)) {
-          var meta = _stageTargetMedia.get(press.btn);
-          var liveStage = (meta && meta.stage && meta.stage.isConnected) ? meta.stage : press.btn.parentElement;
-          var liveMedia = (meta && meta.media && meta.media.isConnected && liveStage && liveStage.contains(meta.media))
-            ? meta.media
-            : (liveStage ? liveStage.querySelector('video, img') : null);
-          openNativeDownloader('', liveMedia, liveStage);
-        }
-        _swallowDownloadClickAt = Date.now();
-      }, true);
-
-      window.addEventListener('mousedown', function (e) {
-        var btn = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        if (!btn) return;
-        _activeDownloadMouse = true;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-      }, true);
-
-      window.addEventListener('mouseup', function (e) {
-        var wasMouse = _activeDownloadMouse;
-        _activeDownloadMouse = false;
-        if (!wasMouse && !downloadButtonFromEvent(e.target, e.clientX, e.clientY)) return;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-      }, true);
-
-      window.addEventListener('pointercancel', function (e) {
-        if (_activeDownloadPress && e.pointerId === _activeDownloadPress.pointerId) {
-          _activeDownloadPress = null;
-        }
-        _activeDownloadMouse = false;
-      }, true);
-
-      window.addEventListener('blur', function () {
-        _activeDownloadPress = null;
-        _activeDownloadMouse = false;
-      });
-
-      window.addEventListener('dblclick', function (e) {
-        if (downloadButtonFromEvent(e.target, e.clientX, e.clientY)) {
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-        }
-      }, true);
-
-      window.addEventListener('click', function (e) {
-        if (_swallowDownloadClickAt && Date.now() - _swallowDownloadClickAt < 400) {
-          _swallowDownloadClickAt = 0;
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-          return;
-        }
-        var btn = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        if (!btn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        var meta = _stageTargetMedia.get(btn);
-        openNativeDownloader('', meta ? meta.media : null, meta ? meta.stage : null);
-      }, true);
-
-      // ── 5c. Photo-post Drag Navigation (Exempts .ttnow-download-btn!) ─────
       var CAROUSEL_DRAG_THRESHOLD = 60;
       var CAROUSEL_CLAIM_PX = 6;
       var _carouselDrag = null;
@@ -1531,7 +1177,6 @@
         var buttons = wrap.querySelectorAll('button');
         var leftBtn = null, rightBtn = null;
         for (var j = 0; j < buttons.length; j++) {
-          if (buttons[j].closest('.ttnow-download-btn')) continue;
           var br = buttons[j].getBoundingClientRect();
           if (br.width === 0 || br.height === 0) continue;
           var insideX = br.left >= r.left - 10 && br.right <= r.right + 10;
@@ -1587,7 +1232,7 @@
       document.addEventListener('pointerdown', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
         if (e.target && e.target.closest &&
-          e.target.closest('.ttnow-download-btn, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+          e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         var ctx = findPhotoContext(e.target);
         if (!ctx) return;
         _carouselDrag = {
@@ -1647,7 +1292,7 @@
 
       document.addEventListener('click', function (e) {
         if (e.target && e.target.closest &&
-          e.target.closest('.ttnow-download-btn, [data-e2e="arrow-prev"], [data-e2e="arrow-next"]')) return;
+          e.target.closest('[data-e2e="arrow-prev"], [data-e2e="arrow-next"]')) return;
         if (Date.now() < _suppressClickUntil && _suppressClickWrap &&
           e.target && _suppressClickWrap.contains(e.target)) {
           e.preventDefault();
@@ -1672,7 +1317,7 @@
         _scanTimer = setTimeout(function () {
           _scanTimer = null;
           _lastScrollScanAt = Date.now();
-          scanStageButtons();
+          scanVideoElements();
         }, wait);
       }
 
@@ -1683,7 +1328,7 @@
           for (var j = 0; j < added.length; j++) {
             var node = added[j];
             if (node.nodeType !== 1) continue;
-            if (node.id === 'TikTok-Lyte-toast' || (node.classList && node.classList.contains('ttnow-download-btn'))) continue;
+            if (node.id === 'TikTok-Lyte-toast') continue;
             if (node.tagName === 'VIDEO') {
               setupVideoListeners(node);
               needsScan = true;
@@ -1708,9 +1353,9 @@
       }, { passive: true });
 
       if (document.readyState === 'complete') {
-        scanStageButtons();
+        scanVideoElements();
       } else {
-        window.addEventListener('load', scanStageButtons, { once: true });
+        window.addEventListener('load', scanVideoElements, { once: true });
       }
 
       // ── 5b. Pause-on-Minimize & Resume-on-Restore ────────────────────────
@@ -2065,7 +1710,7 @@
             _lastRoute = curRoute;
             scheduleStageScan(100);
           } else if (!document.hidden) {
-            scanStageButtons();
+            scanVideoElements();
           }
           maybeStartupUnmute(activeVideo || document.querySelector('video'));
         } catch (_) {
