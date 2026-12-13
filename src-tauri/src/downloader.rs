@@ -2832,7 +2832,11 @@ pub fn run_curl_with_auth_stdin(
             .stderr(Stdio::piped());
         let mut child = cmd.spawn()?;
         if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(&config_bytes);
+            if let Err(error) = stdin.write_all(&config_bytes) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
         }
         return child.wait_with_output();
     }
@@ -2859,7 +2863,11 @@ fn spawn_curl_child(
             .stderr(Stdio::piped());
         let mut child = cmd.spawn()?;
         if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(&config_bytes);
+            if let Err(error) = stdin.write_all(&config_bytes) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
         }
         return Ok(child);
     }
@@ -2910,7 +2918,13 @@ fn run_curl_download(
                     last_bytes = done;
                     last_tick = now;
                 }
-                Err(e) => return Err(e),
+                Err(error) => {
+                    // Avoid leaving curl detached and writing into a temp file
+                    // when polling its child process fails.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                },
             }
         }
     }
