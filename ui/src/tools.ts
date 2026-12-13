@@ -16,7 +16,7 @@
     wrap: Element;
     next: HTMLButtonElement | null;
     prev: HTMLButtonElement | null;
-    track: Element | null;
+    track: HTMLElement | null;
     single: boolean;
   }
 
@@ -867,7 +867,7 @@
             }
             return '';
           };
-          for (var el: Element | null = anchorEl; el && hop < 12; el = el.parentElement, hop++) {
+          for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
             var fib = (el as unknown as Record<string, any>)[fKey];
@@ -917,7 +917,7 @@
             }
             return null;
           };
-          for (var el = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
+          for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
             var fib = el[fKey];
