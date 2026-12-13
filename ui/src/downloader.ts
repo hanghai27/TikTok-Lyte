@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Copyright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
 // TikTok-Lyte — High-performance desktop client for TikTok (https://github.com/benedictusrey/TikTok-Lyte)
 // Licensed under the MIT License.
