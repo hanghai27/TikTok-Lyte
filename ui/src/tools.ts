@@ -5,6 +5,10 @@
 (function () {
   'use strict';
 
+  function asElement(target: EventTarget | null): Element | null {
+    return target instanceof Element ? target : null;
+  }
+
   type TikTokApiRecord = Record<string, any>;
   type NativeInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -299,15 +303,16 @@
 
       // ── 0c. Captcha & Slider Dragging Fix ────────────────────────────────
       document.addEventListener('dragstart', function (e) {
-        if (!e.target || !e.target.closest) return;
-        if (e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-        var tag = e.target.tagName ? e.target.tagName.toUpperCase() : '';
+        const target = asElement(e.target);
+        if (!target) return;
+        if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        var tag = target.tagName.toUpperCase();
         if (tag === 'IMG' || tag === 'SVG'
-          || e.target.closest('[class*="captcha"]')
-          || e.target.closest('[class*="sec-captcha"]')
-          || e.target.closest('[class*="slider"]')
-          || e.target.closest('[class*="verify"]')
-          || e.target.closest('[class*="puzzle"]')) {
+          || target.closest('[class*="captcha"]')
+          || target.closest('[class*="sec-captcha"]')
+          || target.closest('[class*="slider"]')
+          || target.closest('[class*="verify"]')
+          || target.closest('[class*="puzzle"]')) {
           e.preventDefault();
         }
       }, true);
@@ -456,8 +461,8 @@
 
       document.addEventListener('selectstart', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
-        var t = e.target;
-        if (!t || !t.closest) return;
+        var t = asElement(e.target);
+        if (!t) return;
         if (t.closest(TEXT_EXEMPT_SEL)) return;
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
           e.preventDefault();
@@ -466,8 +471,8 @@
 
       document.addEventListener('dblclick', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
-        var t = e.target;
-        if (!t || !t.closest) return;
+        var t = asElement(e.target);
+        if (!t) return;
         if (t.closest(TEXT_EXEMPT_SEL)) return;
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
           try {
@@ -1275,9 +1280,9 @@
 
       document.addEventListener('pointerdown', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
-        if (e.target && e.target.closest &&
-          e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-        var ctx = findPhotoContext(e.target);
+        const target = asElement(e.target);
+        if (!target || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        var ctx = findPhotoContext(target);
         if (!ctx) return;
         _carouselDrag = {
           ctx: ctx,
@@ -1335,10 +1340,10 @@
       window.addEventListener('blur', resetCarouselDrag);
 
       document.addEventListener('click', function (e) {
-        if (e.target && e.target.closest &&
-          e.target.closest('[data-e2e="arrow-prev"], [data-e2e="arrow-next"]')) return;
+        const target = asElement(e.target);
+        if (target?.closest('[data-e2e="arrow-prev"], [data-e2e="arrow-next"]')) return;
         if (Date.now() < _suppressClickUntil && _suppressClickWrap &&
-          e.target && _suppressClickWrap.contains(e.target)) {
+          target && _suppressClickWrap.contains(target)) {
           e.preventDefault();
           e.stopPropagation();
         }
