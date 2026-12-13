@@ -444,5 +444,3 @@ pub(super) fn fetch_audio_only_to_path(
     Ok(())
 }
 
-/// Download a direct media URL (video, image, or gif) into `Downloads/TikTok-Lyte/` with byte validation.
-#[allow(clippy::too_many_arguments)]
