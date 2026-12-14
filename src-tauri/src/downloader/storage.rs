@@ -157,7 +157,10 @@ pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn collect_item_fallback_candidates(item: &MediaItem, primary_url: &str) -> Vec<(String, Option<String>)> {
+pub(super) fn collect_item_fallback_candidates(
+    item: &MediaItem,
+    primary_url: &str,
+) -> Vec<(String, Option<String>)> {
     let mut list = Vec::new();
     for fmt in &item.formats {
         if fmt.ext == "gif" {
@@ -443,4 +446,3 @@ pub(super) fn fetch_audio_only_to_path(
     validate_or_remove_mp4(target_path)?;
     Ok(())
 }
-
