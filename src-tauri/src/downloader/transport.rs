@@ -37,7 +37,11 @@ fn spawn_curl_child(
         Vec::new()
     };
     if !config_bytes.is_empty() {
-        cmd.args(["--config", "-"])
+        // curl forwards custom headers to redirected requests. Never let a TikTok
+        // session cookie follow a Location header, even to a non-TikTok host.
+        // Authenticated page inspection fails closed on redirects; unauthenticated
+        // CDN/media requests retain the normal redirect behavior.
+        cmd.args(["--max-redirs", "0", "--config", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
