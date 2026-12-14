@@ -292,16 +292,20 @@
       const directMp3 = isDirectMp3MusicUrl(currentPost?.musicUrl)
         || items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)));
       const canDownloadAudio = Boolean(currentPost?.ffmpegAvailable || directMp3);
-      downloadAudioBtn.hidden = !hasAudioSource;
+      // Keep the action visible for every inspected post so users can see
+      // why audio export is unavailable instead of silently losing the button.
+      downloadAudioBtn.hidden = !currentPost;
       downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
       downloadAudioLabel.textContent = directMp3 && !currentPost?.ffmpegAvailable
         ? "Download Music (.mp3)"
         : "Download Music (.m4a)";
-      downloadAudioBtn.title = !canDownloadAudio
-        ? "Install FFmpeg, or use a post with a direct MP3 music track"
-        : directMp3 && !currentPost?.ffmpegAvailable
-          ? "Save TikTok's original MP3 music track without FFmpeg"
-          : "Extract AAC stereo audio (.m4a) with FFmpeg";
+      downloadAudioBtn.title = !hasAudioSource
+        ? "No audio source was found in this TikTok post"
+        : !canDownloadAudio
+          ? "Install FFmpeg, or use a post with a direct MP3 music track"
+          : directMp3 && !currentPost?.ffmpegAvailable
+            ? "Save TikTok's original MP3 music track without FFmpeg"
+            : "Extract AAC stereo audio (.m4a) with FFmpeg";
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
