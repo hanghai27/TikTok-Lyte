@@ -40,7 +40,11 @@ fn is_tiktok_app_host_name(host: &str) -> bool {
 }
 
 fn is_tiktok_share_host_name(host: &str) -> bool {
-    is_tiktok_app_host_name(host) || host == "tiktokv.com" || host.ends_with(".tiktokv.com")
+    // Share shorteners are valid input URLs, but are intentionally excluded
+    // from is_tiktok_app_host_name so they can never receive session cookies.
+    is_tiktok_app_host_name(host)
+        || matches!(host, "vm.tiktok.com" | "vt.tiktok.com" | "tiktokv.com")
+        || host.ends_with(".tiktokv.com")
 }
 
 pub fn is_safe_http_url(url: &str) -> bool {
