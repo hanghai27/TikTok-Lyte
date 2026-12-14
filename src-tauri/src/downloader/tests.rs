@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn validates_direct_tiktok_mp3_urls_and_audio_headers() {
+    assert!(is_direct_mp3_url(
+        "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.mp3?x-expires=123"
+    ));
+    assert!(!is_direct_mp3_url(
+        "https://evil.example/track.mp3"
+    ));
+    assert!(!is_direct_mp3_url(
+        "http://sf16-ies-music-va.tiktokcdn.com/obj/music/track.mp3"
+    ));
+    assert!(!is_direct_mp3_url(
+        "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.m4a"
+    ));
+
+    assert!(is_valid_mp3_header(b"ID3\x04\x00\x00\x00\x00\x00\x00"));
+    assert!(is_valid_mp3_header(&[0xff, 0xfb, 0x90, 0x64]));
+    assert!(!is_valid_mp3_header(b"<html>403 forbidden</html>"));
+    assert!(!is_valid_mp3_header(b"not an audio stream"));
+}
+
+#[test]
 fn parses_tiktok_video_photo_shortlink_and_rejects_foreign_hosts() {
     assert_eq!(
         video_id_from_url(
