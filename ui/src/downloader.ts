@@ -987,7 +987,10 @@
     activeDownloadMode = mode;
     setBusy(true, "download");
     if (mode === "audio") {
-      const directMp3 = !currentPost.ffmpegAvailable && isDirectMp3MusicUrl(currentPost.musicUrl);
+      const directMp3 = !currentPost.ffmpegAvailable && (
+        isDirectMp3MusicUrl(currentPost.musicUrl)
+        || currentPost.items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)))
+      );
       setStatus(directMp3
         ? "Downloading original music track (.mp3) to Downloads/TikTok-Lyte..."
         : "Extracting Audio Only (.m4a AAC) to Downloads/TikTok-Lyte...");
