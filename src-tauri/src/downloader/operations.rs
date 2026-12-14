@@ -191,8 +191,7 @@ pub async fn download_post_selection(
             Some(it) => item_slide_stem(&base_stem, it.index, final_post.items.len()),
             None => base_stem,
         };
-        let target_path =
-            target_path_in_downloads(app, audio_extension, None, Some(&stem), false)?;
+        let target_path = target_path_in_downloads(app, audio_extension, None, Some(&stem), false)?;
         let target_str = target_path.to_string_lossy().into_owned();
         tokio::task::spawn_blocking(move || {
             fetch_audio_only_to_path(

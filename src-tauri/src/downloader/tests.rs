@@ -5,9 +5,7 @@ fn validates_direct_tiktok_mp3_urls_and_audio_headers() {
     assert!(is_direct_mp3_url(
         "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.mp3?x-expires=123"
     ));
-    assert!(!is_direct_mp3_url(
-        "https://evil.example/track.mp3"
-    ));
+    assert!(!is_direct_mp3_url("https://evil.example/track.mp3"));
     assert!(!is_direct_mp3_url(
         "http://sf16-ies-music-va.tiktokcdn.com/obj/music/track.mp3"
     ));
