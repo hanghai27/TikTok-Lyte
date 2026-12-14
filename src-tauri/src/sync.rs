@@ -126,10 +126,7 @@ pub async fn sync_check(app: AppHandle, manual: bool) -> Result<Value, String> {
         if state.busy.lock().map(|b| *b).unwrap_or(false) {
             return Ok(json!({ "state": "busy", "message": "Sync already running." }));
         }
-        *state
-            .busy
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = true;
+        *state.busy.lock().unwrap_or_else(|e| e.into_inner()) = true;
     }
     let _busy_guard = BusyGuard(app.clone());
 
@@ -197,7 +194,9 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
 
     if let Some(min_shell) = &manifest.min_shell {
         if semver_gt(min_shell, env!("CARGO_PKG_VERSION")) {
-            let msg = format!("TikTok Lyte {min_shell}+ required by the current site build. Update the app.");
+            let msg = format!(
+                "TikTok Lyte {min_shell}+ required by the current site build. Update the app."
+            );
             return json!({ "state": "outdated", "message": msg });
         }
     }
@@ -220,7 +219,10 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
     let message = manifest
         .message
         .unwrap_or_else(|| format!("Synced TikTok build {epoch}."));
-    let _ = app.emit("sync-result", json!({ "state": "updated", "message": message, "epoch": epoch }));
+    let _ = app.emit(
+        "sync-result",
+        json!({ "state": "updated", "message": message, "epoch": epoch }),
+    );
     json!({ "state": "updated", "message": message, "epoch": epoch })
 }
 
@@ -253,7 +255,9 @@ pub fn start_sync_loop(app: AppHandle) {
 /// left to the user — Tauri's updater plugin needs signed artifacts.
 pub async fn update_check(app: AppHandle) -> Result<Value, String> {
     let map = settings_map(&app);
-    let feed = get_str(&map, "updateFeedUrl").trim_end_matches('/').to_string();
+    let feed = get_str(&map, "updateFeedUrl")
+        .trim_end_matches('/')
+        .to_string();
     if feed.is_empty() {
         return Ok(json!({ "state": "disabled", "message": "No update feed configured." }));
     }
@@ -278,7 +282,11 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
     // latest.yml is YAML; we only need the top-level `version:` scalar.
     let remote_version = text
         .lines()
-        .find_map(|l| l.trim().strip_prefix("version:").map(|v| v.trim().to_string()))
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("version:")
+                .map(|v| v.trim().to_string())
+        })
         .unwrap_or_default();
     if remote_version.is_empty() {
         return Ok(json!({ "state": "error", "message": "Could not parse latest.yml" }));
