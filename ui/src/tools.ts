@@ -9,7 +9,41 @@
     return target instanceof Element ? target : null;
   }
 
-  type TikTokApiRecord = Record<string, any>;
+  interface TikTokApiRecord {
+    [key: string]: unknown;
+    id?: string | number;
+    aweme_id?: string | number;
+    itemId?: string | number;
+    awemeId?: string | number;
+    videoId?: string | number;
+    videoSource?: TikTokApiRecord;
+    itemInfo?: { itemStruct?: TikTokApiRecord };
+    itemStruct?: TikTokApiRecord;
+    item?: TikTokApiRecord;
+    data?: unknown;
+    video?: unknown;
+    imagePost?: unknown;
+    image_post_info?: unknown;
+    desc?: unknown;
+    author?: unknown;
+  }
+
+  interface ReactFiberNode extends TikTokApiRecord {
+    return?: ReactFiberNode | null;
+    memoizedProps?: unknown;
+    pendingProps?: unknown;
+  }
+
+  function asTikTokApiRecord(value: unknown): TikTokApiRecord | null {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? value as TikTokApiRecord
+      : null;
+  }
+
+  function asReactFiberNode(value: unknown): ReactFiberNode | null {
+    const record = asTikTokApiRecord(value);
+    return record ? record as ReactFiberNode : null;
+  }
   type NativeInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
   interface PhotoContext {
@@ -66,7 +100,7 @@
   var _TTNOW_CACHE_TTL_MS = 10 * 60 * 1000;
   function cacheTikTokItem(item: TikTokApiRecord): void {
     if (!item || typeof item !== 'object') return;
-    var id = String(item.id || item.aweme_id || (item.itemInfo && item.itemInfo.itemStruct && item.itemInfo.itemStruct.id) || '');
+    var id = String(item.id || item.aweme_id || item.itemInfo?.itemStruct?.id || '');
     if (!/^\d{15,22}$/.test(id)) return;
     var payload = '';
     try {
@@ -97,23 +131,29 @@
   function ingestTikTokJsonText(text: string): void {
     if (!text || text.length < 40 || text.charAt(0) !== '{') return;
     try {
-      var data = JSON.parse(text);
-      if (!data || typeof data !== 'object') return;
-      if (data.itemInfo && data.itemInfo.itemStruct) {
-        cacheTikTokItem(data.itemInfo.itemStruct);
-      }
+      const parsed: unknown = JSON.parse(text);
+      const data = asTikTokApiRecord(parsed);
+      if (!data) return;
+      if (data.itemInfo?.itemStruct) cacheTikTokItem(data.itemInfo.itemStruct);
       if (Array.isArray(data.itemList)) {
-        for (var i = 0; i < data.itemList.length; i++) cacheTikTokItem(data.itemList[i]);
+        for (var i = 0; i < data.itemList.length; i++) {
+          const item = asTikTokApiRecord(data.itemList[i]);
+          if (item) cacheTikTokItem(item);
+        }
       }
       if (Array.isArray(data.aweme_list)) {
-        for (var j = 0; j < data.aweme_list.length; j++) cacheTikTokItem(data.aweme_list[j]);
+        for (var j = 0; j < data.aweme_list.length; j++) {
+          const item = asTikTokApiRecord(data.aweme_list[j]);
+          if (item) cacheTikTokItem(item);
+        }
       }
-      if (data.aweme_detail) {
-        cacheTikTokItem(data.aweme_detail);
-      }
+      const detail = asTikTokApiRecord(data.aweme_detail);
+      if (detail) cacheTikTokItem(detail);
       if (Array.isArray(data.data)) {
         for (var k = 0; k < data.data.length; k++) {
-          if (data.data[k] && data.data[k].item) cacheTikTokItem(data.data[k].item);
+          const entry = asTikTokApiRecord(data.data[k]);
+          const item = entry ? asTikTokApiRecord(entry.item) : null;
+          if (item) cacheTikTokItem(item);
         }
       }
     } catch (_) {}
@@ -852,33 +892,33 @@
       function extractVideoIdFromReactFiber(anchorEl: Element | null): string {
         if (!(anchorEl instanceof Element)) return '';
         try {
-          var pickId = function (obj: TikTokApiRecord): string | null {
-            if (!obj || typeof obj !== 'object') return '';
-            var candidates = [
+          var pickId = function (obj: TikTokApiRecord): string {
+            var dataRecord = asTikTokApiRecord(obj.data);
+            var candidates: unknown[] = [
               obj.id, obj.itemId, obj.awemeId, obj.aweme_id, obj.videoId,
-              obj.videoSource && obj.videoSource.id,
-              obj.itemInfo && obj.itemInfo.itemStruct && (obj.itemInfo.itemStruct.id || obj.itemInfo.itemStruct.aweme_id),
-              obj.itemStruct && (obj.itemStruct.id || obj.itemStruct.aweme_id),
-              obj.item && (obj.item.id || obj.item.aweme_id),
-              obj.data && (obj.data.id || obj.data.aweme_id)
+              obj.videoSource?.id,
+              obj.itemInfo?.itemStruct?.id || obj.itemInfo?.itemStruct?.aweme_id,
+              obj.itemStruct?.id || obj.itemStruct?.aweme_id,
+              obj.item?.id || obj.item?.aweme_id,
+              dataRecord?.id || dataRecord?.aweme_id
             ];
             for (var c = 0; c < candidates.length; c++) {
               var v = String(candidates[c] || '');
-              if (/^\d{15,22}$/.test(v)) return v;
+              if (/^\\d{15,22}$/.test(v)) return v;
             }
             return '';
           };
           for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
-            var fib = (el as unknown as Record<string, any>)[fKey];
+            var fib = asReactFiberNode((el as unknown as Record<string, unknown>)[fKey]);
             if (fKey.indexOf('__reactProps$') === 0) {
               var direct = pickId(fib);
               if (direct) return direct;
               continue;
             }
             for (var depth = 0; fib && depth < 35; depth++, fib = fib.return) {
-              var hit = pickId(fib.memoizedProps) || pickId(fib.pendingProps);
+              var hit = pickId(asTikTokApiRecord(fib.memoizedProps) || {}) || pickId(asTikTokApiRecord(fib.pendingProps) || {});
               if (hit) return hit;
             }
           }
@@ -891,29 +931,28 @@
         try {
           var seen = new Set();
           var looksLikeAweme = function (obj: TikTokApiRecord): boolean {
-            if (!obj || typeof obj !== 'object') return false;
             var id = String(obj.id || obj.aweme_id || '');
-            if (!/^\d{15,22}$/.test(id)) return false;
+            if (!/^\\d{15,22}$/.test(id)) return false;
             if (targetId && id !== targetId) return false;
             return Boolean(obj.video || obj.imagePost || obj.image_post_info || obj.desc || obj.author);
           };
           var bfs = function (root: TikTokApiRecord): TikTokApiRecord | null {
-            var q = [{ v: root, d: 0 }];
+            var q: Array<{ v: unknown; d: number }> = [{ v: root, d: 0 }];
             var count = 0;
             while (q.length && count < 100) {
               var cur = q.shift();
-              if (!cur) continue;
-              var v = cur.v;
-              if (!v || typeof v !== 'object' || v === window || seen.has(v) || cur.d > 6) continue;
+              if (!cur || cur.d > 6) continue;
+              var v = asTikTokApiRecord(cur.v);
+              if (!v || v === window || seen.has(v)) continue;
               seen.add(v);
               count++;
               if (looksLikeAweme(v)) return v;
-              var keys;
+              var keys: string[];
               try { keys = Object.keys(v); } catch (_) { continue; }
               for (var i = 0; i < Math.min(keys.length, 32); i++) {
                 var k = keys[i];
                 if (k === 'return' || k === 'child' || k === 'sibling' || k === '_owner' || k === 'stateNode') continue;
-                try { q.push({ v: v[k], d: cur.d + 1 }); } catch (_) {}
+                q.push({ v: v[k], d: cur.d + 1 });
               }
             }
             return null;
@@ -921,14 +960,14 @@
           for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
-            var fib = (el as unknown as Record<string, any>)[fKey];
+            var fib = asReactFiberNode((el as unknown as Record<string, unknown>)[fKey]);
             if (fKey.indexOf('__reactProps$') === 0) {
-              var pHit = bfs(fib);
+              var pHit = fib ? bfs(fib) : null;
               if (pHit) return JSON.stringify(pHit);
               continue;
             }
             for (var depth = 0; fib && depth < 35; depth++, fib = fib.return) {
-              var hit = bfs(fib.memoizedProps || fib.pendingProps || fib);
+              var hit = bfs(fib.memoizedProps ?? fib.pendingProps ?? fib);
               if (hit) return JSON.stringify(hit);
             }
           }
