@@ -77,9 +77,13 @@ function actionButton(label: string, run: (btn: HTMLButtonElement) => Promise<vo
   btn.type = "button";
   btn.addEventListener("click", () => {
     btn.disabled = true;
-    void run(btn).finally(() => {
-      btn.disabled = false;
-    });
+    void run(btn)
+      .catch((error: unknown) => {
+        status.textContent = `Action failed: ${error instanceof Error ? error.message : String(error)}`;
+      })
+      .finally(() => {
+        btn.disabled = false;
+      });
   });
   return btn;
 }
@@ -147,7 +151,7 @@ async function main(): Promise<void> {
     actionButton("Sync now", async () => {
       status.textContent = "Saving & syncing...";
       try {
-        await savePatch().catch(() => {});
+        await savePatch();
         const r = await invoke<CheckResult>("sync_check", { manual: true });
         status.textContent = r.message || r.state;
       } catch (e) {
@@ -171,7 +175,7 @@ async function main(): Promise<void> {
     actionButton("Check for updates", async () => {
       status.textContent = "Saving & checking...";
       try {
-        await savePatch().catch(() => {});
+        await savePatch();
         const r = await invoke<CheckResult>("update_check");
         status.textContent = r.message || r.state;
       } catch (e) {
@@ -193,18 +197,19 @@ if (saveBtn) {
     const btn = saveBtn as HTMLButtonElement;
     btn.disabled = true;
     status.textContent = "Saving...";
-    void invoke("settings_set", { patch })
-    .then(() => {
-      status.textContent = "Saved.";
-      patch = {};
-    })
-    .catch((e) => {
-      status.textContent = `Save failed: ${String(e)}`;
-    })
-    .finally(() => {
-      btn.disabled = false;
-    });
+    void savePatch()
+      .then(() => {
+        status.textContent = "Saved.";
+      })
+      .catch((error: unknown) => {
+        status.textContent = `Save failed: ${error instanceof Error ? error.message : String(error)}`;
+      })
+      .finally(() => {
+        btn.disabled = false;
+      });
   });
 }
 
-void main();
+void main().catch((error: unknown) => {
+  status.textContent = `Settings failed to initialize: ${error instanceof Error ? error.message : String(error)}`;
+});
