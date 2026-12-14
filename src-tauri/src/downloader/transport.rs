@@ -98,9 +98,7 @@ fn run_curl_download(
                 Ok(Some(_)) => break,
                 Ok(None) => {
                     std::thread::sleep(Duration::from_millis(250));
-                    let done = fs::metadata(output_path)
-                        .map(|m| m.len())
-                        .unwrap_or(0);
+                    let done = fs::metadata(output_path).map(|m| m.len()).unwrap_or(0);
                     let now = Instant::now();
                     let dt = now.duration_since(last_tick).as_secs_f64();
                     if dt > 0.0 {
@@ -122,7 +120,7 @@ fn run_curl_download(
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(error);
-                },
+                }
             }
         }
     }
@@ -329,7 +327,8 @@ pub fn inspect_via_http_cascade(
 
     if best.as_ref().map_or(true, |p| p.items.is_empty()) {
         let embed_url = format!("https://www.tiktok.com/embed/v2/{video_id}");
-        if let Ok(html) = run_curl_text(&embed_url, cookie_header, Some("https://www.tiktok.com/")) {
+        if let Ok(html) = run_curl_text(&embed_url, cookie_header, Some("https://www.tiktok.com/"))
+        {
             if let Some(post) = extract_post_from_html_with_user(
                 &html,
                 Some(&video_id),
