@@ -1,31 +1,44 @@
 use super::*;
 
-pub fn is_safe_http_url(url: &str) -> bool {
+/// Parse an HTTP(S) URL that is safe to pass to network helpers.
+/// Reject malformed URLs, missing hosts, embedded credentials, and control characters.
+fn parse_safe_http_url(url: &str) -> Option<Url> {
     let trimmed = url.trim();
-    (trimmed.starts_with("https://") || trimmed.starts_with("http://"))
-        && !trimmed.contains(['\r', '\n', '\0'])
+    if trimmed.contains(['\r', '\n', '\0']) {
+        return None;
+    }
+    let parsed = Url::parse(trimmed).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
+    }
+    Some(parsed)
+}
+
+fn tiktok_host_from_url(url: &str) -> Option<String> {
+    parse_safe_http_url(url)?.host_str().map(str::to_ascii_lowercase)
+}
+
+pub fn is_safe_http_url(url: &str) -> bool {
+    parse_safe_http_url(url).is_some()
 }
 
 /// Returns true only for first-party TikTok web/API hosts that may receive TikTok session cookies.
 pub fn is_tiktok_app_host(url: &str) -> bool {
-    Url::parse(url.trim())
-        .ok()
-        .filter(|parsed| parsed.username().is_empty() && parsed.password().is_none())
-        .and_then(|parsed| parsed.host_str().map(|h| h.to_ascii_lowercase()))
+    tiktok_host_from_url(url)
         .is_some_and(|host| host == "tiktok.com" || host.ends_with(".tiktok.com"))
 }
 
 pub fn is_tiktok_share_url(url: &str) -> bool {
-    Url::parse(url.trim())
-        .ok()
-        .filter(|parsed| parsed.username().is_empty() && parsed.password().is_none())
-        .and_then(|parsed| parsed.host_str().map(|h| h.to_ascii_lowercase()))
-        .is_some_and(|host| {
-            host == "tiktok.com"
-                || host.ends_with(".tiktok.com")
-                || host == "tiktokv.com"
-                || host.ends_with(".tiktokv.com")
-        })
+    tiktok_host_from_url(url).is_some_and(|host| {
+        host == "tiktok.com"
+            || host.ends_with(".tiktok.com")
+            || host == "tiktokv.com"
+            || host.ends_with(".tiktokv.com")
+    })
 }
 
 fn is_tiktok_cdn_host(host: &str) -> bool {
@@ -60,14 +73,9 @@ fn is_tiktok_cdn_host(host: &str) -> bool {
 }
 
 pub fn is_tiktok_media_url(url: &str) -> bool {
-    let trimmed = url.trim();
-    if !trimmed.starts_with("https://") || trimmed.contains(['\r', '\n', '\0']) {
-        return false;
-    }
-    Url::parse(trimmed)
-        .ok()
-        .filter(|parsed| parsed.username().is_empty() && parsed.password().is_none())
-        .and_then(|parsed| parsed.host_str().map(|h| h.to_ascii_lowercase()))
+    parse_safe_http_url(url)
+        .filter(|parsed| parsed.scheme() == "https")
+        .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
         .is_some_and(|host| is_tiktok_cdn_host(&host))
 }
 
