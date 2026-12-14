@@ -46,7 +46,9 @@ fn parses_tiktok_video_photo_shortlink_and_rejects_foreign_hosts() {
 #[test]
 fn enforces_tiktok_host_boundaries_and_userinfo_bypass_protection() {
     assert!(is_tiktok_app_host("https://www.tiktok.com/@user/video/123"));
-    assert!(is_tiktok_app_host("https://vm.tiktok.com/ZM123/"));
+    // Short-link hosts are accepted for resolving shares, but must not receive session cookies.
+    assert!(!is_tiktok_app_host("https://vm.tiktok.com/ZM123/"));
+    assert!(is_tiktok_share_url("https://vm.tiktok.com/ZM123/"));
     assert!(!is_tiktok_app_host(
         "https://p16-sign-sg.tiktokcdn.com/a.mp4"
     ));
