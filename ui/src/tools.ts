@@ -1918,39 +1918,10 @@
             || host === 'tauri.localhost' || host === 'ipc.localhost' || host.endsWith('.localhost')
             || u.protocol === 'file:' || u.protocol === 'tauri:';
 
-          // TikTok's profile relationship tabs can be rendered as SPA links
-          // or target=_blank links depending on the current rollout. Force a
-          // normal same-webview navigation for these two routes so WebView2
-          // cannot strand the user on a transient child page/history entry.
-          var isRelationshipRoute = /^\/@[^/]+\/(?:followers|following)\/?$/i.test(u.pathname);
-          var click = e as MouseEvent;
-          var isPlainPrimaryClick = click.button === 0
-            && !click.ctrlKey && !click.metaKey && !click.shiftKey && !click.altKey;
-          var relationControl = target?.closest<HTMLElement>(
-            '[data-e2e="followers"], [data-e2e="following"], [data-e2e="followers-count"], [data-e2e="following-count"]'
-          ) || null;
-          if (isTikTok && isPlainPrimaryClick) {
-            var relationKind = relationControl?.getAttribute('data-e2e') || '';
-            if (relationKind.includes('followers')) relationKind = 'followers';
-            else if (relationKind.includes('following')) relationKind = 'following';
-            else relationKind = '';
-
-            var profilePath = window.location.pathname.match(/^(\/@[^/]+)\/?$/);
-            if (!isRelationshipRoute && relationKind && profilePath) {
-              u = new URL(profilePath[1] + '/' + relationKind, window.location.origin);
-              if (window.location.search) u.search = window.location.search;
-              isRelationshipRoute = true;
-            }
-          }
-          if (isTikTok && isRelationshipRoute && isPlainPrimaryClick) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            if (u.href !== window.location.href) {
-              window.location.assign(u.href);
-            }
-            return;
-          }
-
+          // Do not force a document navigation for Followers/Following.
+          // TikTok renders these as client-side routes; location.assign() can
+          // trigger a server redirect back to the profile after hydration.
+          // Leave the click untouched so TikTok's own router updates its SPA.
           if (!isTikTok && !isLocal && (u.protocol === 'http:' || u.protocol === 'https:')) {
             isExternal = true;
           }
