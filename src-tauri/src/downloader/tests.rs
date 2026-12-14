@@ -35,7 +35,9 @@ fn parses_tiktok_video_photo_shortlink_and_rejects_foreign_hosts() {
     assert!(is_tiktok_shortlink("https://vm.tiktok.com/ZM8abc123/"));
     assert!(is_tiktok_shortlink("https://vt.tiktok.com/ZS8abc123/"));
     assert!(is_tiktok_shortlink("https://www.tiktok.com/t/ZT8abc123/"));
-    assert!(!is_tiktok_shortlink("https://user@vm.tiktok.com/ZM8abc123/"));
+    assert!(!is_tiktok_shortlink(
+        "https://user@vm.tiktok.com/ZM8abc123/"
+    ));
     assert!(!is_tiktok_shortlink(
         "https://www.tiktok.com/@user/video/12345"
     ));
