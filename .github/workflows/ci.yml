@@ -34,7 +34,7 @@ jobs:
         run: npm run build
 
       - name: Upload generated frontend assets for Rust checks
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: tauri-frontend-build
           path: |
@@ -66,7 +66,7 @@ jobs:
           touch tools/ffmpeg.exe
 
       - name: Download generated frontend assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: tauri-frontend-build
           path: .
@@ -77,7 +77,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache Cargo dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry/index/
@@ -87,10 +87,7 @@ jobs:
           key: ubuntu-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: ubuntu-cargo-
 
-      # The existing Rust tree has formatting drift across unrelated files.
-      # Keep this advisory while Clippy and tests run; clean up the baseline separately.
       - name: Check formatting
-        continue-on-error: true
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 
       - name: Run Clippy
