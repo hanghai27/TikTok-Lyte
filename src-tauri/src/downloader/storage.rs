@@ -153,7 +153,11 @@ pub(super) fn validate_or_remove_video_input(path: &Path, allow_webm: bool) -> R
 }
 
 pub(super) fn validate_or_remove_mp3(path: &Path) -> Result<(), String> {
-    let head = read_file_head(path, 64).map_err(|error| error.to_string())?;
+    let head = read_file_head(path, 64)
+        .inspect_err(|_| {
+            let _ = fs::remove_file(path);
+        })
+        .map_err(|error| error.to_string())?;
     if !is_valid_mp3_header(&head) {
         let _ = fs::remove_file(path);
         return Err("The extracted audio is not a valid MP3 stream.".to_string());
