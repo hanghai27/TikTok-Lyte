@@ -92,8 +92,8 @@
 
   function isTikTokPostLink(text: string) {
     const clean = String(text || "").trim();
-    if (/^\\d{15,22}$/.test(clean)) return true;
-    return /https?:\\/\\/(?:www\\.|m\\.|vm\\.|vt\\.)?tiktok\\.com\\/(?:@[^/\\s]+\\/(?:video|photo)\\/\\d+|t\\/[A-Za-z0-9_-]+|[A-Za-z0-9_-]{6,})/i.test(clean);
+    if (/^\d{15,22}$/.test(clean)) return true;
+    return /https?:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/(?:@[^/\s]+\/(?:video|photo)\/\d+|t\/[A-Za-z0-9_-]+|[A-Za-z0-9_-]{6,})/i.test(clean);
   }
 
   function isDirectMp3MusicUrl(raw: string | null | undefined): boolean {
@@ -101,7 +101,7 @@
     try {
       const url = new URL(raw);
       return url.protocol === "https:"
-        && /(?:^|\\.)tiktokcdn(?:-[a-z0-9]+)?\\.com$/i.test(url.hostname)
+        && /(?:^|\.)tiktokcdn(?:-[a-z0-9]+)?\.com$/i.test(url.hostname)
         && url.pathname.toLowerCase().endsWith(".mp3");
     } catch {
       return false;
