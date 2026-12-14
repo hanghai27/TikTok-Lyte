@@ -258,7 +258,9 @@ pub fn resolve_shortlink_url(url: &str, cookie_header: Option<&str>) -> Option<S
         "%{url_effective}",
         url,
     ]);
-    let output = run_curl_with_auth_stdin(&mut cmd, url, cookie_header).ok()?;
+    // Short-link redirects must resolve without session cookies. The shortener is
+    // an untrusted redirector; authenticate only after we have a canonical app URL.
+    let output = run_curl_with_auth_stdin(&mut cmd, url, None).ok()?;
     if !output.status.success() {
         return None;
     }
