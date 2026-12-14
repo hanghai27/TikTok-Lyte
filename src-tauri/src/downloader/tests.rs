@@ -253,6 +253,12 @@ fn authenticated_tiktok_curl_requests_do_not_follow_redirects() {
         None
     ));
 
+    // Short-link hosts resolve shares but are not authenticated app hosts.
+    assert!(!should_disable_redirects_for_auth(
+        "https://vm.tiktok.com/ZM123/",
+        Some("sessionid=secret")
+    ));
+
     // CDN requests never receive the TikTok session cookie and can follow redirects.
     assert!(!should_disable_redirects_for_auth(
         "https://v16-webapp-prime.tiktok.com/video.mp4",
