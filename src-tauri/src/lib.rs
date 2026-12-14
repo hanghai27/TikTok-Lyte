@@ -1199,6 +1199,25 @@ fn close_to_tray_enabled<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
         .unwrap_or(true)
 }
 
+
+/// Keep the native 48px sidebar and the existing TikTok WebView aligned to the
+/// parent window. The TikTok WebView instance is moved/resized, never recreated.
+fn layout_native_webviews(window: &tauri::Window) {
+    let Ok(physical_size) = window.inner_size() else { return; };
+    let scale = window.scale_factor().unwrap_or(1.0).max(0.1);
+    let width = (physical_size.width as f64 / scale).max(49.0);
+    let height = (physical_size.height as f64 / scale).max(1.0);
+    let app = window.app_handle();
+    if let Some(sidebar) = app.get_webview("native-sidebar") {
+        let _ = sidebar.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = sidebar.set_size(LogicalSize::new(48.0, height));
+    }
+    if let Some(main) = app.get_webview(MAIN_WINDOW_LABEL) {
+        let _ = main.set_position(LogicalPosition::new(48.0, 0.0));
+        let _ = main.set_size(LogicalSize::new((width - 48.0).max(1.0), height));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1214,6 +1233,16 @@ pub fn run() {
                 let _ = fs::create_dir_all(&data_dir);
                 audio::init(&data_dir);
             }
+
+            let navigation_app = app.handle().clone();
+            app.listen("tiktoklyte:sidebar:navigate", move |event| {
+                let target = serde_json::from_str::<String>(event.payload()).unwrap_or_default();
+                let destination = commands::navigation::feed_url(&target);
+                if let Some(main) = navigation_app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    let script = format!("window.location.assign({});", serde_json::to_string(destination).unwrap_or_else(|_| "'https://www.tiktok.com/foryou'".to_string()));
+                    let _ = main.eval(&script);
+                }
+            });
 
             app.manage(settings::init(app.handle()));
             apply_window_prefs(app.handle());
