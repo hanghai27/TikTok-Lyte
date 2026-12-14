@@ -39,7 +39,7 @@ pub use inspect::*;
 mod storage;
 pub use storage::*;
 use storage::{
-    collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_to_path,
+    collect_item_fallback_candidates, fetch_audio_only_to_path,
     fetch_media_with_fallbacks, media_extension, select_fallback_audio, target_path_in_downloads,
     validate_or_remove_mp4,
 };
@@ -47,7 +47,7 @@ mod transport;
 pub use transport::*;
 mod urls;
 pub use urls::*;
-use urls::{sanitize_header_value, sanitize_media_url};
+use urls::sanitize_media_url;
 mod models;
 pub use models::*;
 
