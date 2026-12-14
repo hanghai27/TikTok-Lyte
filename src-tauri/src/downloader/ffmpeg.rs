@@ -732,7 +732,6 @@ pub fn convert_mp4_to_gif_ffmpeg(
     run_ffmpeg_to_atomic_output(ffmpeg, args, out_gif, "gif", "gif", "GIF conversion")
 }
 
-#[allow(dead_code)]
 pub fn convert_image_ffmpeg(
     ffmpeg: &Path,
     input_path: &Path,
@@ -747,7 +746,14 @@ pub fn convert_image_ffmpeg(
         "1".into(),
     ];
     if target_ext.eq_ignore_ascii_case("jpg") || target_ext.eq_ignore_ascii_case("jpeg") {
-        args.extend(["-q:v".into(), "1".into(), "-qmin".into(), "1".into()]);
+        args.extend([
+            "-c:v".into(),
+            "mjpeg".into(),
+            "-q:v".into(),
+            "1".into(),
+            "-qmin".into(),
+            "1".into(),
+        ]);
     } else if target_ext.eq_ignore_ascii_case("png") {
         args.extend([
             "-c:v".into(),
@@ -834,37 +840,6 @@ pub fn normalize_image_file(
     };
     let out_ext = if use_png { "png" } else { "jpg" };
     let final_path = replace_path_extension(target_path, out_ext);
-    let mut args: Vec<std::ffi::OsString> = vec![
-        "-y".into(),
-        "-i".into(),
-        input_path.as_os_str().to_os_string(),
-        "-frames:v".into(),
-        "1".into(),
-    ];
-    if use_png {
-        args.extend([
-            "-c:v".into(),
-            "png".into(),
-            "-compression_level".into(),
-            "6".into(),
-        ]);
-    } else {
-        args.extend([
-            "-c:v".into(),
-            "mjpeg".into(),
-            "-q:v".into(),
-            "1".into(),
-            "-qmin".into(),
-            "1".into(),
-        ]);
-    }
-    run_ffmpeg_to_atomic_output(
-        ff,
-        args,
-        &final_path,
-        "imgconv",
-        out_ext,
-        "image conversion",
-    )?;
+    convert_image_ffmpeg(ff, input_path, &final_path, out_ext)?;
     Ok(final_path)
 }
