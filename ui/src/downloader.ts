@@ -309,16 +309,14 @@
       // why audio export is unavailable instead of silently losing the button.
       downloadAudioBtn.hidden = !currentPost;
       downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
-      downloadAudioLabel.textContent = directMp3 && !currentPost?.ffmpegAvailable
-        ? "Download Music (.mp3)"
-        : "Download Music (.m4a)";
+      downloadAudioLabel.textContent = "Download Music (.mp3)";
       downloadAudioBtn.title = !hasAudioSource
         ? "No audio source was found in this TikTok post"
         : !canDownloadAudio
           ? "Install FFmpeg, or use a post with a direct MP3 music track"
           : directMp3 && !currentPost?.ffmpegAvailable
             ? "Save TikTok's original MP3 music track without FFmpeg"
-            : "Extract AAC stereo audio (.m4a) with FFmpeg";
+            : "Convert and save audio as MP3 (192 kbps) with FFmpeg";
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
@@ -1012,7 +1010,7 @@
       );
       setStatus(directMp3
         ? "Downloading original music track (.mp3) to Downloads/TikTok-Lyte..."
-        : "Extracting Audio Only (.m4a AAC) to Downloads/TikTok-Lyte...");
+        : "Converting and saving audio as MP3 (192 kbps) to Downloads/TikTok-Lyte...");
     } else if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
       setStatus(`Saving full post (0/${currentPost.items.length} items)...`);

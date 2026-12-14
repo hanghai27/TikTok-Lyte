@@ -700,6 +700,59 @@ pub fn extract_audio_aac_m4a_ffmpeg(
     extract_audio_aac_m4a_ffmpeg_with_streams(ffmpeg, input_path, out_path, None)
 }
 
+/// Extract an audio-only MP3 track. Always encode to a real MPEG Layer III stream;
+/// the output extension is never used as a substitute for transcoding.
+pub fn extract_audio_mp3_ffmpeg_with_streams(
+    ffmpeg: &Path,
+    input_path: &Path,
+    out_path: &Path,
+    preprobed: Option<&MediaStreamsInfo>,
+) -> Result<(), String> {
+    let owned;
+    let streams = match preprobed {
+        Some(s) => s,
+        None => {
+            owned = probe_media_streams(ffmpeg, input_path);
+            &owned
+        }
+    };
+    if streams.audio_state == Mp4AudioState::Missing {
+        return Err("The selected source does not contain an audio stream.".to_string());
+    }
+    let args: Vec<std::ffi::OsString> = vec![
+        "-y".into(),
+        "-fflags".into(),
+        "+genpts".into(),
+        "-i".into(),
+        input_path.as_os_str().to_os_string(),
+        "-vn".into(),
+        "-sn".into(),
+        "-dn".into(),
+        "-map".into(),
+        "0:a:0".into(),
+        "-c:a".into(),
+        "libmp3lame".into(),
+        "-b:a".into(),
+        "192k".into(),
+        "-ac".into(),
+        "2".into(),
+        "-ar".into(),
+        "44100".into(),
+        "-f".into(),
+        "mp3".into(),
+    ];
+    run_ffmpeg_to_atomic_output(ffmpeg, args, out_path, "mp3", "mp3", "MP3 audio extraction")
+}
+
+pub fn extract_audio_mp3_ffmpeg(
+    ffmpeg: &Path,
+    input_path: &Path,
+    out_path: &Path,
+) -> Result<(), String> {
+    extract_audio_mp3_ffmpeg_with_streams(ffmpeg, input_path, out_path, None)
+}
+
+
 /// Export a video file as an infinite-loop animated GIF using a per-frame 256-color palette.
 pub fn convert_mp4_to_gif_ffmpeg(
     ffmpeg: &Path,

@@ -197,7 +197,7 @@ pub async fn download_post_selection(
                 .into_iter()
                 .flatten()
                 .any(is_direct_mp3_url);
-        let audio_extension = if direct_mp3 { "mp3" } else { "m4a" };
+        let audio_extension = "mp3";
         let base_stem = build_source_filename_stem(
             &final_post.username,
             &final_post.created_at,

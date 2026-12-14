@@ -152,6 +152,15 @@ pub(super) fn validate_or_remove_video_input(path: &Path, allow_webm: bool) -> R
     Ok(())
 }
 
+pub(super) fn validate_or_remove_mp3(path: &Path) -> Result<(), String> {
+    let head = read_file_head(path, 64).map_err(|error| error.to_string())?;
+    if !is_valid_mp3_header(&head) {
+        let _ = fs::remove_file(path);
+        return Err("The extracted audio is not a valid MP3 stream.".to_string());
+    }
+    Ok(())
+}
+
 pub(super) fn validate_or_remove_mp4(path: &Path) -> Result<(), String> {
     validate_or_remove_video_input(path, false)
 }
@@ -471,10 +480,10 @@ pub(super) fn fetch_audio_only_to_path(
         }
         let temp_a = unique_temp_media_path("audio-src", "bin");
         if curl_download_file(clean, referer, ua, cookie_header, &temp_a).is_ok() {
-            let ext_res = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_a, target_path);
+            let ext_res = extract_audio_mp3_ffmpeg(&ffmpeg, &temp_a, target_path);
             let _ = fs::remove_file(&temp_a);
             if ext_res.is_ok() {
-                validate_or_remove_mp4(target_path)?;
+                validate_or_remove_mp3(target_path)?;
                 return Ok(());
             }
         } else {
@@ -483,7 +492,7 @@ pub(super) fn fetch_audio_only_to_path(
     }
 
     let Some(v_url) = video_url.map(str::trim).filter(|s| is_safe_http_url(s)) else {
-        return Err("No downloadable audio or video source found for .m4a extraction.".to_string());
+        return Err("No downloadable audio or video source found for MP3 extraction.".to_string());
     };
     let temp_v = unique_temp_media_path("audio-vid", "bin");
     if v_url.contains(".m3u8") {
@@ -498,9 +507,9 @@ pub(super) fn fetch_audio_only_to_path(
         return Err("This TikTok video stream has no audio track to extract.".to_string());
     }
     let res =
-        extract_audio_aac_m4a_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
+        extract_audio_mp3_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
     let _ = fs::remove_file(&temp_v);
     res?;
-    validate_or_remove_mp4(target_path)?;
+    validate_or_remove_mp3(target_path)?;
     Ok(())
 }
