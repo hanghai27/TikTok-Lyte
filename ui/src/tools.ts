@@ -268,63 +268,62 @@
       }
 
       // ── Handle Extraction ────────────────────────────────────────────────
-      function getTikTokUserHandle() {
+      function getTikTokUserHandle(): string | null {
+        const getHandle = (userValue: unknown): string | null => {
+          const user = asTikTokApiRecord(userValue);
+          const uniqueId = user?.uniqueId;
+          return typeof uniqueId === 'string' && uniqueId.length > 0 && !/^\\d+$/.test(uniqueId)
+            ? uniqueId
+            : null;
+        };
+
+        const universal = asTikTokApiRecord(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
+        const scope = asTikTokApiRecord(universal?.__DEFAULT_SCOPE__);
+        const appContext = asTikTokApiRecord(scope?.['webapp.app-context']);
+        const appHandle = getHandle(appContext?.user);
+        if (appHandle) return appHandle;
+
+        const userDetail = asTikTokApiRecord(scope?.['webapp.user-detail']);
+        const userInfo = asTikTokApiRecord(userDetail?.userInfo);
+        const detailHandle = getHandle(userInfo?.user);
+        if (detailHandle) return detailHandle;
+
+        const legacyState = asTikTokApiRecord(window.SIGI_STATE);
+        const legacyContext = asTikTokApiRecord(legacyState?.AppContext);
+        const legacyHandle = getHandle(legacyContext?.user);
+        if (legacyHandle) return legacyHandle;
+
+        const initialState = asTikTokApiRecord(window.__INITIAL_STATE__);
+        const initialContext = asTikTokApiRecord(initialState?.appContext);
+        const initialHandle = getHandle(initialContext?.user);
+        if (initialHandle) return initialHandle;
+
         try {
-          try {
-            var uData = window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
-            if (uData && uData.__DEFAULT_SCOPE__) {
-              var s = uData.__DEFAULT_SCOPE__;
-              if (s['webapp.app-context'] && s['webapp.app-context'].user && s['webapp.app-context'].user.uniqueId) {
-                var u1 = s['webapp.app-context'].user.uniqueId;
-                if (u1 && !/^\d+$/.test(u1)) return u1;
-              }
-              if (s['webapp.user-detail'] && s['webapp.user-detail'].userInfo && s['webapp.user-detail'].userInfo.user && s['webapp.user-detail'].userInfo.user.uniqueId) {
-                var u2 = s['webapp.user-detail'].userInfo.user.uniqueId;
-                if (u2 && !/^\d+$/.test(u2)) return u2;
-              }
-            }
-          } catch (_) {}
-
-          try {
-            if (window.SIGI_STATE && window.SIGI_STATE.AppContext && window.SIGI_STATE.AppContext.user && window.SIGI_STATE.AppContext.user.uniqueId) {
-              var u3 = window.SIGI_STATE.AppContext.user.uniqueId;
-              if (u3 && !/^\d+$/.test(u3)) return u3;
-            }
-          } catch (_) {}
-
-          try {
-            if (window.__INITIAL_STATE__ && window.__INITIAL_STATE__.appContext && window.__INITIAL_STATE__.appContext.user && window.__INITIAL_STATE__.appContext.user.uniqueId) {
-              var u4 = window.__INITIAL_STATE__.appContext.user.uniqueId;
-              if (u4 && !/^\d+$/.test(u4)) return u4;
-            }
-          } catch (_) {}
-
-          var navProfile = document.querySelector('a[data-e2e="nav-profile"]')
+          const navProfile = document.querySelector('a[data-e2e="nav-profile"]')
             || document.querySelector('a[data-e2e="profile-icon"]')
             || document.querySelector('a[data-e2e="user-profile"]')
             || document.querySelector('a[href^="/@"][class*="SideNav"]')
             || document.querySelector('[class*="HeaderRight"] a[href*="/@"]')
             || document.querySelector('[class*="DivHeaderRight"] a[href*="/@"]');
           if (navProfile) {
-            var href = navProfile.getAttribute('href') || '';
-            var m = href.match(/\/@([a-zA-Z0-9_.]+)/);
-            if (m && m[1]) {
-              var handle = m[1].replace(/\/$/, '');
-              if (!/^\d+$/.test(handle)) return handle;
-            }
+            const href = navProfile.getAttribute('href') || '';
+            const match = href.match(/\\/@([a-zA-Z0-9_.]+)/);
+            if (match?.[1] && !/^\\d+$/.test(match[1])) return match[1].replace(/\\/$/, '');
           }
 
           if (location.pathname.indexOf('/@') === 0) {
-            var isMyProfile = document.querySelector('[data-e2e="edit-profile-entrance"]')
-              || Array.from(document.querySelectorAll('button')).some(function (b) {
-                return b.textContent && b.textContent.indexOf('Edit profile') !== -1;
-              });
+            const isMyProfile = document.querySelector('[data-e2e="edit-profile-entrance"]')
+              || Array.from(document.querySelectorAll('button')).some(button =>
+                button.textContent?.includes('Edit profile') ?? false
+              );
             if (isMyProfile) {
-              var pathHandle = location.pathname.split('/@')[1].split('/')[0];
-              if (pathHandle && !/^\d+$/.test(pathHandle)) return pathHandle;
+              const pathHandle = location.pathname.split('/@')[1]?.split('/')[0];
+              if (pathHandle && !/^\\d+$/.test(pathHandle)) return pathHandle;
             }
           }
-        } catch (_) {}
+        } catch (_) {
+          // TikTok may replace its profile markup while navigation is in progress.
+        }
         return null;
       }
 
@@ -848,33 +847,32 @@
       }
 
       function extractFromRehydration(targetId: string): string {
-        try {
-          var u = window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
-          var scope = u && u.__DEFAULT_SCOPE__;
-          if (scope) {
-            var detail = scope['webapp.video-detail'] && scope['webapp.video-detail'].itemInfo && scope['webapp.video-detail'].itemInfo.itemStruct;
-            if (detail && (!targetId || String(detail.id) === targetId)) {
-              return JSON.stringify(detail);
-            }
-            var scopeKeys = Object.keys(scope);
-            for (var i = 0; i < scopeKeys.length; i++) {
-              var sec = scope[scopeKeys[i]];
-              if (sec && Array.isArray(sec.itemList)) {
-                for (var j = 0; j < sec.itemList.length; j++) {
-                  var item = sec.itemList[j];
-                  if (item && (!targetId || String(item.id || item.aweme_id || '') === targetId)) {
-                    return JSON.stringify(item);
-                  }
-                }
+        const universal = asTikTokApiRecord(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
+        const scope = asTikTokApiRecord(universal?.__DEFAULT_SCOPE__);
+        if (scope) {
+          const videoDetail = asTikTokApiRecord(scope['webapp.video-detail']);
+          const videoInfo = asTikTokApiRecord(videoDetail?.itemInfo);
+          const detail = asTikTokApiRecord(videoInfo?.itemStruct);
+          if (detail && (!targetId || String(detail.id ?? '') === targetId)) {
+            return JSON.stringify(detail) || '';
+          }
+
+          for (const key of Object.keys(scope)) {
+            const section = asTikTokApiRecord(scope[key]);
+            if (!section || !Array.isArray(section.itemList)) continue;
+            for (const candidate of section.itemList) {
+              const item = asTikTokApiRecord(candidate);
+              if (item && (!targetId || String(item.id || item.aweme_id || '') === targetId)) {
+                return JSON.stringify(item) || '';
               }
             }
           }
-          if (window.SIGI_STATE && window.SIGI_STATE.ItemModule) {
-            if (targetId && window.SIGI_STATE.ItemModule[targetId]) {
-              return JSON.stringify(window.SIGI_STATE.ItemModule[targetId]);
-            }
-          }
-        } catch (_) {}
+        }
+
+        const legacyState = asTikTokApiRecord(window.SIGI_STATE);
+        const itemModule = asTikTokApiRecord(legacyState?.ItemModule);
+        const legacyItem = targetId ? itemModule?.[targetId] : undefined;
+        if (legacyItem !== undefined) return JSON.stringify(legacyItem) || '';
         return '';
       }
 
