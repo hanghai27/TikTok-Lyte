@@ -21,6 +21,9 @@ fn safe_http_url_rejects_injection_and_other_schemes() {
     assert!(!is_safe_http_url("https://tiktok.com/x\nSet-Cookie: a=b"));
     assert!(!is_safe_http_url("https://tiktok.com/x\0y"));
     assert!(!is_safe_http_url("not a url"));
+    assert!(!is_safe_http_url("https://"));
+    assert!(!is_safe_http_url("https:///example.com/path"));
+    assert!(!is_safe_http_url("https://user:password@example.com/path"));
 }
 
 #[test]
