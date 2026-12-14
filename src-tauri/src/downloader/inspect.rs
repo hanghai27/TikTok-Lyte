@@ -207,12 +207,23 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
     (videos, audios)
 }
 
-fn format_resolution_label(width: u32, height: u32, bitrate: u64, codecs: &str, suffix: &str) -> String {
+fn format_resolution_label(
+    width: u32,
+    height: u32,
+    bitrate: u64,
+    codecs: &str,
+    suffix: &str,
+) -> String {
     let codec_tag = {
         let c = codecs.trim().to_ascii_lowercase();
         if c.contains("avc") || c.contains("h264") {
             " H.264"
-        } else if c.contains("hev") || c.contains("hvc") || c.contains("hevc") || c.contains("h265") || c.contains("bytevc1") {
+        } else if c.contains("hev")
+            || c.contains("hvc")
+            || c.contains("hevc")
+            || c.contains("h265")
+            || c.contains("bytevc1")
+        {
             " HEVC"
         } else {
             ""
@@ -253,11 +264,7 @@ fn url_list_from_addr(val: Option<&Value>) -> (Vec<String>, u32, u32) {
         return (Vec::new(), 0, 0);
     };
     if let Some(s) = v.as_str() {
-        return (
-            sanitize_media_url(s).into_iter().collect(),
-            0,
-            0,
-        );
+        return (sanitize_media_url(s).into_iter().collect(), 0, 0);
     }
     let width = v
         .get("Width")
@@ -317,7 +324,12 @@ fn json_str<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
 
 fn normalize_tiktok_codec(raw: &str, is_bytevc1: bool) -> String {
     let lower = raw.trim().to_ascii_lowercase();
-    if is_bytevc1 || lower.contains("h265") || lower.contains("hevc") || lower.contains("hvc1") || lower.contains("bytevc1") {
+    if is_bytevc1
+        || lower.contains("h265")
+        || lower.contains("hevc")
+        || lower.contains("hvc1")
+        || lower.contains("bytevc1")
+    {
         "hvc1".to_string()
     } else if lower.contains("h264") || lower.contains("avc") {
         "avc1".to_string()
@@ -634,8 +646,7 @@ fn parse_ttnow_seed(
                 })
                 .unwrap_or_default();
             if urls.is_empty() {
-                if let Some(u) = json_str(item, &["url", "videoUrl"]).and_then(sanitize_media_url)
-                {
+                if let Some(u) = json_str(item, &["url", "videoUrl"]).and_then(sanitize_media_url) {
                     urls.push(u);
                 }
             }
@@ -793,17 +804,11 @@ fn build_post_from_node(
     let music_author = music_obj
         .and_then(|m| json_str(m, &["authorName", "author"]))
         .map(str::to_string);
-    let music_url = music_obj
-        .and_then(|m| {
-            json_str(m, &["playUrl"])
-                .and_then(sanitize_media_url)
-                .or_else(|| {
-                    url_list_from_addr(m.get("play_url"))
-                        .0
-                        .into_iter()
-                        .next()
-                })
-        });
+    let music_url = music_obj.and_then(|m| {
+        json_str(m, &["playUrl"])
+            .and_then(sanitize_media_url)
+            .or_else(|| url_list_from_addr(m.get("play_url")).0.into_iter().next())
+    });
 
     let is_photo = items.iter().all(|i| i.kind == "image");
     let post_url = canonical_post_url(&username, &video_id, is_photo);
@@ -943,12 +948,9 @@ pub fn extract_post_from_html_with_user(
 ) -> Option<InspectedPost> {
     for script_id in ["__UNIVERSAL_DATA_FOR_REHYDRATION__", "SIGI_STATE"] {
         if let Some(inner) = find_script_inner_by_id(html, script_id) {
-            if let Some(post) = extract_post_from_json_text_with_user(
-                inner,
-                video_hint,
-                username_hint,
-                has_ffmpeg,
-            ) {
+            if let Some(post) =
+                extract_post_from_json_text_with_user(inner, video_hint, username_hint, has_ffmpeg)
+            {
                 return Some(post);
             }
         }
@@ -970,12 +972,9 @@ pub fn extract_post_from_html_with_user(
             || inner.contains("imagePost")
             || inner.contains("aweme_detail")
         {
-            if let Some(post) = extract_post_from_json_text_with_user(
-                inner,
-                video_hint,
-                username_hint,
-                has_ffmpeg,
-            ) {
+            if let Some(post) =
+                extract_post_from_json_text_with_user(inner, video_hint, username_hint, has_ffmpeg)
+            {
                 return Some(post);
             }
         }
@@ -1184,10 +1183,7 @@ pub fn pick_richer_inspected_post(
     merge_inspected_post(http_post, seed_post)
 }
 
-pub fn is_complete_inspected_post(
-    post: &InspectedPost,
-    requested_video_id: Option<&str>,
-) -> bool {
+pub fn is_complete_inspected_post(post: &InspectedPost, requested_video_id: Option<&str>) -> bool {
     if post.username.trim().is_empty() || post.video_id.trim().is_empty() || post.items.is_empty() {
         return false;
     }
