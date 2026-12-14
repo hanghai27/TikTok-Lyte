@@ -1199,11 +1199,12 @@ fn close_to_tray_enabled<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
         .unwrap_or(true)
 }
 
-
 /// Keep the native 48px sidebar and the existing TikTok WebView aligned to the
 /// parent window. The TikTok WebView instance is moved/resized, never recreated.
 fn layout_native_webviews(window: &tauri::Window) {
-    let Ok(physical_size) = window.inner_size() else { return; };
+    let Ok(physical_size) = window.inner_size() else {
+        return;
+    };
     let scale = window.scale_factor().unwrap_or(1.0).max(0.1);
     let width = (physical_size.width as f64 / scale).max(49.0);
     let height = (physical_size.height as f64 / scale).max(1.0);
