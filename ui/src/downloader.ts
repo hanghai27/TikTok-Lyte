@@ -250,9 +250,7 @@
     const items = currentPost?.items || [];
     const hasPost = Boolean(currentPost && Array.isArray(items) && items.length);
     const slideIdx = currentSlideIndex();
-    const activeItem = currentSlideItem();
     const hasAnyVideo = hasPost && items.some(item => item.kind === "video");
-    const isVideoSlide = Boolean(hasPost && activeItem?.kind === "video");
     const isImageOnlyPost = Boolean(hasPost && !items.some(item => item.kind === "video" || item.kind === "gif"));
 
     slideSelect.disabled = busy || !hasPost;
