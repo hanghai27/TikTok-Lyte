@@ -30,9 +30,7 @@ pub fn set_sleeping(webview: &PlatformWebview, sleeping: bool) {
             if sleeping {
                 let handler = TrySuspendCompletedHandler::create(Box::new(|_error, _suspended| {
                     #[cfg(debug_assertions)]
-                    eprintln!(
-                        "[TikTok-Lyte] Page suspend: hr={_error:?} suspended={_suspended:?}"
-                    );
+                    eprintln!("[TikTok-Lyte] Page suspend: hr={_error:?} suspended={_suspended:?}");
                     Ok(())
                 }));
                 if let Err(_err) = core3.TrySuspend(&handler) {
