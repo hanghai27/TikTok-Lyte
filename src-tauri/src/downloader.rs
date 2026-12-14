@@ -112,11 +112,6 @@ fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
 const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
-#[allow(dead_code)]
-pub fn default_user_agent() -> &'static str {
-    DEFAULT_UA
-}
-
 /// Hide child console windows on Windows when spawning `curl.exe` or `ffmpeg.exe`.
 pub fn apply_no_window(cmd: &mut Command) {
     #[cfg(windows)]
