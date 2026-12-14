@@ -1931,8 +1931,8 @@
           ) || null;
           if (isTikTok && isPlainPrimaryClick) {
             var relationKind = relationControl?.getAttribute('data-e2e') || '';
-            if (relationKind.endsWith('followers')) relationKind = 'followers';
-            else if (relationKind.endsWith('following')) relationKind = 'following';
+            if (relationKind.includes('followers')) relationKind = 'followers';
+            else if (relationKind.includes('following')) relationKind = 'following';
             else relationKind = '';
 
             var profilePath = window.location.pathname.match(/^(\/@[^/]+)\/?$/);
