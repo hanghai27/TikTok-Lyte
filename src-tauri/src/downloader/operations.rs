@@ -174,8 +174,14 @@ pub async fn download_post_selection(
             .or_else(|| item_opt.and_then(|i| i.formats.iter().find_map(|f| f.audio_url.clone())));
         let music_url = final_post.music_url.clone();
         if video_url.is_none() && audio_candidate.is_none() && music_url.is_none() {
-            return Err("No audio or video stream found for .m4a extraction.".to_string());
+            return Err("No audio or video stream found for music download.".to_string());
         }
+        let direct_mp3 = find_ffmpeg_binary().is_none()
+            && [audio_candidate.as_deref(), music_url.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(is_direct_mp3_url);
+        let audio_extension = if direct_mp3 { "mp3" } else { "m4a" };
         let base_stem = build_source_filename_stem(
             &final_post.username,
             &final_post.created_at,
@@ -185,7 +191,8 @@ pub async fn download_post_selection(
             Some(it) => item_slide_stem(&base_stem, it.index, final_post.items.len()),
             None => base_stem,
         };
-        let target_path = target_path_in_downloads(app, "m4a", None, Some(&stem), false)?;
+        let target_path =
+            target_path_in_downloads(app, audio_extension, None, Some(&stem), false)?;
         let target_str = target_path.to_string_lossy().into_owned();
         tokio::task::spawn_blocking(move || {
             fetch_audio_only_to_path(
