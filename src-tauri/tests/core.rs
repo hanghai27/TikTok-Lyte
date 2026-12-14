@@ -1,7 +1,7 @@
 use app_lib::downloader::{
     canonical_post_url, is_safe_http_url, is_tiktok_app_host, is_tiktok_media_url,
-    is_tiktok_shortlink, is_valid_download_video_header, sanitize_path_segment,
-    username_from_url, video_id_from_url,
+    is_tiktok_shortlink, is_valid_download_video_header, sanitize_path_segment, username_from_url,
+    video_id_from_url,
 };
 
 // ---------------------------------------------------------------------------
@@ -55,9 +55,7 @@ fn tiktok_media_url_rejects_foreign_and_lookalike_hosts() {
     assert!(!is_tiktok_media_url(
         "https://tiktokcdn.com.evil.com/video.mp4"
     ));
-    assert!(!is_tiktok_media_url(
-        "https://nottiktokcdn.com/video.mp4"
-    ));
+    assert!(!is_tiktok_media_url("https://nottiktokcdn.com/video.mp4"));
     assert!(!is_tiktok_media_url("http://v16m.tiktokcdn.com/video.mp4"));
     assert!(!is_tiktok_media_url("https://user:pw@v16m.tiktokcdn.com/v.mp4"));
 }
@@ -87,7 +85,10 @@ fn extracts_video_id_from_post_urls() {
         video_id_from_url("https://www.tiktok.com/x?item_id=7234567890123456789"),
         Some("7234567890123456789".to_string())
     );
-    assert_eq!(video_id_from_url("7234567890123456789"), Some("7234567890123456789".to_string()));
+    assert_eq!(
+        video_id_from_url("7234567890123456789"),
+        Some("7234567890123456789".to_string())
+    );
 }
 
 #[test]
@@ -140,7 +141,10 @@ fn mp4_header() -> Vec<u8> {
 #[test]
 fn accepts_valid_mp4_and_rejects_html_errors() {
     assert!(is_valid_download_video_header(&mp4_header(), true));
-    assert!(!is_valid_download_video_header(b"<html>Access Denied</html>", true));
+    assert!(!is_valid_download_video_header(
+        b"<html>Access Denied</html>",
+        true
+    ));
     assert!(!is_valid_download_video_header(b"plain text", true));
 }
 
