@@ -169,14 +169,30 @@ pub async fn download_post_selection(
         let video_url = item_opt
             .filter(|i| i.kind == "video")
             .and_then(|_| chosen_opt.map(|c| c.video_url.clone()));
-        let audio_candidate = chosen_opt
-            .and_then(|c| c.audio_url.clone())
-            .or_else(|| item_opt.and_then(|i| i.formats.iter().find_map(|f| f.audio_url.clone())));
+        let ffmpeg_available = find_ffmpeg_binary().is_some();
         let music_url = final_post.music_url.clone();
+        // When FFmpeg is absent, prefer a direct MP3 from any inspected format
+        // before a non-MP3 DASH audio URL selected for video playback.
+        let direct_mp3_candidate = if !ffmpeg_available {
+            item_opt.and_then(|item| {
+                item.formats.iter().find_map(|format| {
+                    format
+                        .audio_url
+                        .as_deref()
+                        .filter(|url| is_direct_mp3_url(url))
+                        .map(str::to_string)
+                })
+            })
+        } else {
+            None
+        };
+        let audio_candidate = direct_mp3_candidate
+            .or_else(|| chosen_opt.and_then(|c| c.audio_url.clone()))
+            .or_else(|| item_opt.and_then(|i| i.formats.iter().find_map(|f| f.audio_url.clone())));
         if video_url.is_none() && audio_candidate.is_none() && music_url.is_none() {
             return Err("No audio or video stream found for music download.".to_string());
         }
-        let direct_mp3 = find_ffmpeg_binary().is_none()
+        let direct_mp3 = !ffmpeg_available
             && [audio_candidate.as_deref(), music_url.as_deref()]
                 .into_iter()
                 .flatten()
