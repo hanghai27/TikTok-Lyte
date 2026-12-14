@@ -60,7 +60,9 @@ fn tiktok_media_url_rejects_foreign_and_lookalike_hosts() {
     ));
     assert!(!is_tiktok_media_url("https://nottiktokcdn.com/video.mp4"));
     assert!(!is_tiktok_media_url("http://v16m.tiktokcdn.com/video.mp4"));
-    assert!(!is_tiktok_media_url("https://user:pw@v16m.tiktokcdn.com/v.mp4"));
+    assert!(!is_tiktok_media_url(
+        "https://user:pw@v16m.tiktokcdn.com/v.mp4"
+    ));
 }
 
 // ---------------------------------------------------------------------------
