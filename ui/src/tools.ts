@@ -904,7 +904,7 @@
             ];
             for (var c = 0; c < candidates.length; c++) {
               var v = String(candidates[c] || '');
-              if (/^\\d{15,22}$/.test(v)) return v;
+              if (/^\d{15,22}$/.test(v)) return v;
             }
             return '';
           };
@@ -913,7 +913,7 @@
             if (!fKey) continue;
             var fib = asReactFiberNode((el as unknown as Record<string, unknown>)[fKey]);
             if (fKey.indexOf('__reactProps$') === 0) {
-              var direct = pickId(fib);
+              var direct = pickId(fib || {});
               if (direct) return direct;
               continue;
             }
@@ -932,7 +932,7 @@
           var seen = new Set();
           var looksLikeAweme = function (obj: TikTokApiRecord): boolean {
             var id = String(obj.id || obj.aweme_id || '');
-            if (!/^\\d{15,22}$/.test(id)) return false;
+            if (!/^\d{15,22}$/.test(id)) return false;
             if (targetId && id !== targetId) return false;
             return Boolean(obj.video || obj.imagePost || obj.image_post_info || obj.desc || obj.author);
           };
@@ -967,7 +967,7 @@
               continue;
             }
             for (var depth = 0; fib && depth < 35; depth++, fib = fib.return) {
-              var hit = bfs(fib.memoizedProps ?? fib.pendingProps ?? fib);
+              var hit = bfs(asTikTokApiRecord(fib.memoizedProps ?? fib.pendingProps) || fib);
               if (hit) return JSON.stringify(hit);
             }
           }
