@@ -16,11 +16,9 @@
   "permissions": [
     "allow-open-external-url",
     "allow-jump-to-external",
-    "allow-prepare-download-folder",
-    "allow-download-media",
-    "allow-save-media-bytes",
     "allow-open-downloader-window",
-    "allow-submit-downloader-probe",    "allow-settings-get",
+    "allow-submit-downloader-probe",
+    "allow-settings-get",
     "allow-settings-set",
     "allow-open-settings",
     "allow-sync-check",
