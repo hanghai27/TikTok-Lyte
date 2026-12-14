@@ -3,7 +3,9 @@ use super::*;
 #[test]
 fn parses_tiktok_video_photo_shortlink_and_rejects_foreign_hosts() {
     assert_eq!(
-        video_id_from_url("https://www.tiktok.com/@creator/video/7345678901234567890?is_from_webapp=1"),
+        video_id_from_url(
+            "https://www.tiktok.com/@creator/video/7345678901234567890?is_from_webapp=1"
+        ),
         Some("7345678901234567890".to_string())
     );
     assert_eq!(
@@ -33,22 +35,34 @@ fn parses_tiktok_video_photo_shortlink_and_rejects_foreign_hosts() {
     assert!(is_tiktok_shortlink("https://vm.tiktok.com/ZM8abc123/"));
     assert!(is_tiktok_shortlink("https://vt.tiktok.com/ZS8abc123/"));
     assert!(is_tiktok_shortlink("https://www.tiktok.com/t/ZT8abc123/"));
-    assert!(!is_tiktok_shortlink("https://www.tiktok.com/@user/video/12345"));
+    assert!(!is_tiktok_shortlink(
+        "https://www.tiktok.com/@user/video/12345"
+    ));
 }
 
 #[test]
 fn enforces_tiktok_host_boundaries_and_userinfo_bypass_protection() {
     assert!(is_tiktok_app_host("https://www.tiktok.com/@user/video/123"));
     assert!(is_tiktok_app_host("https://vm.tiktok.com/ZM123/"));
-    assert!(!is_tiktok_app_host("https://p16-sign-sg.tiktokcdn.com/a.mp4"));
+    assert!(!is_tiktok_app_host(
+        "https://p16-sign-sg.tiktokcdn.com/a.mp4"
+    ));
     assert!(!is_tiktok_app_host("https://eviltiktok.com/"));
     assert!(!is_tiktok_app_host("https://tiktok.com@evil.example/"));
 
-    assert!(is_tiktok_media_url("https://v16-webapp-prime.tiktok.com/video/tos/clip.mp4"));
-    assert!(is_tiktok_media_url("https://p16-sign-va.tiktokcdn.com/tos-maliva/img.webp"));
+    assert!(is_tiktok_media_url(
+        "https://v16-webapp-prime.tiktok.com/video/tos/clip.mp4"
+    ));
+    assert!(is_tiktok_media_url(
+        "https://p16-sign-va.tiktokcdn.com/tos-maliva/img.webp"
+    ));
     assert!(is_tiktok_media_url("https://v19.tiktokcdn-us.com/clip.mp4"));
-    assert!(!is_tiktok_media_url("http://v16-webapp-prime.tiktok.com/clip.mp4"));
-    assert!(!is_tiktok_media_url("https://tiktokcdn.com@evil.example/clip.mp4"));
+    assert!(!is_tiktok_media_url(
+        "http://v16-webapp-prime.tiktok.com/clip.mp4"
+    ));
+    assert!(!is_tiktok_media_url(
+        "https://tiktokcdn.com@evil.example/clip.mp4"
+    ));
     assert!(!is_tiktok_media_url("https://evil.example/clip.mp4"));
 }
 
@@ -74,7 +88,10 @@ fn strips_mse_range_params_and_parses_dash_manifest() {
     </Period></MPD>"#;
     let (videos, audios) = parse_dash_manifest(xml);
     assert_eq!(videos.len(), 2);
-    assert_eq!(videos[0].url, "https://v16-webapp-prime.tiktok.com/v/h264.mp4");
+    assert_eq!(
+        videos[0].url,
+        "https://v16-webapp-prime.tiktok.com/v/h264.mp4"
+    );
     assert_eq!(audios[0].url, "https://v16-webapp-prime.tiktok.com/v/a.m4a");
 }
 
@@ -212,8 +229,7 @@ fn oembed_and_merge_inspected_post_combine_sparse_http_and_rich_seed() {
         ]
     })
     .to_string();
-    let seed_post =
-        extract_post_from_json_text(&seed_json, Some("73990011"), true).expect("seed");
+    let seed_post = extract_post_from_json_text(&seed_json, Some("73990011"), true).expect("seed");
     let picked = pick_richer_inspected_post(merged, seed_post);
     assert_eq!(picked.items.len(), 2);
     assert_eq!(picked.caption, "OEmbed Caption");
@@ -238,7 +254,10 @@ fn sanitizes_windows_reserved_stems_and_escapes_curl_stdin_headers() {
 #[test]
 fn validates_magic_bytes_rejects_html_and_detects_mp4_layout() {
     assert!(looks_like_html_error(b"  <!DOCTYPE html><html>403</html>"));
-    assert!(!is_valid_download_video_header(b"<html>denied</html>", true));
+    assert!(!is_valid_download_video_header(
+        b"<html>denied</html>",
+        true
+    ));
     assert!(is_valid_download_video_header(
         b"\x00\x00\x00\x18ftypisom",
         false
@@ -261,7 +280,8 @@ fn validates_magic_bytes_rejects_html_and_detects_mp4_layout() {
         Some(ImageFormatKind::Png)
     );
     assert_eq!(
-        detect_image_format(b"RIFF\x24\x00\x00\x00WEBPVP8L").map(|f| (f.kind, f.is_lossless_or_alpha)),
+        detect_image_format(b"RIFF\x24\x00\x00\x00WEBPVP8L")
+            .map(|f| (f.kind, f.is_lossless_or_alpha)),
         Some((ImageFormatKind::Webp, true))
     );
     assert_eq!(
@@ -408,8 +428,18 @@ fn muxes_video_only_mp4_with_music_url_fallback() {
     apply_no_window(&mut cv);
     assert!(cv
         .args([
-            "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.3",
-            "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:d=0.3",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
         ])
         .arg(&vid_only)
         .status()
@@ -420,8 +450,16 @@ fn muxes_video_only_mp4_with_music_url_fallback() {
     apply_no_window(&mut ca);
     assert!(ca
         .args([
-            "-y", "-f", "lavfi", "-i", "sine=frequency=520:duration=0.3",
-            "-vn", "-c:a", "aac", "-b:a", "128k",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=520:duration=0.3",
+            "-vn",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
         ])
         .arg(&aud_only)
         .status()
