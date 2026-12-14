@@ -77,20 +77,10 @@ const BOOL_KEYS: &[&str] = &[
     "updateAuto",
 ];
 
-fn is_safe_http_url(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 2048 || trimmed.contains(['\r', '\n', '\0']) {
-        return false;
-    }
-    match tauri::Url::parse(trimmed) {
-        Ok(u) => {
-            matches!(u.scheme(), "http" | "https")
-                && u.host_str().is_some()
-                && u.username().is_empty()
-                && u.password().is_none()
-        }
-        Err(_) => false,
-    }
+/// Settings URLs reuse the downloader's strict validator (scheme, host, no
+/// credentials, no control characters) plus a length cap.
+fn is_safe_settings_url(raw: &str) -> bool {
+    raw.len() <= 2048 && crate::downloader::is_safe_http_url(raw)
 }
 
 /// Sanitize one patch entry; returns `None` when the value is unusable so the
@@ -106,7 +96,7 @@ fn sanitize_value(key: &str, value: &Value) -> Option<Value> {
             let raw = value.as_str()?.trim();
             if raw.is_empty() {
                 Some(json!(""))
-            } else if is_safe_http_url(raw) {
+            } else if is_safe_settings_url(raw) {
                 Some(json!(raw))
             } else {
                 None

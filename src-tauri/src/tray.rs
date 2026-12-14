@@ -25,6 +25,24 @@ fn restore_window(main: &tauri::WebviewWindow) {
     let _ = main.eval("if (window.__resumeIfNeeded) window.__resumeIfNeeded();");
 }
 
+/// Tray Show/Hide rule: a minimized window is still "visible" per Win32, so
+/// restore whenever it is minimized, hidden, or merely unfocused (the user
+/// clicked the tray expecting the app to come to the front). Only hide when it
+/// is visible AND focused (a true toggle, pausing playback first).
+fn toggle_main_window(app: &tauri::AppHandle) {
+    let Some(main) = app.get_webview_window("main") else {
+        return;
+    };
+    let minimized = main.is_minimized().unwrap_or(false);
+    let visible = main.is_visible().unwrap_or(false);
+    let focused = main.is_focused().unwrap_or(false);
+    if minimized || !visible || !focused {
+        restore_window(&main);
+    } else {
+        hide_window(&main);
+    }
+}
+
 /// Hide-to-tray with the mandatory pause-first (deterministic ordering).
 fn hide_window(main: &tauri::WebviewWindow) {
     let _ = main.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
@@ -174,20 +192,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .tooltip("TikTok-Lyte Desktop")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show_hide" => {
-                if let Some(main) = app.get_webview_window("main") {
-                    // A minimized window is still "visible" per Win32 — so restore it
-                    // whenever it is minimized, hidden, or merely unfocused (the user
-                    // clicked the tray expecting the app to come to the front). Only
-                    // hide when it is visible AND focused (true toggle).
-                    let minimized = main.is_minimized().unwrap_or(false);
-                    let visible = main.is_visible().unwrap_or(false);
-                    let focused = main.is_focused().unwrap_or(false);
-                    if minimized || !visible || !focused {
-                        restore_window(&main);
-                    } else {
-                        hide_window(&main);
-                    }
-                }
+                toggle_main_window(app);
             }
             "always_top" => {
                 if let Some(main) = app.get_webview_window("main") {
@@ -481,19 +486,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             {
                 if button == MouseButton::Left {
                     let app = tray.app_handle();
-                    if let Some(main) = app.get_webview_window("main") {
-                        // Same restore-vs-hide rule as the Show/Hide menu item:
-                        // minimized OR hidden OR unfocused -> restore to the front;
-                        // visible AND focused -> hide to the tray (pause first).
-                        let minimized = main.is_minimized().unwrap_or(false);
-                        let visible = main.is_visible().unwrap_or(false);
-                        let focused = main.is_focused().unwrap_or(false);
-                        if minimized || !visible || !focused {
-                            restore_window(&main);
-                        } else {
-                            hide_window(&main);
-                        }
-                    }
+                    toggle_main_window(app);
                 }
             }
         })

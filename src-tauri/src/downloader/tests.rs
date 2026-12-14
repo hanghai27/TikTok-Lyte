@@ -1,5 +1,21 @@
 use super::*;
 
+fn extract_post_from_html(
+    html: &str,
+    hint: Option<&str>,
+    has_ffmpeg: bool,
+) -> Option<InspectedPost> {
+    extract_post_from_html_with_user(html, hint, None, has_ffmpeg)
+}
+
+fn extract_post_from_json_text(
+    raw: &str,
+    hint: Option<&str>,
+    has_ffmpeg: bool,
+) -> Option<InspectedPost> {
+    extract_post_from_json_text_with_user(raw, hint, None, has_ffmpeg)
+}
+
 #[test]
 fn validates_direct_tiktok_mp3_urls_and_audio_headers() {
     assert!(is_direct_mp3_url(

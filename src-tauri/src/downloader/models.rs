@@ -22,9 +22,6 @@ pub struct MediaFormat {
     pub fallback_urls: Vec<String>,
 }
 
-#[allow(dead_code)]
-pub type VideoFormat = MediaFormat;
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaItem {
@@ -33,9 +30,6 @@ pub struct MediaItem {
     pub thumbnail_url: Option<String>,
     pub formats: Vec<MediaFormat>,
 }
-
-#[allow(dead_code)]
-pub type MediaItemSpec = MediaItem;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

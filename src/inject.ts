@@ -5,14 +5,14 @@
 //   - adblock (JSON feed scrub + sponsored-card sweep + cosmetic CSS),
 //     gated by the `adblock` setting
 //   - single floating HUD download button (bottom-right) -> native downloader
-//   - Ctrl+, shortcut to open the settings window
+//   - Ctrl+, (settings) and Ctrl+Shift+D (download) shortcuts
 //
 // NOTE: the downloader/probe engine lives in frontend/tiktok-tools.js
-// (TikTok-Lyte engine) and is reached via window.__tiktoklyteTools.
+// and is reached via window.__tiktoklyteTools.
 
 import { invoke } from "@tauri-apps/api/core";
 import { installAdblock } from "./adblock";
-import { installDownloadButton } from "./download-button";
+import { activateDownload, installDownloadButton } from "./download-button";
 
 declare global {
   interface Window {
@@ -87,14 +87,19 @@ if (!window.__tiktoklyteInjectEntryInstalled) {
     // cosmetic only
   }
 
+  // Single shortcut listener: Ctrl/Cmd+, -> settings, Ctrl/Cmd+Shift+D -> download.
   document.addEventListener(
     "keydown",
     (event) => {
-      if (event.repeat || isEditableTarget(event.target)) return;
+      if (event.repeat || event.altKey || isEditableTarget(event.target)) return;
       const mod = isMac() ? event.metaKey : event.ctrlKey;
-      if (mod && !event.shiftKey && !event.altKey && event.key === ",") {
+      if (!mod) return;
+      if (!event.shiftKey && event.key === ",") {
         event.preventDefault();
         void invoke("open_settings").catch(() => {});
+      } else if (event.shiftKey && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        void activateDownload();
       }
     },
     true

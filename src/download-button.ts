@@ -3,6 +3,7 @@
 // Click resolves the video actually playing in the viewport and hands off to
 // the TikTok-Lyte downloader bridge (window.__tiktoklyteTools.openDownloader),
 // which opens the native downloader window with quality selection.
+// Keyboard shortcuts live in inject.ts (single keydown listener).
 
 const HUD_ID = "tiktok-lyte-hud";
 const HUD_STYLE_ID = "tiktok-lyte-hud-style";
@@ -99,10 +100,14 @@ const ICON_DOWNLOAD =
 const ICON_CHECK =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
-const LABEL_IDLE = "Tải video";
-const LABEL_BUSY = "Đang tải...";
-const LABEL_DONE = "Đã lưu ✓";
-const LABEL_NONE = "Không có video";
+type HudState = "idle" | "busy" | "ok" | "none";
+
+const LABELS: Record<HudState, string> = {
+  idle: "Tải video",
+  busy: "Đang tải...",
+  ok: "Đã lưu ✓",
+  none: "Không có video",
+};
 
 function ensureStyles(): void {
   if (document.getElementById(HUD_STYLE_ID)) return;
@@ -124,39 +129,31 @@ function ensureHud(): HTMLButtonElement {
   hud.innerHTML =
     `<span class="tt-lyte-spinner" aria-hidden="true"></span>` +
     `<span class="tt-lyte-icon">${ICON_DOWNLOAD}</span>` +
-    `<span class="tt-lyte-label">${LABEL_IDLE}</span>`;
+    `<span class="tt-lyte-label">${LABELS.idle}</span>`;
   hud.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    void activate();
+    void activateDownload();
   });
   document.body.appendChild(hud);
   return hud;
 }
 
-function setState(
-  hud: HTMLButtonElement,
-  state: "idle" | "busy" | "ok" | "none",
-  label?: string
-): void {
+function setState(hud: HTMLButtonElement, state: HudState): void {
   hud.classList.toggle("tt-lyte-busy", state === "busy");
   hud.classList.toggle("tt-lyte-ok", state === "ok");
   const labelEl = hud.querySelector<HTMLElement>(".tt-lyte-label");
   const iconEl = hud.querySelector<HTMLElement>(".tt-lyte-icon");
-  if (labelEl) {
-    labelEl.textContent =
-      label ??
-      (state === "busy"
-        ? LABEL_BUSY
-        : state === "ok"
-          ? LABEL_DONE
-          : state === "none"
-            ? LABEL_NONE
-            : LABEL_IDLE);
-  }
-  if (iconEl) {
-    iconEl.innerHTML = state === "ok" ? ICON_CHECK : ICON_DOWNLOAD;
-  }
+  if (labelEl) labelEl.textContent = LABELS[state];
+  if (iconEl) iconEl.innerHTML = state === "ok" ? ICON_CHECK : ICON_DOWNLOAD;
+}
+
+// Return the HUD to idle after a short confirmation beat (unless a new
+// download started in the meantime).
+function revertToIdle(hud: HTMLButtonElement, delayMs: number): void {
+  window.setTimeout(() => {
+    if (!busy) setState(hud, "idle");
+  }, delayMs);
 }
 
 function isInViewport(el: Element): boolean {
@@ -185,9 +182,12 @@ function findPlayingVideo(): HTMLVideoElement | null {
   return candidates[0];
 }
 
+const POST_CONTAINER_SELECTOR =
+  'article, [data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="user-post-item"], [class*="DivItemContainer"], [class*="DivBrowserModeContainer"]';
+
 let busy = false;
 
-async function activate(): Promise<void> {
+export async function activateDownload(): Promise<void> {
   const hud = document.getElementById(HUD_ID);
   if (!(hud instanceof HTMLButtonElement) || busy) return;
 
@@ -195,9 +195,7 @@ async function activate(): Promise<void> {
   const video = findPlayingVideo();
   if (!tools || typeof tools.openDownloader !== "function" || !video) {
     setState(hud, "none");
-    window.setTimeout(() => {
-      if (!busy) setState(hud, "idle");
-    }, 1600);
+    revertToIdle(hud, 1600);
     return;
   }
 
@@ -206,19 +204,15 @@ async function activate(): Promise<void> {
   try {
     // Hand the post container as `stage` too — it widens URL/id/payload
     // detection inside the downloader bridge (feed items have no /video/ link).
-    const stage = video.closest(
-      'article, [data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="user-post-item"], [class*="DivItemContainer"], [class*="DivBrowserModeContainer"]'
-    );
+    const stage = video.closest(POST_CONTAINER_SELECTOR);
     const opened = await tools.openDownloader(null, video, stage);
     setState(hud, opened ? "ok" : "none");
   } catch {
     setState(hud, "none");
+  } finally {
+    busy = false;
   }
-  busy = false;
-  // Auto-revert to idle after the confirmation beat.
-  window.setTimeout(() => {
-    if (!busy) setState(hud, "idle");
-  }, 2000);
+  revertToIdle(hud, 2000);
 }
 
 export function installDownloadButton(): void {
@@ -232,23 +226,4 @@ export function installDownloadButton(): void {
   } else {
     mount();
   }
-
-  document.addEventListener(
-    "keydown",
-    (event) => {
-      const mod = navigator.platform.includes("Mac")
-        ? event.metaKey
-        : event.ctrlKey;
-      if (
-        mod &&
-        event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === "d"
-      ) {
-        event.preventDefault();
-        void activate();
-      }
-    },
-    true
-  );
 }

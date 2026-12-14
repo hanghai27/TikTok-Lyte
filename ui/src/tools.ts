@@ -70,7 +70,10 @@
     savedTrackStyle: string | null;
   }
 
-  var isTikTokPage = location.hostname === 'tiktok.com' || location.hostname.endsWith('.tiktok.com');
+  function isTikTokHost(host: string): boolean {
+    return host === 'tiktok.com' || host.endsWith('.tiktok.com');
+  }
+  var isTikTokPage = isTikTokHost(location.hostname);
 
   // ── 0. Immediate Dark Canvas at Document Creation (No White Flash) ───────
   if (isTikTokPage) {
@@ -286,32 +289,33 @@
 
         const universal = asTikTokApiRecord(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
         const scope = asTikTokApiRecord(universal?.__DEFAULT_SCOPE__);
-        const appContext = asTikTokApiRecord(scope?.['webapp.app-context']);
-        const appHandle = getHandle(appContext?.user);
-        if (appHandle) return appHandle;
-
-        const userDetail = asTikTokApiRecord(scope?.['webapp.user-detail']);
-        const userInfo = asTikTokApiRecord(userDetail?.userInfo);
-        const detailHandle = getHandle(userInfo?.user);
-        if (detailHandle) return detailHandle;
-
         const legacyState = asTikTokApiRecord(window.SIGI_STATE);
-        const legacyContext = asTikTokApiRecord(legacyState?.AppContext);
-        const legacyHandle = getHandle(legacyContext?.user);
-        if (legacyHandle) return legacyHandle;
-
         const initialState = asTikTokApiRecord(window.__INITIAL_STATE__);
-        const initialContext = asTikTokApiRecord(initialState?.appContext);
-        const initialHandle = getHandle(initialContext?.user);
-        if (initialHandle) return initialHandle;
+        const userSources: unknown[] = [
+          asTikTokApiRecord(scope?.['webapp.app-context'])?.user,
+          asTikTokApiRecord(asTikTokApiRecord(scope?.['webapp.user-detail'])?.userInfo)?.user,
+          asTikTokApiRecord(legacyState?.AppContext)?.user,
+          asTikTokApiRecord(initialState?.appContext)?.user
+        ];
+        for (const source of userSources) {
+          const handle = getHandle(source);
+          if (handle) return handle;
+        }
 
         try {
-          const navProfile = document.querySelector('a[data-e2e="nav-profile"]')
-            || document.querySelector('a[data-e2e="profile-icon"]')
-            || document.querySelector('a[data-e2e="user-profile"]')
-            || document.querySelector('a[href^="/@"][class*="SideNav"]')
-            || document.querySelector('[class*="HeaderRight"] a[href*="/@"]')
-            || document.querySelector('[class*="DivHeaderRight"] a[href*="/@"]');
+          // Ordered by priority: first selector that matches wins.
+          let navProfile: Element | null = null;
+          for (const selector of [
+            'a[data-e2e="nav-profile"]',
+            'a[data-e2e="profile-icon"]',
+            'a[data-e2e="user-profile"]',
+            'a[href^="/@"][class*="SideNav"]',
+            '[class*="HeaderRight"] a[href*="/@"]',
+            '[class*="DivHeaderRight"] a[href*="/@"]'
+          ]) {
+            navProfile = document.querySelector(selector);
+            if (navProfile) break;
+          }
           if (navProfile) {
             const href = navProfile.getAttribute('href') || '';
             const match = href.match(/\/@([a-zA-Z0-9_.]+)/);
@@ -795,7 +799,7 @@
         if (!raw) return '';
         try {
           var u = new URL(raw, window.location.href);
-          if (u.hostname === 'tiktok.com' || u.hostname.endsWith('.tiktok.com')) {
+          if (isTikTokHost(u.hostname)) {
             return u.origin + u.pathname;
           }
         } catch (_) {}
@@ -1210,43 +1214,35 @@
       async function probePostForDownloader(requestId: string, targetUrl: string): Promise<boolean> {
         if (!requestId || !getInvoke()) return false;
         var id = videoIdFromUrl(targetUrl);
+        var canFetch = typeof window.fetch === 'function';
         // Stay under the 15s Rust-side probe budget with margin for invoke.
         var deadline = Date.now() + 13000;
         var payloadJson = getCachedTikTokItem(id) || extractFromRehydration(id) || '';
-        if (!payloadJson && id && typeof window.fetch === 'function') {
-          payloadJson = await probeApiEndpoint(
-            'https://www.tiktok.com/api/item/detail/?itemId=' + encodeURIComponent(id),
-            id,
-            deadline
-          );
-        }
-        // Legacy share endpoint — sometimes answers unsigned where the modern
-        // /api/item/detail route is bot-walled.
-        if (!payloadJson && id && typeof window.fetch === 'function') {
-          payloadJson = await probeApiEndpoint(
-            'https://www.tiktok.com/node/share/item/detail/?itemId=' + encodeURIComponent(id),
-            id,
-            deadline
-          );
+
+        // Same-origin JSON endpoints, tried in order. The legacy share route
+        // sometimes answers unsigned where /api/item/detail is bot-walled.
+        if (id && canFetch) {
+          var endpoints = [
+            'https://www.tiktok.com/api/item/detail/?itemId=',
+            'https://www.tiktok.com/node/share/item/detail/?itemId='
+          ];
+          for (var ei = 0; !payloadJson && ei < endpoints.length; ei++) {
+            payloadJson = await probeApiEndpoint(endpoints[ei] + encodeURIComponent(id), id, deadline);
+          }
         }
         // React fiber / DOM seed: richest in-page source, run before the
         // generic page fetch so a valid aweme is never masked by shell HTML.
         if (!payloadJson) {
           payloadJson = probeFiberPayload(id, targetUrl) || '';
         }
-        if (!payloadJson && /^https?:\/\//i.test(targetUrl || '') && typeof window.fetch === 'function') {
-          var html = await fetchTextWithTimeout(targetUrl, 5000, deadline);
+        // HTML fallbacks: the post page itself, then the embed page — the
+        // lightest same-origin document that still embeds the full aweme JSON.
+        var pages: Array<[string, number]> = [];
+        if (/^https?:\/\//i.test(targetUrl || '')) pages.push([targetUrl, 5000]);
+        if (id) pages.push(['https://www.tiktok.com/embed/v2/' + encodeURIComponent(id), 4000]);
+        for (var pi = 0; canFetch && !payloadJson && pi < pages.length; pi++) {
+          var html = await fetchTextWithTimeout(pages[pi][0], pages[pi][1], deadline);
           if (payloadLooksUseful(html)) payloadJson = html;
-        }
-        // Embed page is the lightest same-origin document that still embeds
-        // the full aweme JSON — often survives where the app page is walled.
-        if (!payloadJson && id && typeof window.fetch === 'function') {
-          var embedHtml = await fetchTextWithTimeout(
-            'https://www.tiktok.com/embed/v2/' + encodeURIComponent(id),
-            4000,
-            deadline
-          );
-          if (payloadLooksUseful(embedHtml)) payloadJson = embedHtml;
         }
         try {
           await nativeInvoke('submit_downloader_probe', {
@@ -1913,7 +1909,7 @@
         try {
           var u = new URL(href, window.location.href);
           var host = u.hostname.toLowerCase();
-          var isTikTok = host === 'tiktok.com' || host.endsWith('.tiktok.com');
+          var isTikTok = isTikTokHost(host);
           var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
             || host === 'tauri.localhost' || host === 'ipc.localhost' || host.endsWith('.localhost')
             || u.protocol === 'file:' || u.protocol === 'tauri:';

@@ -570,25 +570,13 @@ fn extract_tiktok_image_items(node: &Value) -> Vec<MediaItem> {
         let h = json_u64(entry, &["imageHeight", "height"]) as u32;
         let width = if w > 0 { w } else { w_addr };
         let height = if h > 0 { h } else { h_addr };
-        let ext = infer_image_ext_from_url(&primary);
-        let label = if width > 0 && height > 0 {
-            format!("{width}x{height} Original Image")
-        } else {
-            "Original Image".to_string()
-        };
-        let fmt = MediaFormat {
-            id: format!("img-{}", items.len()),
-            label,
+        let fmt = original_image_format(
+            format!("img-{}", items.len()),
             width,
             height,
-            bandwidth: (width as u64) * (height as u64),
-            codecs: String::new(),
-            ext: ext.to_string(),
-            requires_mux: false,
-            video_url: primary.clone(),
-            audio_url: None,
-            fallback_urls: urls,
-        };
+            &primary,
+            urls,
+        );
         items.push(MediaItem {
             index: items.len(),
             kind: "image".to_string(),
@@ -678,24 +666,13 @@ fn parse_ttnow_seed(
                 sort_and_annotate_video_formats(&mut formats, has_ffmpeg);
             } else {
                 let primary = urls.remove(0);
-                let ext = infer_image_ext_from_url(&primary);
-                formats.push(MediaFormat {
-                    id: format!("seed-img-{}", items.len()),
-                    label: if width > 0 && height > 0 {
-                        format!("{width}x{height} Original Image")
-                    } else {
-                        "Original Image".to_string()
-                    },
+                formats.push(original_image_format(
+                    format!("seed-img-{}", items.len()),
                     width,
                     height,
-                    bandwidth: (width as u64) * (height as u64),
-                    codecs: String::new(),
-                    ext: ext.to_string(),
-                    requires_mux: false,
-                    video_url: primary.clone(),
-                    audio_url: None,
-                    fallback_urls: urls,
-                });
+                    &primary,
+                    urls,
+                ));
             }
             if !formats.is_empty() {
                 let idx = items.len();
@@ -880,6 +857,35 @@ fn scan_value_for_post(
     fallback
 }
 
+/// Single "Original Image" format entry for a photo post: `primary` is the
+/// preferred URL, `fallbacks` the remaining mirrors.
+fn original_image_format(
+    id: String,
+    width: u32,
+    height: u32,
+    primary: &str,
+    fallbacks: Vec<String>,
+) -> MediaFormat {
+    let label = if width > 0 && height > 0 {
+        format!("{width}x{height} Original Image")
+    } else {
+        "Original Image".to_string()
+    };
+    MediaFormat {
+        id,
+        label,
+        width,
+        height,
+        bandwidth: (width as u64) * (height as u64),
+        codecs: String::new(),
+        ext: infer_image_ext_from_url(primary).to_string(),
+        requires_mux: false,
+        video_url: primary.to_string(),
+        audio_url: None,
+        fallback_urls: fallbacks,
+    }
+}
+
 pub fn extract_post_from_json_text_with_user(
     raw: &str,
     video_hint: Option<&str>,
@@ -896,15 +902,6 @@ pub fn extract_post_from_json_text_with_user(
         }
     }
     None
-}
-
-#[allow(dead_code)]
-pub fn extract_post_from_json_text(
-    raw: &str,
-    video_hint: Option<&str>,
-    has_ffmpeg: bool,
-) -> Option<InspectedPost> {
-    extract_post_from_json_text_with_user(raw, video_hint, None, has_ffmpeg)
 }
 
 fn find_meta_content(html: &str, attr_name: &str, attr_value: &str) -> Option<String> {
@@ -1060,15 +1057,6 @@ pub fn extract_post_from_html_with_user(
         ffmpeg_available: has_ffmpeg,
         items,
     })
-}
-
-#[allow(dead_code)]
-pub fn extract_post_from_html(
-    html: &str,
-    video_hint: Option<&str>,
-    has_ffmpeg: bool,
-) -> Option<InspectedPost> {
-    extract_post_from_html_with_user(html, video_hint, None, has_ffmpeg)
 }
 
 pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<InspectedPost> {

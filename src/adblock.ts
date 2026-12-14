@@ -21,47 +21,36 @@ interface AdStats {
 
 const stats: AdStats = { feed: 0, cards: 0 };
 
+const AD_FLAG_KEYS = [
+  "isAd", "is_ad", "isAds", "is_ads", "isAdItem", "is_ad_item",
+  "isPromoted", "is_promoted", "isSponsored", "is_sponsored",
+  "isCommerceAd", "is_commerce_ad", "isEcomAd", "is_ecom_ad",
+  "isLiveAd", "is_live_ad", "isPgcAd", "is_pgc_ad",
+];
+
+const AD_METADATA_KEYS = [
+  "adInfo", "ad_info", "adItem", "ad_item", "adData", "ad_data",
+  "promotionInfo", "promotion_info", "sponsorInfo", "sponsor_info",
+];
+
+const AD_ITEM_TYPE_RE = /^(?:ad|promoted|sponsored)$/i;
+
+// Cheap raw-text prefilter built from the same key lists as isAdRecord, so a
+// payload is only JSON-parsed when it can actually contain an ad marker.
+const AD_KEY_PREFILTER_RE = new RegExp(
+  `"(?:${[...AD_FLAG_KEYS, ...AD_METADATA_KEYS].join("|")})"\\s*:`,
+  "i"
+);
+
 function isAdRecord(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
 
-  const flags = [
-    "isAd",
-    "is_ad",
-    "isAds",
-    "is_ads",
-    "isAdItem",
-    "is_ad_item",
-    "isPromoted",
-    "is_promoted",
-    "isSponsored",
-    "is_sponsored",
-    "isCommerceAd",
-    "is_commerce_ad",
-    "isEcomAd",
-    "is_ecom_ad",
-    "isLiveAd",
-    "is_live_ad",
-    "isPgcAd",
-    "is_pgc_ad",
-  ];
-  for (const key of flags) {
+  for (const key of AD_FLAG_KEYS) {
     if (record[key] === true || record[key] === 1) return true;
   }
 
-  const metadata = [
-    "adInfo",
-    "ad_info",
-    "adItem",
-    "ad_item",
-    "adData",
-    "ad_data",
-    "promotionInfo",
-    "promotion_info",
-    "sponsorInfo",
-    "sponsor_info",
-  ];
-  for (const key of metadata) {
+  for (const key of AD_METADATA_KEYS) {
     const nested = record[key];
     if (nested && typeof nested === "object" && Object.keys(nested).length > 0) {
       return true;
@@ -69,11 +58,7 @@ function isAdRecord(value: unknown): boolean {
   }
 
   const itemType = record.itemType ?? record.type;
-  if (typeof itemType === "string" && /^(?:ad|promoted|sponsored)$/i.test(itemType)) {
-    return true;
-  }
-
-  return false;
+  return typeof itemType === "string" && AD_ITEM_TYPE_RE.test(itemType);
 }
 
 // Removes promoted records from every array in a parsed JSON payload.
@@ -121,28 +106,23 @@ function shouldScrub(rawUrl: string): boolean {
 }
 
 function scrubText(text: string): { text: string; removed: number } {
+  const untouched = { text, removed: 0 };
   if (
     typeof text !== "string" ||
     text.length < 16 ||
-    text.length > 8 * 1024 * 1024
+    text.length > 8 * 1024 * 1024 ||
+    !AD_KEY_PREFILTER_RE.test(text)
   ) {
-    return { text, removed: 0 };
-  }
-  if (
-    !/"(?:isAd|is_ad|isAds|is_ads|isAdItem|is_ad_item|isPromoted|is_promoted|isSponsored|is_sponsored|adInfo|ad_info|adItem|ad_item|adData|ad_data|promotionInfo|promotion_info|sponsorInfo|sponsor_info)"\s*:/i.test(
-      text
-    )
-  ) {
-    return { text, removed: 0 };
+    return untouched;
   }
   try {
     const data: unknown = JSON.parse(text);
     const removed = scrubAds(data);
-    if (!removed) return { text, removed: 0 };
+    if (!removed) return untouched;
     stats.feed += Math.min(removed, 500);
     return { text: JSON.stringify(data), removed };
   } catch {
-    return { text, removed: 0 };
+    return untouched;
   }
 }
 
@@ -186,34 +166,27 @@ function isLabel(node: Element): boolean {
   return text.length > 0 && text.length <= 24 && LABEL_WORDS.test(text);
 }
 
+function hideCard(card: Element): boolean {
+  if (hiddenCards.has(card)) return false;
+  hiddenCards.add(card);
+  (card as HTMLElement).style.setProperty("display", "none", "important");
+  return true;
+}
+
 function sweepAdCards(): number {
   let removed = 0;
 
   for (const marker of document.querySelectorAll(LABEL_SELECTOR)) {
     const card = cardOf(marker);
-    if (card && !hiddenCards.has(card)) {
-      hiddenCards.add(card);
-      (card as HTMLElement).style.setProperty("display", "none", "important");
-      removed += 1;
-    }
+    if (card && hideCard(card)) removed += 1;
   }
 
   for (const card of document.querySelectorAll(CARD_SELECTOR)) {
     if (hiddenCards.has(card)) continue;
-    let labelled = false;
-    for (const node of Array.from(
+    const labelled = Array.from(
       card.querySelectorAll("span, p, strong, div")
-    )) {
-      if (isLabel(node)) {
-        labelled = true;
-        break;
-      }
-    }
-    if (labelled) {
-      hiddenCards.add(card);
-      (card as HTMLElement).style.setProperty("display", "none", "important");
-      removed += 1;
-    }
+    ).some(isLabel);
+    if (labelled && hideCard(card)) removed += 1;
   }
 
   stats.cards += Math.min(removed, 500);
@@ -221,7 +194,7 @@ function sweepAdCards(): number {
 }
 
 // Cosmetic rules hide ad containers even when the JSON scrub missed them.
-export const ADBLOCK_CSS = `
+const ADBLOCK_CSS = `
 [data-e2e="ad-banner"],
 [data-e2e="ad-card"],
 [data-e2e="ad-container"],
@@ -375,25 +348,25 @@ export function installAdblock(enabled = true): void {
       const isBinary = responseKind === "arraybuffer" || responseKind === "blob";
       if (!isBinary && !xhrScrubBound.has(xhr)) {
         xhrScrubBound.add(xhr);
-      xhr.addEventListener(
-        "readystatechange",
-        () => {
-          if (xhr.readyState !== 4) return;
-          try {
-            const type = xhr.responseType;
-            if (type === "" || type === "text") {
-              const result = scrubText(xhr.responseText);
-              if (result.removed) xhrCleaned.set(xhr, result.text);
-            } else if (type === "json") {
-              const data = xhr.response;
-              if (data && typeof data === "object") scrubAds(data);
+        xhr.addEventListener(
+          "readystatechange",
+          () => {
+            if (xhr.readyState !== 4) return;
+            try {
+              const type = xhr.responseType;
+              if (type === "" || type === "text") {
+                const result = scrubText(xhr.responseText);
+                if (result.removed) xhrCleaned.set(xhr, result.text);
+              } else if (type === "json") {
+                const data = xhr.response;
+                if (data && typeof data === "object") scrubAds(data);
+              }
+            } catch {
+              // ignore
             }
-          } catch {
-            // ignore
-          }
-        },
-        true
-      );
+          },
+          true
+        );
       }
 
       if (!isBinary) try {

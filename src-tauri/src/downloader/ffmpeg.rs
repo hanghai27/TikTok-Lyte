@@ -492,6 +492,43 @@ fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
     )
 }
 
+/// Append `-c:v`: stream copy when the source is already H.264-compatible,
+/// otherwise a visually lossless libx264 transcode.
+fn push_video_codec_args(args: &mut Vec<std::ffi::OsString>, copy: bool) {
+    if copy {
+        args.extend(["-c:v".into(), "copy".into()]);
+    } else {
+        args.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-crf".into(),
+            "16".into(),
+            "-preset".into(),
+            "medium".into(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+    }
+}
+
+/// Append `-c:a`: stream copy for AAC sources, otherwise 192k stereo AAC.
+fn push_audio_codec_args(args: &mut Vec<std::ffi::OsString>, copy: bool) {
+    if copy {
+        args.extend(["-c:a".into(), "copy".into()]);
+    } else {
+        args.extend([
+            "-c:a".into(),
+            "aac".into(),
+            "-b:a".into(),
+            "192k".into(),
+            "-ac".into(),
+            "2".into(),
+            "-ar".into(),
+            "44100".into(),
+        ]);
+    }
+}
+
 pub fn mux_video_audio_ffmpeg_with_streams(
     ffmpeg: &Path,
     video_path: &Path,
@@ -524,34 +561,8 @@ pub fn mux_video_audio_ffmpeg_with_streams(
         "-map".into(),
         "1:a:0".into(),
     ];
-    if video_ok {
-        args.extend(["-c:v".into(), "copy".into()]);
-    } else {
-        args.extend([
-            "-c:v".into(),
-            "libx264".into(),
-            "-crf".into(),
-            "16".into(),
-            "-preset".into(),
-            "medium".into(),
-            "-pix_fmt".into(),
-            "yuv420p".into(),
-        ]);
-    }
-    if audio_ok {
-        args.extend(["-c:a".into(), "copy".into()]);
-    } else {
-        args.extend([
-            "-c:a".into(),
-            "aac".into(),
-            "-b:a".into(),
-            "192k".into(),
-            "-ac".into(),
-            "2".into(),
-            "-ar".into(),
-            "44100".into(),
-        ]);
-    }
+    push_video_codec_args(&mut args, video_ok);
+    push_audio_codec_args(&mut args, audio_ok);
     args.extend(["-shortest".into(), "-movflags".into(), "+faststart".into()]);
     run_ffmpeg_to_atomic_output(ffmpeg, args, out_path, "mux", "mp4", "muxing")
 }
@@ -628,35 +639,9 @@ pub fn normalize_video_mp4_with_streams(
     if has_audio {
         args.extend(["-map".into(), "0:a:0".into()]);
     }
-    if video_ok {
-        args.extend(["-c:v".into(), "copy".into()]);
-    } else {
-        args.extend([
-            "-c:v".into(),
-            "libx264".into(),
-            "-crf".into(),
-            "16".into(),
-            "-preset".into(),
-            "medium".into(),
-            "-pix_fmt".into(),
-            "yuv420p".into(),
-        ]);
-    }
+    push_video_codec_args(&mut args, video_ok);
     if has_audio {
-        if audio_ok {
-            args.extend(["-c:a".into(), "copy".into()]);
-        } else {
-            args.extend([
-                "-c:a".into(),
-                "aac".into(),
-                "-b:a".into(),
-                "192k".into(),
-                "-ac".into(),
-                "2".into(),
-                "-ar".into(),
-                "44100".into(),
-            ]);
-        }
+        push_audio_codec_args(&mut args, audio_ok);
     }
     args.extend(["-movflags".into(), "+faststart".into()]);
     run_ffmpeg_to_atomic_output(ffmpeg, args, out_path, "vnorm", "mp4", "normalization")?;
@@ -699,20 +684,10 @@ pub fn extract_audio_aac_m4a_ffmpeg_with_streams(
         "-map".into(),
         "0:a:0".into(),
     ];
-    if streams.audio_state == Mp4AudioState::Aac && streams.layout.is_mp4 {
-        args.extend(["-c:a".into(), "copy".into()]);
-    } else {
-        args.extend([
-            "-c:a".into(),
-            "aac".into(),
-            "-b:a".into(),
-            "192k".into(),
-            "-ac".into(),
-            "2".into(),
-            "-ar".into(),
-            "44100".into(),
-        ]);
-    }
+    push_audio_codec_args(
+        &mut args,
+        streams.audio_state == Mp4AudioState::Aac && streams.layout.is_mp4,
+    );
     args.extend(["-movflags".into(), "+faststart".into()]);
     run_ffmpeg_to_atomic_output(ffmpeg, args, out_path, "m4a", "m4a", "audio extraction")
 }

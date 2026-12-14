@@ -220,6 +220,19 @@
     return item.formats.find(f => f.id === formatSelect.value) || item.formats[0] || null;
   }
 
+  // Badge text over the preview: "GIF" / "MP4" / image ext, prefixed with the
+  // slide position ("2 / 5 JPG") for multi-item posts.
+  function previewTagText(item: TikTokLyteMediaItem, slideIndex: number): string {
+    const fmt = selectedFormatForItem(item);
+    const kindTag = fmt?.ext === "gif" || item.kind === "gif"
+      ? "GIF"
+      : item.kind === "video"
+        ? "MP4"
+        : (fmt?.ext || "JPG").toUpperCase();
+    const postItemCount = currentPost?.items.length ?? 0;
+    return postItemCount > 1 ? `${slideIndex + 1} / ${postItemCount} ${kindTag}` : kindTag;
+  }
+
   function updateAudioAndFormatSpec(item: TikTokLyteMediaItem | null) {
     if (!audioSpecPreview || !item) return;
     const fmt = selectedFormatForItem(item);
@@ -420,16 +433,7 @@
       return;
     }
 
-    const fmt = selectedFormatForItem(item);
-    const kindTag = fmt?.ext === "gif" || item.kind === "gif"
-      ? "GIF"
-      : item.kind === "video"
-        ? "MP4"
-        : (fmt?.ext || "JPG").toUpperCase();
-    const postItemCount = currentPost?.items.length ?? 0;
-    previewTag.textContent = postItemCount > 1
-      ? `${slideIndex + 1} / ${postItemCount} ${kindTag}`
-      : kindTag;
+    previewTag.textContent = previewTagText(item, slideIndex);
     previewTag.hidden = false;
     const isImageItem = item.kind === "image";
 
@@ -932,18 +936,7 @@
     const item = currentSlideItem();
     if (item) {
       const idx = currentSlideIndex();
-      const fmt = selectedFormatForItem(item);
-      if (previewTag) {
-        const kindTag = fmt?.ext === "gif" || item.kind === "gif"
-          ? "GIF"
-          : item.kind === "video"
-            ? "MP4"
-            : (fmt?.ext || "JPG").toUpperCase();
-        const postItemCount = currentPost?.items.length ?? 0;
-        previewTag.textContent = postItemCount > 1
-          ? `${idx + 1} / ${postItemCount} ${kindTag}`
-          : kindTag;
-      }
+      if (previewTag) previewTag.textContent = previewTagText(item, idx);
       updatePrimaryButtonForSelection(item, idx);
       updateAudioAndFormatSpec(item);
     }

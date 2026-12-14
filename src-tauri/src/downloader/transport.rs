@@ -121,6 +121,31 @@ fn run_curl_download(
     child.wait_with_output()
 }
 
+/// Base `curl` invocation shared by every downloader request: follows
+/// redirects over HTTP(S) only (never `file:`/`ftp:`), stays quiet but keeps
+/// error text, and hides the console window on Windows. `fail_on_http_error`
+/// adds `--fail`; callers append their own timeouts and headers.
+fn curl_command(fail_on_http_error: bool, max_redirs: &str) -> (String, Command) {
+    let curl = system_curl_bin();
+    let mut cmd = Command::new(&curl);
+    apply_no_window(&mut cmd);
+    if fail_on_http_error {
+        cmd.arg("--fail");
+    }
+    cmd.args([
+        "--location",
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "--max-redirs",
+        max_redirs,
+        "--silent",
+        "--show-error",
+    ]);
+    (curl, cmd)
+}
+
 pub fn curl_download_file(
     url: &str,
     referer: &str,
@@ -133,20 +158,8 @@ pub fn curl_download_file(
     if !is_tiktok_media_url(url) {
         return Err("TikTok did not provide a valid HTTPS TikTok media URL.".to_string());
     }
-    let curl = system_curl_bin();
-    let mut cmd = Command::new(&curl);
-    apply_no_window(&mut cmd);
+    let (curl, mut cmd) = curl_command(true, "5");
     cmd.args([
-        "--fail",
-        "--location",
-        "--proto",
-        "=http,https",
-        "--proto-redir",
-        "=http,https",
-        "--max-redirs",
-        "5",
-        "--silent",
-        "--show-error",
         "--retry",
         "2",
         "--connect-timeout",
@@ -199,20 +212,8 @@ pub fn run_curl_text(
     if !is_safe_http_url(url) {
         return Err("Invalid TikTok URL.".to_string());
     }
-    let curl = system_curl_bin();
-    let mut cmd = Command::new(&curl);
-    apply_no_window(&mut cmd);
+    let (curl, mut cmd) = curl_command(true, "5");
     cmd.args([
-        "--fail",
-        "--location",
-        "--proto",
-        "=http,https",
-        "--proto-redir",
-        "=http,https",
-        "--max-redirs",
-        "5",
-        "--silent",
-        "--show-error",
         "--compressed",
         "--connect-timeout",
         "10",
@@ -239,19 +240,8 @@ pub fn resolve_shortlink_url(url: &str, _cookie_header: Option<&str>) -> Option<
     if !is_safe_http_url(url) || !is_tiktok_share_url(url) {
         return None;
     }
-    let curl = system_curl_bin();
-    let mut cmd = Command::new(&curl);
-    apply_no_window(&mut cmd);
+    let (_curl, mut cmd) = curl_command(false, "6");
     cmd.args([
-        "--location",
-        "--proto",
-        "=http,https",
-        "--proto-redir",
-        "=http,https",
-        "--max-redirs",
-        "6",
-        "--silent",
-        "--show-error",
         "--connect-timeout",
         "8",
         "--max-time",
