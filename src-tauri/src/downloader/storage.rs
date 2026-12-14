@@ -419,34 +419,49 @@ pub(super) fn fetch_audio_only_to_path(
         // TikTok's music.playUrl is commonly a standalone MP3. Preserve the
         // original stream when FFmpeg is unavailable instead of disabling
         // music downloads entirely.
-        let direct_url = [audio_url, music_url]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .find(|candidate| is_direct_mp3_url(candidate))
-            .ok_or_else(|| {
-                "FFmpeg is unavailable and TikTok did not provide a direct MP3 music stream."
-                    .to_string()
-            })?;
-        let temp_audio = unique_temp_media_path("music-src", "mp3");
-        if let Err(error) = curl_download_file(direct_url, referer, ua, cookie_header, &temp_audio)
-        {
-            let _ = fs::remove_file(&temp_audio);
+        let mut last_error: Option<String> = None;
+        let mut attempted = false;
+        for candidate in [audio_url, music_url].into_iter().flatten() {
+            let direct_url = candidate.trim();
+            if !is_direct_mp3_url(direct_url) {
+                continue;
+            }
+            attempted = true;
+            let temp_audio = unique_temp_media_path("music-src", "mp3");
+            if let Err(error) =
+                curl_download_file(direct_url, referer, ua, cookie_header, &temp_audio)
+            {
+                let _ = fs::remove_file(&temp_audio);
+                last_error = Some(error);
+                continue;
+            }
+            let head = match read_file_head(&temp_audio, 64) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    let _ = fs::remove_file(&temp_audio);
+                    last_error = Some(error.to_string());
+                    continue;
+                }
+            };
+            if !is_valid_mp3_header(&head) {
+                let _ = fs::remove_file(&temp_audio);
+                last_error = Some(
+                    "TikTok returned an invalid MP3 stream or an HTML error page.".to_string(),
+                );
+                continue;
+            }
+            replace_file_atomically(&temp_audio, target_path)?;
+            return Ok(());
+        }
+        if let Some(error) = last_error {
             return Err(error);
         }
-        let head = match read_file_head(&temp_audio, 64) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let _ = fs::remove_file(&temp_audio);
-                return Err(error);
-            }
-        };
-        if !is_valid_mp3_header(&head) {
-            let _ = fs::remove_file(&temp_audio);
-            return Err("TikTok returned an invalid MP3 stream or an HTML error page.".to_string());
-        }
-        replace_file_atomically(&temp_audio, target_path)?;
-        return Ok(());
+        return Err(if attempted {
+            "TikTok did not provide a usable direct MP3 stream.".to_string()
+        } else {
+            "FFmpeg is unavailable and TikTok did not provide a direct MP3 music stream."
+                .to_string()
+        });
     };
 
     for candidate in [audio_url, music_url].into_iter().flatten() {
