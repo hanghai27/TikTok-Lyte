@@ -178,15 +178,9 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Initial truth for the stateful labels.
     sync_menu_state(app, &always_top, &autostart);
 
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .expect("TikTok-Lyte bundle always ships a window icon");
-
     let always_top_for_events = always_top.clone();
     let autostart_for_events = autostart.clone();
     let _tray = TrayIconBuilder::new()
-        .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip("TikTok-Lyte Desktop")

@@ -510,8 +510,7 @@ pub(super) fn fetch_audio_only_to_path(
         let _ = fs::remove_file(&temp_v);
         return Err("This TikTok video stream has no audio track to extract.".to_string());
     }
-    let res =
-        extract_audio_mp3_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
+    let res = extract_audio_mp3_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
     let _ = fs::remove_file(&temp_v);
     res?;
     validate_or_remove_mp3(target_path)?;

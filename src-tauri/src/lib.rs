@@ -1143,7 +1143,10 @@ fn settings_data_directory<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Resu
     fs::create_dir_all(&dir).map_err(|error| {
         tauri::Error::Io(std::io::Error::new(
             std::io::ErrorKind::Other,
-            format!("Failed to create Settings WebView profile '{}': {error}", dir.display()),
+            format!(
+                "Failed to create Settings WebView profile '{}': {error}",
+                dir.display()
+            ),
         ))
     })?;
     Ok(dir)
