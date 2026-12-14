@@ -240,7 +240,7 @@ pub fn resolve_shortlink_url(url: &str, cookie_header: Option<&str>) -> Option<S
         "%{url_effective}",
         url,
     ]);
-    let output = run_curl_with_auth_stdin(&mut cmd, url, cookie_header, None).ok()?;
+    let output = run_curl_with_auth_stdin(&mut cmd, url, cookie_header).ok()?;
     if !output.status.success() {
         return None;
     }
