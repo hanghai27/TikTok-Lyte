@@ -44,6 +44,10 @@
     const record = asTikTokApiRecord(value);
     return record ? record as ReactFiberNode : null;
   }
+
+  function asUnknownArray(value: unknown): unknown[] | null {
+    return Array.isArray(value) ? value as unknown[] : null;
+  }
   type NativeInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
   interface PhotoContext {
@@ -135,23 +139,26 @@
       const data = asTikTokApiRecord(parsed);
       if (!data) return;
       if (data.itemInfo?.itemStruct) cacheTikTokItem(data.itemInfo.itemStruct);
-      if (Array.isArray(data.itemList)) {
-        for (var i = 0; i < data.itemList.length; i++) {
-          const item = asTikTokApiRecord(data.itemList[i]);
+      const itemList = asUnknownArray(data.itemList);
+      if (itemList) {
+        for (var i = 0; i < itemList.length; i++) {
+          const item = asTikTokApiRecord(itemList[i]);
           if (item) cacheTikTokItem(item);
         }
       }
-      if (Array.isArray(data.aweme_list)) {
-        for (var j = 0; j < data.aweme_list.length; j++) {
-          const item = asTikTokApiRecord(data.aweme_list[j]);
+      const awemeList = asUnknownArray(data.aweme_list);
+      if (awemeList) {
+        for (var j = 0; j < awemeList.length; j++) {
+          const item = asTikTokApiRecord(awemeList[j]);
           if (item) cacheTikTokItem(item);
         }
       }
       const detail = asTikTokApiRecord(data.aweme_detail);
       if (detail) cacheTikTokItem(detail);
-      if (Array.isArray(data.data)) {
-        for (var k = 0; k < data.data.length; k++) {
-          const entry = asTikTokApiRecord(data.data[k]);
+      const dataEntries = asUnknownArray(data.data);
+      if (dataEntries) {
+        for (var k = 0; k < dataEntries.length; k++) {
+          const entry = asTikTokApiRecord(dataEntries[k]);
           const item = entry ? asTikTokApiRecord(entry.item) : null;
           if (item) cacheTikTokItem(item);
         }
@@ -859,8 +866,9 @@
 
           for (const key of Object.keys(scope)) {
             const section = asTikTokApiRecord(scope[key]);
-            if (!section || !Array.isArray(section.itemList)) continue;
-            for (const candidate of section.itemList) {
+            const itemList = asUnknownArray(section?.itemList);
+            if (!itemList) continue;
+            for (const candidate of itemList) {
               const item = asTikTokApiRecord(candidate);
               if (item && (!targetId || String(item.id || item.aweme_id || '') === targetId)) {
                 return JSON.stringify(item) || '';
