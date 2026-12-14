@@ -1145,6 +1145,7 @@ fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<
     }
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("TikTok-Lyte — Settings")
+        .background_color(Color(18, 18, 18, 255))
         .inner_size(460.0, 560.0)
         .resizable(true)
         .min_inner_size(400.0, 400.0)
