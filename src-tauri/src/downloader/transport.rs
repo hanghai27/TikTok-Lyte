@@ -16,28 +16,7 @@ pub fn run_curl_with_auth_stdin(
     cookie_header: Option<&str>,
     _csrf_token: Option<&str>,
 ) -> std::io::Result<Output> {
-    let send_auth = is_tiktok_app_host(url);
-    let config_bytes = if send_auth {
-        build_curl_stdin_headers(cookie_header)
-    } else {
-        Vec::new()
-    };
-    if !config_bytes.is_empty() {
-        cmd.args(["--config", "-"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = cmd.spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            if let Err(error) = stdin.write_all(&config_bytes) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error);
-            }
-        }
-        return child.wait_with_output();
-    }
-    cmd.output()
+    spawn_curl_child(cmd, url, cookie_header)?.wait_with_output()
 }
 
 /// Spawn `curl` exactly like `run_curl_with_auth_stdin`, but keep the child
