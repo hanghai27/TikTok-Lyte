@@ -7,6 +7,14 @@ fn parse_safe_http_url(url: &str) -> Option<Url> {
     if trimmed.contains(['\r', '\n', '\0']) {
         return None;
     }
+    // The URL parser normalizes an empty authority in inputs such as
+    // "https:///example.com" into a valid-looking host. Require the
+    // authority to be present before parsing so malformed slash forms fail closed.
+    let (_, after_scheme) = trimmed.split_once("://")?;
+    let authority = after_scheme.split(['/', '?', '#']).next()?;
+    if authority.is_empty() {
+        return None;
+    }
     let parsed = Url::parse(trimmed).ok()?;
     if !matches!(parsed.scheme(), "http" | "https")
         || parsed.host_str().is_none()
