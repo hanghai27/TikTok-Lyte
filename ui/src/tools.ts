@@ -935,7 +935,7 @@
       function extractFromReactFiber(anchorEl: Element | null, targetId: string): string {
         if (!(anchorEl instanceof Element)) return '';
         try {
-          var seen = new Set();
+          var seen = new Set<object>();
           var looksLikeAweme = function (obj: TikTokApiRecord): boolean {
             var id = String(obj.id || obj.aweme_id || '');
             if (!/^\d{15,22}$/.test(id)) return false;
@@ -948,6 +948,15 @@
             while (q.length && count < 100) {
               var cur = q.shift();
               if (!cur || cur.d > 6) continue;
+              const arrayValue = asUnknownArray(cur.v);
+              if (arrayValue) {
+                if (seen.has(arrayValue)) continue;
+                seen.add(arrayValue);
+                for (const child of arrayValue.slice(0, 32)) {
+                  q.push({ v: child, d: cur.d + 1 });
+                }
+                continue;
+              }
               var v = asTikTokApiRecord(cur.v);
               if (!v || v === (window as unknown) || seen.has(v)) continue;
               seen.add(v);
