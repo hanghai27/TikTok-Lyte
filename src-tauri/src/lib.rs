@@ -1239,7 +1239,11 @@ pub fn run() {
                 let target = serde_json::from_str::<String>(event.payload()).unwrap_or_default();
                 let destination = commands::navigation::feed_url(&target);
                 if let Some(main) = navigation_app.get_webview_window(MAIN_WINDOW_LABEL) {
-                    let script = format!("window.location.assign({});", serde_json::to_string(destination).unwrap_or_else(|_| "'https://www.tiktok.com/foryou'".to_string()));
+                    let script = format!(
+                        "window.location.assign({});",
+                        serde_json::to_string(destination)
+                            .unwrap_or_else(|_| "'https://www.tiktok.com/foryou'".to_string())
+                    );
                     let _ = main.eval(&script);
                 }
             });

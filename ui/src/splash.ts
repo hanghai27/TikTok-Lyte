@@ -13,7 +13,7 @@ const isSidebarDocument = new URLSearchParams(window.location.search).get("__nat
 function renderNativeSidebar(): void {
   document.title = "TikTok-Lyte";
   document.documentElement.style.cssText = "width:48px;height:100%;overflow:hidden;background:#0b0d14;";
-  document.body.style.cssText = "width:48px;height:100%;margin:0;overflow:hidden;background:#0b0d14;color:#f7f8fc;font-family:Inter,Segoe UI,Arial,sans-serif;user-select:none;";
+  document.body.style.cssText = "display:flex;flex-direction:column;align-items:center;justify-content:flex-start;width:48px;height:100%;margin:0;overflow:hidden;background:#0b0d14;color:#f7f8fc;font-family:Inter,Segoe UI,Arial,sans-serif;user-select:none;";
   const style = document.createElement("style");
   style.textContent = `
     *{box-sizing:border-box} body{display:flex;flex-direction:column;align-items:center;border-right:1px solid rgba(255,255,255,.07);background:linear-gradient(180deg,#111522 0%,#0b0d14 52%,#10101a 100%)}
