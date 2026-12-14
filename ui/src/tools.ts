@@ -915,7 +915,7 @@
               if (direct) return direct;
               continue;
             }
-            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return) {
+            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return ?? null) {
               var hit = pickId(asTikTokApiRecord(fib.memoizedProps) || {}) || pickId(asTikTokApiRecord(fib.pendingProps) || {});
               if (hit) return hit;
             }
@@ -941,7 +941,7 @@
               var cur = q.shift();
               if (!cur || cur.d > 6) continue;
               var v = asTikTokApiRecord(cur.v);
-              if (!v || v === window || seen.has(v)) continue;
+              if (!v || v === (window as unknown) || seen.has(v)) continue;
               seen.add(v);
               count++;
               if (looksLikeAweme(v)) return v;
@@ -964,7 +964,7 @@
               if (pHit) return JSON.stringify(pHit);
               continue;
             }
-            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return) {
+            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return ?? null) {
               var hit = bfs(asTikTokApiRecord(fib.memoizedProps ?? fib.pendingProps) || fib);
               if (hit) return JSON.stringify(hit);
             }
