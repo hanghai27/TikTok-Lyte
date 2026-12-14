@@ -907,11 +907,6 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
 // ── Downloader IPC & Media Helpers ──────────────────────────────────────────
 
 #[tauri::command]
-fn prepare_download_folder(app: AppHandle) -> Result<String, String> {
-    downloader::prepare_download_folder(&app).map(|dir| dir.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
 fn open_downloads_folder(app: AppHandle) -> Result<(), String> {
     downloader::open_downloads_folder(&app)
 }
@@ -1086,59 +1081,6 @@ async fn inspect_tiktok_post(
         seed_payload_json,
     )
     .await
-}
-
-fn sanitize_header_value(raw: &str) -> String {
-    raw.chars()
-        .filter(|&c| c != '\r' && c != '\n' && c != '\0')
-        .collect()
-}
-
-fn resolve_cookie_header(app: &AppHandle, fallback_cookie: Option<&str>) -> Option<String> {
-    downloader::tiktok_auth_cookies(app, MAIN_WINDOW_LABEL).or_else(|| {
-        fallback_cookie
-            .map(sanitize_header_value)
-            .filter(|s| !s.is_empty())
-    })
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-async fn download_media(
-    app: AppHandle,
-    url: String,
-    media_type: String,
-    referer: Option<String>,
-    subfolder: Option<String>,
-    file_stem: Option<String>,
-    cookies: Option<String>,
-    user_agent: Option<String>,
-    audio_url: Option<String>,
-) -> Result<String, String> {
-    let cookie_header = resolve_cookie_header(&app, cookies.as_deref());
-    downloader::download_media_url(
-        &app,
-        url,
-        media_type,
-        referer,
-        subfolder,
-        file_stem,
-        cookie_header,
-        user_agent,
-        audio_url,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn save_media_bytes(
-    app: AppHandle,
-    data: Vec<u8>,
-    media_type: String,
-    subfolder: Option<String>,
-    file_stem: Option<String>,
-) -> Result<String, String> {
-    downloader::save_media_bytes(&app, data, media_type, subfolder, file_stem).await
 }
 
 #[tauri::command]
@@ -1344,10 +1286,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::auth::jump_to_external,
             commands::auth::open_external_url,
-            prepare_download_folder,
             open_downloads_folder,
-            download_media,
-            save_media_bytes,
             open_downloader_window,
             take_pending_downloader_context,
             inspect_tiktok_post,
