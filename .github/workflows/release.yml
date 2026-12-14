@@ -113,11 +113,32 @@ jobs:
             Copy-Item $msiSrc.FullName "release-files/TikTok-Lyte_${tag}_windows-x86_64.msi"
           }
 
-          # SHA256 checksums for every artifact
-          Get-ChildItem "release-files/*" | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)"
-          } | Out-File -Encoding ascii "release-files/checksums-windows.txt"
+          # Require all three Windows deliverables before uploading a partial release.
+          $requiredArtifacts = @(
+            "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.exe",
+            "release-files/TikTok-Lyte_${tag}_windows-x86_64-setup.exe",
+            "release-files/TikTok-Lyte_${tag}_windows-x86_64.msi"
+          )
+          foreach ($artifact in $requiredArtifacts) {
+            if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
+              throw "Required Windows artifact was not produced: $artifact"
+            }
+          }
+
+          # Snapshot artifact files before creating the checksum file. Otherwise
+          # Get-ChildItem can include checksums-windows.txt while Out-File is
+          # opening it, causing Get-FileHash to fail with a sharing violation.
+          $artifactFiles = @(Get-ChildItem -File -Path "release-files" |
+            Where-Object { $_.Name -ne "checksums-windows.txt" })
+          if ($artifactFiles.Count -eq 0) {
+            throw "No Windows release artifacts were collected."
+          }
+
+          $checksumLines = foreach ($artifact in $artifactFiles) {
+            $hash = (Get-FileHash -LiteralPath $artifact.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($artifact.Name)"
+          }
+          $checksumLines | Set-Content -Encoding ascii "release-files/checksums-windows.txt"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
