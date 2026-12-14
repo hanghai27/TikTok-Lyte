@@ -84,9 +84,9 @@ declare global {
 
   interface Window {
     // TikTok's page-owned state is undocumented and changes independently of this app.
-    __UNIVERSAL_DATA_FOR_REHYDRATION__?: Record<string, any>;
-    SIGI_STATE?: Record<string, any>;
-    __INITIAL_STATE__?: Record<string, any>;
+    __UNIVERSAL_DATA_FOR_REHYDRATION__?: unknown;
+    SIGI_STATE?: unknown;
+    __INITIAL_STATE__?: unknown;
 
     __TAURI_INTERNALS__?: {
       invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
