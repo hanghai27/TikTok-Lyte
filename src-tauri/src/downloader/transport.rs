@@ -10,11 +10,10 @@ pub fn build_curl_stdin_headers(cookie_header: Option<&str>) -> Vec<u8> {
     buf.into_bytes()
 }
 
-pub fn run_curl_with_auth_stdin(
+fn run_curl_with_auth_stdin(
     cmd: &mut Command,
     url: &str,
     cookie_header: Option<&str>,
-    _csrf_token: Option<&str>,
 ) -> std::io::Result<Output> {
     spawn_curl_child(cmd, url, cookie_header)?.wait_with_output()
 }
@@ -203,7 +202,7 @@ pub fn run_curl_text(
         "Accept-Language: en-US,en;q=0.9",
         url,
     ]);
-    let output = run_curl_with_auth_stdin(&mut cmd, url, cookie_header, None)
+    let output = run_curl_with_auth_stdin(&mut cmd, url, cookie_header)
         .map_err(|e| format!("Failed to invoke {curl}: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -262,10 +261,9 @@ fn percent_encode_component(input: &str) -> String {
 }
 
 /// Inspect a TikTok post/photo/shortlink over HTTP (shortlink resolve -> HTML rehydration/SIGI/og -> embed -> oEmbed enrichment).
-pub fn inspect_via_http_cascade(
+fn inspect_via_http_cascade(
     url_or_id: &str,
     cookie_header: Option<&str>,
-    _csrf_token: Option<&str>,
 ) -> Result<InspectedPost, String> {
     let trimmed = url_or_id.trim();
     if trimmed.is_empty() {
@@ -424,7 +422,7 @@ pub async fn inspect_tiktok_post_http(
     let cookie_header = tiktok_auth_cookies(app, main_window_label);
     let input_for_http = clean_input.clone();
     let mut http_handle = tokio::task::spawn_blocking(move || {
-        inspect_via_http_cascade(&input_for_http, cookie_header.as_deref(), None)
+        inspect_via_http_cascade(&input_for_http, cookie_header.as_deref())
     });
     let probe_fut = probe_post_via_tiktok_window(
         app,
