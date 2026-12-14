@@ -17,13 +17,8 @@ pub async fn download_media_url(
         return Err("TikTok did not provide a downloadable HTTP(S) media URL.".to_string());
     }
     let ext = media_extension(&media_type);
-    let target_path = target_path_in_downloads(
-        app,
-        ext,
-        subfolder.as_deref(),
-        file_stem.as_deref(),
-        false,
-    )?;
+    let target_path =
+        target_path_in_downloads(app, ext, subfolder.as_deref(), file_stem.as_deref(), false)?;
     let clean_referer = referer
         .filter(|value| is_safe_http_url(value))
         .unwrap_or_else(|| "https://www.tiktok.com/".to_string());
@@ -63,8 +58,7 @@ pub async fn save_media_bytes(
         return Err("TikTok returned an empty media response.".to_string());
     }
     let ext = media_extension(&media_type);
-    let allow_overwrite =
-        subfolder.is_some() && matches!(ext, "txt" | "json");
+    let allow_overwrite = subfolder.is_some() && matches!(ext, "txt" | "json");
     let target_path = target_path_in_downloads(
         app,
         ext,
@@ -407,7 +401,10 @@ pub async fn download_post_selection(
                 .and_then(|id| item.formats.iter().find(|f| f.id == id))
                 .or_else(|| item.formats.first())
         } else {
-            item.formats.iter().find(|f| f.ext != "gif").or_else(|| item.formats.first())
+            item.formats
+                .iter()
+                .find(|f| f.ext != "gif")
+                .or_else(|| item.formats.first())
         };
         let Some(fmt) = chosen else {
             continue;
