@@ -25,7 +25,7 @@ fn run_curl_with_auth_stdin(
 
 /// Spawn `curl` exactly like `run_curl_with_auth_stdin`, but keep the child
 /// handle so the caller can poll the output file for live byte progress.
-fn should_disable_redirects_for_auth(url: &str, cookie_header: Option<&str>) -> bool {
+pub(super) fn should_disable_redirects_for_auth(url: &str, cookie_header: Option<&str>) -> bool {
     is_tiktok_app_host(url) && cookie_header.is_some_and(|cookie| !cookie.trim().is_empty())
 }
 
