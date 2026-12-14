@@ -29,7 +29,7 @@
   }
 
   interface ReactFiberNode extends TikTokApiRecord {
-    return?: ReactFiberNode | null;
+    return?: unknown;
     memoizedProps?: unknown;
     pendingProps?: unknown;
   }
@@ -923,7 +923,7 @@
               if (direct) return direct;
               continue;
             }
-            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return ?? null) {
+            for (var depth = 0; fib && depth < 35; depth++, fib = asReactFiberNode(fib.return)) {
               var hit = pickId(asTikTokApiRecord(fib.memoizedProps) || {}) || pickId(asTikTokApiRecord(fib.pendingProps) || {});
               if (hit) return hit;
             }
@@ -981,7 +981,7 @@
               if (pHit) return JSON.stringify(pHit);
               continue;
             }
-            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return ?? null) {
+            for (var depth = 0; fib && depth < 35; depth++, fib = asReactFiberNode(fib.return)) {
               var hit = bfs(asTikTokApiRecord(fib.memoizedProps ?? fib.pendingProps) || fib);
               if (hit) return JSON.stringify(hit);
             }
