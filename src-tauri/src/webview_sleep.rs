@@ -28,20 +28,20 @@ pub fn set_sleeping(webview: &PlatformWebview, sleeping: bool) {
         };
         if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
             if sleeping {
-                let handler = TrySuspendCompletedHandler::create(Box::new(|error, suspended| {
+                let handler = TrySuspendCompletedHandler::create(Box::new(|_error, _suspended| {
                     #[cfg(debug_assertions)]
                     eprintln!(
-                        "[TikTok-Lyte] Page suspend: hr={error:?} suspended={suspended:?}"
+                        "[TikTok-Lyte] Page suspend: hr={_error:?} suspended={_suspended:?}"
                     );
                     Ok(())
                 }));
-                if let Err(err) = core3.TrySuspend(&handler) {
+                if let Err(_err) = core3.TrySuspend(&handler) {
                     #[cfg(debug_assertions)]
-                    eprintln!("[TikTok-Lyte] TrySuspend call failed: {err:?}");
+                    eprintln!("[TikTok-Lyte] TrySuspend call failed: {_err:?}");
                 }
-            } else if let Err(err) = core3.Resume() {
+            } else if let Err(_err) = core3.Resume() {
                 #[cfg(debug_assertions)]
-                eprintln!("[TikTok-Lyte] Resume call failed: {err:?}");
+                eprintln!("[TikTok-Lyte] Resume call failed: {_err:?}");
             }
         }
         // ICoreWebView2_19 is independent: older WebView2 runtimes may lack it,
@@ -52,9 +52,9 @@ pub fn set_sleeping(webview: &PlatformWebview, sleeping: bool) {
             } else {
                 COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
             };
-            if let Err(err) = core19.SetMemoryUsageTargetLevel(level) {
+            if let Err(_err) = core19.SetMemoryUsageTargetLevel(level) {
                 #[cfg(debug_assertions)]
-                eprintln!("[TikTok-Lyte] SetMemoryUsageTargetLevel failed: {err:?}");
+                eprintln!("[TikTok-Lyte] SetMemoryUsageTargetLevel failed: {_err:?}");
             }
         }
     }
