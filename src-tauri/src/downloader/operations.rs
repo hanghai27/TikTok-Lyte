@@ -1,7 +1,7 @@
 use super::*;
 
 /// Save raw bytes (video/image/text/json) into `Downloads/TikTok-Lyte/` with atomic write and byte validation.
-pub async fn save_media_bytes(
+async fn save_media_bytes(
     app: &AppHandle,
     data: Vec<u8>,
     media_type: String,
