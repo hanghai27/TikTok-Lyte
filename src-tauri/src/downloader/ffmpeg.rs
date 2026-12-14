@@ -61,9 +61,7 @@ pub fn find_ffmpeg_binary() -> Option<PathBuf> {
                 list.push(dir.join("ffmpeg"));
             }
         }
-        list.push(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/ffmpeg"),
-        );
+        list.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/ffmpeg"));
         list
     };
     find_ffmpeg_in_paths_and_candidates(env::var_os("PATH").as_deref(), &extra)
@@ -751,7 +749,12 @@ pub fn convert_image_ffmpeg(
     if target_ext.eq_ignore_ascii_case("jpg") || target_ext.eq_ignore_ascii_case("jpeg") {
         args.extend(["-q:v".into(), "1".into(), "-qmin".into(), "1".into()]);
     } else if target_ext.eq_ignore_ascii_case("png") {
-        args.extend(["-c:v".into(), "png".into(), "-compression_level".into(), "6".into()]);
+        args.extend([
+            "-c:v".into(),
+            "png".into(),
+            "-compression_level".into(),
+            "6".into(),
+        ]);
     }
     let ext = target_ext.trim_start_matches('.');
     run_ffmpeg_to_atomic_output(ffmpeg, args, out_path, "imgconv", ext, "image conversion")
@@ -839,7 +842,12 @@ pub fn normalize_image_file(
         "1".into(),
     ];
     if use_png {
-        args.extend(["-c:v".into(), "png".into(), "-compression_level".into(), "6".into()]);
+        args.extend([
+            "-c:v".into(),
+            "png".into(),
+            "-compression_level".into(),
+            "6".into(),
+        ]);
     } else {
         args.extend([
             "-c:v".into(),
