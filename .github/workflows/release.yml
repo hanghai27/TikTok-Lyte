@@ -4,6 +4,17 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'src-tauri/**'
+      - 'src/**'
+      - 'ui/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite*.config.ts'
+      - 'tsconfig*.json'
   workflow_dispatch:
     inputs:
       tag:
@@ -19,6 +30,7 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
   NODE_VERSION: '26'
+  BUILD_TAG: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || inputs.tag || github.ref_name }}
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────
@@ -29,18 +41,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install frontend dependencies & generate bundles
-        run: |
-          npm ci
-          npm run build:app
+      - name: Install frontend dependencies
+        run: npm ci
 
       - name: Download ffmpeg for bundling
         # tools/ffmpeg.exe is gitignored (post-install artifact) — the Tauri
@@ -63,7 +73,7 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Cache Cargo dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry/index/
@@ -78,7 +88,7 @@ jobs:
       - name: Collect artifacts & generate checksums
         shell: pwsh
         run: |
-          $tag = "${{ inputs.tag || github.ref_name }}"
+          $tag = "${{ env.BUILD_TAG }}"
           New-Item -ItemType Directory -Force -Path release-files | Out-Null
 
           # 1. Portable single-file exe
@@ -103,14 +113,35 @@ jobs:
             Copy-Item $msiSrc.FullName "release-files/TikTok-Lyte_${tag}_windows-x86_64.msi"
           }
 
-          # SHA256 checksums for every artifact
-          Get-ChildItem "release-files/*" | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)"
-          } | Out-File -Encoding ascii "release-files/checksums-windows.txt"
+          # Require all three Windows deliverables before uploading a partial release.
+          $requiredArtifacts = @(
+            "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.exe",
+            "release-files/TikTok-Lyte_${tag}_windows-x86_64-setup.exe",
+            "release-files/TikTok-Lyte_${tag}_windows-x86_64.msi"
+          )
+          foreach ($artifact in $requiredArtifacts) {
+            if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
+              throw "Required Windows artifact was not produced: $artifact"
+            }
+          }
+
+          # Snapshot artifact files before creating the checksum file. Otherwise
+          # Get-ChildItem can include checksums-windows.txt while Out-File is
+          # opening it, causing Get-FileHash to fail with a sharing violation.
+          $artifactFiles = @(Get-ChildItem -File -Path "release-files" |
+            Where-Object { $_.Name -ne "checksums-windows.txt" })
+          if ($artifactFiles.Count -eq 0) {
+            throw "No Windows release artifacts were collected."
+          }
+
+          $checksumLines = foreach ($artifact in $artifactFiles) {
+            $hash = (Get-FileHash -LiteralPath $artifact.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($artifact.Name)"
+          }
+          $checksumLines | Set-Content -Encoding ascii "release-files/checksums-windows.txt"
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-windows
           path: release-files/*
@@ -124,18 +155,19 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install frontend dependencies & build
-        run: |
-          npm ci
-          npm run build:app
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Type-check and build frontend bundles
+        run: npm run build
 
       - name: Placeholder ffmpeg resource (no bundling on macOS job)
         # tauri.conf.json lists ../tools/ffmpeg.exe as a bundle resource.
@@ -150,7 +182,7 @@ jobs:
           targets: x86_64-apple-darwin,aarch64-apple-darwin
 
       - name: Cache Cargo dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry/index/
@@ -169,7 +201,7 @@ jobs:
 
       - name: Create Universal Binary with lipo
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           BIN_NAME="TikTok-Lyte"
           lipo -create \
             "src-tauri/target/x86_64-apple-darwin/release/${BIN_NAME}" \
@@ -178,22 +210,22 @@ jobs:
 
       - name: Verify Universal Binary Architecture
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           lipo -info "TikTok-Lyte_${TAG}_macos-universal"
 
       - name: Make executable & checksum
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           BIN="TikTok-Lyte_${TAG}_macos-universal"
           chmod +x "$BIN"
           shasum -a 256 "$BIN" > checksums-macos.txt
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-macos
           path: |
-            TikTok-Lyte_${{ inputs.tag || github.ref_name }}_macos-universal
+            TikTok-Lyte_${{ env.BUILD_TAG }}_macos-universal
             checksums-macos.txt
           retention-days: 7
 
@@ -205,18 +237,19 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install frontend dependencies & build
-        run: |
-          npm ci
-          npm run build:app
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Type-check and build frontend bundles
+        run: npm run build
 
       - name: Placeholder ffmpeg resource (no bundling on Linux job)
         run: mkdir -p tools && touch tools/ffmpeg.exe
@@ -236,7 +269,7 @@ jobs:
           targets: x86_64-unknown-linux-gnu
 
       - name: Cache Cargo dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry/index/
@@ -251,7 +284,7 @@ jobs:
 
       - name: Package & checksum
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ env.BUILD_TAG }}"
           BIN_NAME="TikTok-Lyte"
           SRC="src-tauri/target/release/${BIN_NAME}"
           DST="TikTok-Lyte_${TAG}_linux-x86_64"
@@ -260,11 +293,11 @@ jobs:
           sha256sum "$DST" > checksums-linux.txt
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-linux
           path: |
-            TikTok-Lyte_${{ inputs.tag || github.ref_name }}_linux-x86_64
+            TikTok-Lyte_${{ env.BUILD_TAG }}_linux-x86_64
             checksums-linux.txt
           retention-days: 7
 
@@ -272,15 +305,16 @@ jobs:
   # Publish GitHub Release (Consolidated Multi-Platform)
   # ─────────────────────────────────────────────────────────────────────────
   release:
+    if: github.event_name != 'pull_request'
     name: 🚀 Publish GitHub Release
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: dist/
           merge-multiple: true
@@ -292,7 +326,7 @@ jobs:
 
       - name: Resolve tag name
         id: tag
-        run: echo "value=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+        run: echo "value=${{ env.BUILD_TAG }}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

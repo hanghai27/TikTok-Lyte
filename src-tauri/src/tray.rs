@@ -45,14 +45,26 @@ fn eval_feed_helper(main: &tauri::WebviewWindow, statement: &str) {
 /// Keep the always-on-top and autostart menu labels truthful.
 /// v2.1.0: the state was previously read/written only inside the click
 /// handler, so any external change left a stale checkmark behind.
-fn sync_menu_state(app: &AppHandle, always_top: &tauri::menu::MenuItem<tauri::Wry>, autostart: &tauri::menu::MenuItem<tauri::Wry>) {
+fn sync_menu_state(
+    app: &AppHandle,
+    always_top: &tauri::menu::MenuItem<tauri::Wry>,
+    autostart: &tauri::menu::MenuItem<tauri::Wry>,
+) {
     if let Some(main) = app.get_webview_window("main") {
         let pinned = main.is_always_on_top().unwrap_or(false);
-        let _ = always_top.set_text(if pinned { "📌 Pinned Always-On-Top (click to unpin)" } else { "📌 Pin Always-On-Top" });
+        let _ = always_top.set_text(if pinned {
+            "📌 Pinned Always-On-Top (click to unpin)"
+        } else {
+            "📌 Pin Always-On-Top"
+        });
     }
     use tauri_plugin_autostart::ManagerExt;
     let enabled = app.autolaunch().is_enabled().unwrap_or(false);
-    let _ = autostart.set_text(if enabled { "🚀 Launch on Startup: ON" } else { "🚀 Launch on Startup: OFF" });
+    let _ = autostart.set_text(if enabled {
+        "🚀 Launch on Startup: ON"
+    } else {
+        "🚀 Launch on Startup: OFF"
+    });
 }
 
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
@@ -83,14 +95,20 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     // ── Playback Controls Submenu ──
-    let toggle_play = MenuItemBuilder::with_id("toggle_play", "⏯️ Play / Pause (Space)").build(app)?;
-    let next_video = MenuItemBuilder::with_id("next_video", "⬇️ Next Video (J / Down)").build(app)?;
-    let prev_video = MenuItemBuilder::with_id("prev_video", "⬆️ Previous Video (K / Up)").build(app)?;
+    let toggle_play =
+        MenuItemBuilder::with_id("toggle_play", "⏯️ Play / Pause (Space)").build(app)?;
+    let next_video =
+        MenuItemBuilder::with_id("next_video", "⬇️ Next Video (J / Down)").build(app)?;
+    let prev_video =
+        MenuItemBuilder::with_id("prev_video", "⬆️ Previous Video (K / Up)").build(app)?;
     let seek_back = MenuItemBuilder::with_id("seek_back", "⏪ Rewind 5s (Left)").build(app)?;
-    let seek_forward = MenuItemBuilder::with_id("seek_forward", "⏩ Fast-Forward 5s (Right)").build(app)?;
+    let seek_forward =
+        MenuItemBuilder::with_id("seek_forward", "⏩ Fast-Forward 5s (Right)").build(app)?;
     let toggle_mute = MenuItemBuilder::with_id("toggle_mute", "🔇 Mute / Unmute (M)").build(app)?;
-    let toggle_autoscroll = MenuItemBuilder::with_id("toggle_autoscroll", "📜 Toggle Auto-Scroll (A)").build(app)?;
-    let toggle_pip = MenuItemBuilder::with_id("toggle_pip", "🖼️ Picture-in-Picture (P)").build(app)?;
+    let toggle_autoscroll =
+        MenuItemBuilder::with_id("toggle_autoscroll", "📜 Toggle Auto-Scroll (A)").build(app)?;
+    let toggle_pip =
+        MenuItemBuilder::with_id("toggle_pip", "🖼️ Picture-in-Picture (P)").build(app)?;
 
     let speed_10 = MenuItemBuilder::with_id("speed_10", "⚡ 1.0x Normal Speed").build(app)?;
     let speed_15 = MenuItemBuilder::with_id("speed_15", "⚡ 1.5x Speed").build(app)?;
@@ -111,9 +129,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     // ── App Settings & About ──
-    let open_downloader = MenuItemBuilder::with_id("open_downloader", "⬇️ Media Downloader").build(app)?;
+    let open_downloader =
+        MenuItemBuilder::with_id("open_downloader", "⬇️ Media Downloader").build(app)?;
     let copy_url = MenuItemBuilder::with_id("copy_url", "📋 Copy Current Video Link").build(app)?;
-    let capture_frame = MenuItemBuilder::with_id("capture_frame", "📸 Capture Video Frame (S)").build(app)?;
+    let capture_frame =
+        MenuItemBuilder::with_id("capture_frame", "📸 Capture Video Frame (S)").build(app)?;
     let autostart = MenuItemBuilder::with_id("autostart", "🚀 Launch on Startup").build(app)?;
     let clear_cache = MenuItemBuilder::with_id("clear_cache", "🧹 Clear Web Cache").build(app)?;
     let about = MenuItemBuilder::with_id("about", "ℹ️ About TikTok-Lyte").build(app)?;

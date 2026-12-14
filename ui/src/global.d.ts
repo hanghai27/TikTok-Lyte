@@ -1,0 +1,135 @@
+export {};
+
+declare global {
+  interface TikTokLyteMediaFormat {
+    id: string;
+    label: string;
+    width: number;
+    height: number;
+    bandwidth: number;
+    codecs: string;
+    ext: string;
+    requiresMux: boolean;
+    videoUrl: string;
+    audioUrl: string | null;
+    fallbackUrls: string[];
+  }
+
+  interface TikTokLyteMediaItem {
+    index: number;
+    kind: "video" | "image" | "gif" | string;
+    thumbnailUrl: string | null;
+    formats: TikTokLyteMediaFormat[];
+  }
+
+  interface TikTokLyteInspectedPost {
+    videoId: string;
+    username: string;
+    displayName: string;
+    postUrl: string;
+    createdAt: string;
+    caption: string;
+    musicTitle: string | null;
+    musicAuthor: string | null;
+    musicUrl: string | null;
+    ffmpegAvailable: boolean;
+    items: TikTokLyteMediaItem[];
+  }
+
+  interface TikTokLyteDownloadOutcome {
+    savedPaths: string[];
+    captionPath: string | null;
+    metadataPath: string | null;
+    subfolder: string | null;
+    warning: string | null;
+  }
+
+  interface TikTokLyteDownloaderContext {
+    url: string;
+    payloadJson: string | null;
+    itemIndex: number | null;
+    itemHint: string | null;
+    theme: string | null;
+  }
+
+  interface TikTokLyteNativeEvent<T = unknown> {
+    event: string;
+    id: number;
+    payload: T;
+  }
+
+  type TikTokLyteUnlisten = () => void;
+
+  interface Window {
+    __TAURI__?: {
+      core?: {
+        invoke?: <T = unknown>(
+          command: string,
+          args?: Record<string, unknown>
+        ) => Promise<T>;
+      };
+      event?: {
+        listen?: <T = unknown>(
+          event: string,
+          handler: (event: TikTokLyteNativeEvent<T>) => void
+        ) => Promise<TikTokLyteUnlisten>;
+      };
+    };
+    __tiktoklyteLoadDownloaderContext?: () => Promise<void>;
+  }
+  interface TiktokLyteTools {
+    openDownloader?: (initialUrl: string | null, targetMedia: Element | null, stage: Element | null) => Promise<boolean> | boolean;
+    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
+  }
+
+  interface Window {
+    // TikTok's page-owned state is undocumented and changes independently of this app.
+    __UNIVERSAL_DATA_FOR_REHYDRATION__?: unknown;
+    SIGI_STATE?: unknown;
+    __INITIAL_STATE__?: unknown;
+
+    __TAURI_INTERNALS__?: {
+      invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+    };
+    __ttnowFetchHooked?: boolean;
+    __ttnowXhrHooked?: boolean;
+    __tiktoklyteEngineStarted?: boolean;
+    __tiktoklyte_is_dm: () => boolean;
+    __tiktoklyteTools?: TiktokLyteTools;
+    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
+    __tiktoklyteActiveVideo: () => HTMLVideoElement | null;
+    __tiktoklyteStartupTick: () => void;
+    __tiktoklyteEnsureForegroundAudio: () => string;
+    __tiktoklytePauseReport: () => string;
+    __onWindowHidden: () => void;
+    __resumeIfNeeded: () => void;
+    __tiktoklyte_open: (url: string) => void;
+    __tiktoklyte_typing: boolean;
+    autoScrollEnabled: boolean;
+    _toastTimeout: number;
+    showToast: (message: string) => void;
+    toggleAutoScroll: () => void;
+    scrollFeedBy: (deltaY: number) => void;
+    pauseAllVideos: () => void;
+    togglePlayPause: () => void;
+    toggleMute: () => void;
+    seekBy: (delta: number) => void;
+    togglePip: () => void;
+    captureFrame: () => void;
+    copyCurrentUrl: () => void;
+  }
+
+  interface XMLHttpRequest {
+    _ttnowUrl?: string | URL;
+    _ttnowLoadBound?: boolean;
+  }
+
+  interface HTMLVideoElement {
+    __ttnowGuardAbort?: AbortController | null;
+    __ttnowGuardGen?: number;
+    __ttnowGuardHost?: HTMLElement | null;
+    __ttnowGuardSrc?: string;
+    __ttnowGuardTimedOut?: boolean;
+    __ttnowGuardTimer?: number;
+  }
+}

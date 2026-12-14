@@ -25,9 +25,7 @@ pub(crate) fn open_safe_url_internal(url: &str) -> Result<()> {
     // http(s) URLs must have a real host and no embedded credentials —
     // `https://user:pass@host/` would leak secrets to the OS handler.
     if matches!(scheme.as_str(), "http" | "https")
-        && (parsed.username() != ""
-            || parsed.password().is_some()
-            || parsed.host_str().is_none())
+        && (parsed.username() != "" || parsed.password().is_some() || parsed.host_str().is_none())
     {
         return Err(crate::error::AppError::Custom(
             "invalid URL: missing host or contains credentials".to_string(),

@@ -92,8 +92,6 @@ const CSS = `
 #${HUD_ID}.tt-lyte-busy .tt-lyte-spinner { display: block; }
 #${HUD_ID}.tt-lyte-busy .tt-lyte-icon { display: none; }
 @keyframes tt-lyte-spin { to { transform: rotate(360deg); } }
-/* Never allow per-card download buttons to render (legacy matrix bug). */
-.ttnow-download-btn { display: none !important; }
 `;
 
 const ICON_DOWNLOAD =
@@ -105,20 +103,6 @@ const LABEL_IDLE = "Tải video";
 const LABEL_BUSY = "Đang tải...";
 const LABEL_DONE = "Đã lưu ✓";
 const LABEL_NONE = "Không có video";
-
-interface TiktokLyteTools {
-  openDownloader?: (
-    initialUrl: string | null,
-    targetMedia: Element | null,
-    stage: Element | null
-  ) => Promise<boolean> | boolean;
-}
-
-declare global {
-  interface Window {
-    __tiktoklyteTools?: TiktokLyteTools;
-  }
-}
 
 function ensureStyles(): void {
   if (document.getElementById(HUD_STYLE_ID)) return;

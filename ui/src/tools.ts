@@ -1,10 +1,74 @@
-// @ts-nocheck
 // Copyright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
 // TikTok-Lyte — Desktop Engine & Downloader Integration (v2.2.0)
 // Licensed under the MIT License.
 
 (function () {
   'use strict';
+
+  function asElement(target: EventTarget | null): Element | null {
+    return target instanceof Element ? target : null;
+  }
+
+  interface TikTokApiRecord {
+    [key: string]: unknown;
+    id?: string | number;
+    aweme_id?: string | number;
+    itemId?: string | number;
+    awemeId?: string | number;
+    videoId?: string | number;
+    videoSource?: TikTokApiRecord;
+    itemInfo?: { itemStruct?: TikTokApiRecord };
+    itemStruct?: TikTokApiRecord;
+    item?: TikTokApiRecord;
+    data?: unknown;
+    video?: unknown;
+    imagePost?: unknown;
+    image_post_info?: unknown;
+    desc?: unknown;
+    author?: unknown;
+  }
+
+  interface ReactFiberNode extends TikTokApiRecord {
+    return?: unknown;
+    memoizedProps?: unknown;
+    pendingProps?: unknown;
+  }
+
+  function asTikTokApiRecord(value: unknown): TikTokApiRecord | null {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? value as TikTokApiRecord
+      : null;
+  }
+
+  function asReactFiberNode(value: unknown): ReactFiberNode | null {
+    const record = asTikTokApiRecord(value);
+    return record ? record as ReactFiberNode : null;
+  }
+
+  function asUnknownArray(value: unknown): unknown[] | null {
+    return Array.isArray(value) ? value as unknown[] : null;
+  }
+  type NativeInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+  interface PhotoContext {
+    wrap: Element;
+    next: HTMLButtonElement | null;
+    prev: HTMLButtonElement | null;
+    track: HTMLElement | null;
+    single: boolean;
+  }
+
+  interface CarouselDragState {
+    ctx: PhotoContext;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    moved: boolean;
+    active: boolean;
+    bailed: boolean;
+    savedTrackStyle: string | null;
+  }
 
   var isTikTokPage = location.hostname === 'tiktok.com' || location.hostname.endsWith('.tiktok.com');
 
@@ -36,11 +100,11 @@
   }
 
   // ── Network Cache Hook (Early, catches TikTok feed/detail JSON) ──────────
-  var _ttnowItemCache = new Map();
+  var _ttnowItemCache = new Map<string, { payload: string; ts: number }>();
   var _TTNOW_CACHE_TTL_MS = 10 * 60 * 1000;
-  function cacheTikTokItem(item) {
+  function cacheTikTokItem(item: TikTokApiRecord): void {
     if (!item || typeof item !== 'object') return;
-    var id = String(item.id || item.aweme_id || (item.itemInfo && item.itemInfo.itemStruct && item.itemInfo.itemStruct.id) || '');
+    var id = String(item.id || item.aweme_id || item.itemInfo?.itemStruct?.id || '');
     if (!/^\d{15,22}$/.test(id)) return;
     var payload = '';
     try {
@@ -57,7 +121,7 @@
     }
   }
 
-  function getCachedTikTokItem(id) {
+  function getCachedTikTokItem(id: string): string {
     if (!id) return '';
     var entry = _ttnowItemCache.get(id);
     if (!entry) return '';
@@ -68,26 +132,35 @@
     return entry.payload || '';
   }
 
-  function ingestTikTokJsonText(text) {
+  function ingestTikTokJsonText(text: string): void {
     if (!text || text.length < 40 || text.charAt(0) !== '{') return;
     try {
-      var data = JSON.parse(text);
-      if (!data || typeof data !== 'object') return;
-      if (data.itemInfo && data.itemInfo.itemStruct) {
-        cacheTikTokItem(data.itemInfo.itemStruct);
+      const parsed: unknown = JSON.parse(text);
+      const data = asTikTokApiRecord(parsed);
+      if (!data) return;
+      if (data.itemInfo?.itemStruct) cacheTikTokItem(data.itemInfo.itemStruct);
+      const itemList = asUnknownArray(data.itemList);
+      if (itemList) {
+        for (var i = 0; i < itemList.length; i++) {
+          const item = asTikTokApiRecord(itemList[i]);
+          if (item) cacheTikTokItem(item);
+        }
       }
-      if (Array.isArray(data.itemList)) {
-        for (var i = 0; i < data.itemList.length; i++) cacheTikTokItem(data.itemList[i]);
+      const awemeList = asUnknownArray(data.aweme_list);
+      if (awemeList) {
+        for (var j = 0; j < awemeList.length; j++) {
+          const item = asTikTokApiRecord(awemeList[j]);
+          if (item) cacheTikTokItem(item);
+        }
       }
-      if (Array.isArray(data.aweme_list)) {
-        for (var j = 0; j < data.aweme_list.length; j++) cacheTikTokItem(data.aweme_list[j]);
-      }
-      if (data.aweme_detail) {
-        cacheTikTokItem(data.aweme_detail);
-      }
-      if (Array.isArray(data.data)) {
-        for (var k = 0; k < data.data.length; k++) {
-          if (data.data[k] && data.data[k].item) cacheTikTokItem(data.data[k].item);
+      const detail = asTikTokApiRecord(data.aweme_detail);
+      if (detail) cacheTikTokItem(detail);
+      const dataEntries = asUnknownArray(data.data);
+      if (dataEntries) {
+        for (var k = 0; k < dataEntries.length; k++) {
+          const entry = asTikTokApiRecord(dataEntries[k]);
+          const item = entry ? asTikTokApiRecord(entry.item) : null;
+          if (item) cacheTikTokItem(item);
         }
       }
     } catch (_) {}
@@ -96,8 +169,8 @@
   if (isTikTokPage && typeof window.fetch === 'function' && !window.__ttnowFetchHooked) {
     window.__ttnowFetchHooked = true;
     var origFetch = window.fetch;
-    window.fetch = function () {
-      return origFetch.apply(this, arguments).then(function (res) {
+    window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
+      return origFetch.call(this, input, init).then(function (res) {
         try {
           var url = (res && res.url) || '';
           if (res && res.ok && /\/api\/(?:post|item|recommend|user|search|related|aweme)/i.test(url)) {
@@ -118,11 +191,17 @@
     window.__ttnowXhrHooked = true;
     var origXhrOpen = XMLHttpRequest.prototype.open;
     var origXhrSend = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.open = function (method, url) {
+    XMLHttpRequest.prototype.open = function (
+      method: string,
+      url: string | URL,
+      async?: boolean,
+      username?: string | null,
+      password?: string | null
+    ) {
       this._ttnowUrl = url;
-      return origXhrOpen.apply(this, arguments);
+      return origXhrOpen.call(this, method, url, async ?? true, username, password);
     };
-    XMLHttpRequest.prototype.send = function () {
+    XMLHttpRequest.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
       try {
         if (!this._ttnowLoadBound) {
           this._ttnowLoadBound = true;
@@ -138,7 +217,7 @@
           });
         }
       } catch (_) {}
-      return origXhrSend.apply(this, arguments);
+      return origXhrSend.call(this, body ?? null);
     };
   }
 
@@ -150,17 +229,19 @@
         return location.pathname === '/messages' || location.pathname.indexOf('/messages/') === 0;
       };
 
-      function getInvoke() {
-        if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === 'function') {
-          return function (cmd, args) { return window.__TAURI_INTERNALS__.invoke(cmd, args); };
+      function getInvoke(): NativeInvoke | null {
+        const internalInvoke = window.__TAURI_INTERNALS__?.invoke;
+        if (typeof internalInvoke === 'function') {
+          return (cmd: string, args?: Record<string, unknown>) => internalInvoke(cmd, args);
         }
-        if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
-          return function (cmd, args) { return window.__TAURI__.core.invoke(cmd, args); };
+        const coreInvoke = window.__TAURI__?.core?.invoke;
+        if (typeof coreInvoke === 'function') {
+          return (cmd: string, args?: Record<string, unknown>) => coreInvoke(cmd, args);
         }
         return null;
       }
 
-      function nativeInvoke(cmd, args) {
+      function nativeInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
         var fn = getInvoke();
         if (!fn) return Promise.reject(new Error('TikTok-Lyte native bridge unavailable'));
         return fn(cmd, args);
@@ -194,68 +275,67 @@
       }
 
       // ── Handle Extraction ────────────────────────────────────────────────
-      function getTikTokUserHandle() {
+      function getTikTokUserHandle(): string | null {
+        const getHandle = (userValue: unknown): string | null => {
+          const user = asTikTokApiRecord(userValue);
+          const uniqueId = user?.uniqueId;
+          return typeof uniqueId === 'string' && uniqueId.length > 0 && !/^\d+$/.test(uniqueId)
+            ? uniqueId
+            : null;
+        };
+
+        const universal = asTikTokApiRecord(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
+        const scope = asTikTokApiRecord(universal?.__DEFAULT_SCOPE__);
+        const appContext = asTikTokApiRecord(scope?.['webapp.app-context']);
+        const appHandle = getHandle(appContext?.user);
+        if (appHandle) return appHandle;
+
+        const userDetail = asTikTokApiRecord(scope?.['webapp.user-detail']);
+        const userInfo = asTikTokApiRecord(userDetail?.userInfo);
+        const detailHandle = getHandle(userInfo?.user);
+        if (detailHandle) return detailHandle;
+
+        const legacyState = asTikTokApiRecord(window.SIGI_STATE);
+        const legacyContext = asTikTokApiRecord(legacyState?.AppContext);
+        const legacyHandle = getHandle(legacyContext?.user);
+        if (legacyHandle) return legacyHandle;
+
+        const initialState = asTikTokApiRecord(window.__INITIAL_STATE__);
+        const initialContext = asTikTokApiRecord(initialState?.appContext);
+        const initialHandle = getHandle(initialContext?.user);
+        if (initialHandle) return initialHandle;
+
         try {
-          try {
-            var uData = window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
-            if (uData && uData.__DEFAULT_SCOPE__) {
-              var s = uData.__DEFAULT_SCOPE__;
-              if (s['webapp.app-context'] && s['webapp.app-context'].user && s['webapp.app-context'].user.uniqueId) {
-                var u1 = s['webapp.app-context'].user.uniqueId;
-                if (u1 && !/^\d+$/.test(u1)) return u1;
-              }
-              if (s['webapp.user-detail'] && s['webapp.user-detail'].userInfo && s['webapp.user-detail'].userInfo.user && s['webapp.user-detail'].userInfo.user.uniqueId) {
-                var u2 = s['webapp.user-detail'].userInfo.user.uniqueId;
-                if (u2 && !/^\d+$/.test(u2)) return u2;
-              }
-            }
-          } catch (_) {}
-
-          try {
-            if (window.SIGI_STATE && window.SIGI_STATE.AppContext && window.SIGI_STATE.AppContext.user && window.SIGI_STATE.AppContext.user.uniqueId) {
-              var u3 = window.SIGI_STATE.AppContext.user.uniqueId;
-              if (u3 && !/^\d+$/.test(u3)) return u3;
-            }
-          } catch (_) {}
-
-          try {
-            if (window.__INITIAL_STATE__ && window.__INITIAL_STATE__.appContext && window.__INITIAL_STATE__.appContext.user && window.__INITIAL_STATE__.appContext.user.uniqueId) {
-              var u4 = window.__INITIAL_STATE__.appContext.user.uniqueId;
-              if (u4 && !/^\d+$/.test(u4)) return u4;
-            }
-          } catch (_) {}
-
-          var navProfile = document.querySelector('a[data-e2e="nav-profile"]')
+          const navProfile = document.querySelector('a[data-e2e="nav-profile"]')
             || document.querySelector('a[data-e2e="profile-icon"]')
             || document.querySelector('a[data-e2e="user-profile"]')
             || document.querySelector('a[href^="/@"][class*="SideNav"]')
             || document.querySelector('[class*="HeaderRight"] a[href*="/@"]')
             || document.querySelector('[class*="DivHeaderRight"] a[href*="/@"]');
           if (navProfile) {
-            var href = navProfile.getAttribute('href') || '';
-            var m = href.match(/\/@([a-zA-Z0-9_.]+)/);
-            if (m && m[1]) {
-              var handle = m[1].replace(/\/$/, '');
-              if (!/^\d+$/.test(handle)) return handle;
-            }
+            const href = navProfile.getAttribute('href') || '';
+            const match = href.match(/\/@([a-zA-Z0-9_.]+)/);
+            if (match?.[1] && !/^\d+$/.test(match[1])) return match[1].replace(/\/$/, '');
           }
 
           if (location.pathname.indexOf('/@') === 0) {
-            var isMyProfile = document.querySelector('[data-e2e="edit-profile-entrance"]')
-              || Array.from(document.querySelectorAll('button')).some(function (b) {
-                return b.textContent && b.textContent.indexOf('Edit profile') !== -1;
-              });
+            const isMyProfile = document.querySelector('[data-e2e="edit-profile-entrance"]')
+              || Array.from(document.querySelectorAll('button')).some(button =>
+                button.textContent?.includes('Edit profile') ?? false
+              );
             if (isMyProfile) {
-              var pathHandle = location.pathname.split('/@')[1].split('/')[0];
+              const pathHandle = location.pathname.split('/@')[1]?.split('/')[0];
               if (pathHandle && !/^\d+$/.test(pathHandle)) return pathHandle;
             }
           }
-        } catch (_) {}
+        } catch (_) {
+          // TikTok may replace its profile markup while navigation is in progress.
+        }
         return null;
       }
 
       // ── 0b. Targeted Auth Toast Detection (No innerText Reflow Jank!) ────
-      function checkAuthToastNodes(root) {
+      function checkAuthToastNodes(root: ParentNode): boolean {
         if (!root || !root.querySelectorAll) return false;
         var candidates = root.querySelectorAll('[role="alert"], [role="status"], [class*="Toast"], [class*="toast"], [class*="Notice"], [data-e2e*="modal"], [class*="Modal"], [role="dialog"]');
         for (var i = 0; i < candidates.length; i++) {
@@ -269,15 +349,16 @@
 
       // ── 0c. Captcha & Slider Dragging Fix ────────────────────────────────
       document.addEventListener('dragstart', function (e) {
-        if (!e.target || !e.target.closest) return;
-        if (e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-        var tag = e.target.tagName ? e.target.tagName.toUpperCase() : '';
+        const target = asElement(e.target);
+        if (!target) return;
+        if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        var tag = target.tagName.toUpperCase();
         if (tag === 'IMG' || tag === 'SVG'
-          || e.target.closest('[class*="captcha"]')
-          || e.target.closest('[class*="sec-captcha"]')
-          || e.target.closest('[class*="slider"]')
-          || e.target.closest('[class*="verify"]')
-          || e.target.closest('[class*="puzzle"]')) {
+          || target.closest('[class*="captcha"]')
+          || target.closest('[class*="sec-captcha"]')
+          || target.closest('[class*="slider"]')
+          || target.closest('[class*="verify"]')
+          || target.closest('[class*="puzzle"]')) {
           e.preventDefault();
         }
       }, true);
@@ -314,7 +395,7 @@
       window.__tiktoklyte_typing = false;
 
       // ── 1. Bottom-Center Floating Toast Notification ─────────────────────
-      function showToast(msg) {
+      function showToast(msg: string): void {
         var root = document.body || document.documentElement;
         if (!root) return;
         var t = document.getElementById('TikTok-Lyte-toast');
@@ -345,13 +426,15 @@
             'text-overflow: ellipsis;';
           root.appendChild(t);
         }
-        t.textContent = msg;
-        t.style.opacity = '1';
-        t.style.transform = 'translateX(-50%) translateY(0)';
+        if (!t) return;
+        const toast = t;
+        toast.textContent = msg;
+        toast.style.opacity = '1';
+        toast.style.transform = 'translateX(-50%) translateY(0)';
         clearTimeout(window._toastTimeout);
         window._toastTimeout = setTimeout(function () {
-          t.style.opacity = '0';
-          t.style.transform = 'translateX(-50%) translateY(8px)';
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateX(-50%) translateY(8px)';
         }, 2200);
       }
       window.showToast = showToast;
@@ -398,54 +481,6 @@
           '[data-ttnow-mount-wait="1"] {\n' +
           '  visibility: hidden !important;\n' +
           '}\n' +
-          '/* Stage-anchored Download button (stays inside video/photo stage left of Comments) */\n' +
-          '.ttnow-media-host {\n' +
-          '  position: relative !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn {\n' +
-          '  position: absolute !important;\n' +
-          '  top: 12px !important;\n' +
-          '  right: 12px !important;\n' +
-          '  z-index: 2147483646 !important;\n' +
-          '  width: 36px !important;\n' +
-          '  height: 36px !important;\n' +
-          '  min-width: 36px !important;\n' +
-          '  min-height: 36px !important;\n' +
-          '  padding: 0 !important;\n' +
-          '  margin: 0 !important;\n' +
-          '  border-radius: 9999px !important;\n' +
-          '  border: 1px solid rgba(255, 255, 255, 0.22) !important;\n' +
-          '  background: rgba(13, 14, 21, 0.86) !important;\n' +
-          '  color: #f4f5f8 !important;\n' +
-          '  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45) !important;\n' +
-          '  display: inline-flex !important;\n' +
-          '  align-items: center !important;\n' +
-          '  justify-content: center !important;\n' +
-          '  cursor: pointer !important;\n' +
-          '  opacity: 0.9 !important;\n' +
-          '  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease, transform 100ms ease !important;\n' +
-          '  pointer-events: auto !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn--shifted {\n' +
-          '  right: 56px !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn:hover {\n' +
-          '  background: rgba(24, 27, 40, 0.96) !important;\n' +
-          '  border-color: rgba(0, 242, 254, 0.65) !important;\n' +
-          '  color: #00f2fe !important;\n' +
-          '  opacity: 1 !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn:active {\n' +
-          '  transform: scale(0.95) !important;\n' +
-          '}\n' +
-          '.ttnow-download-btn:focus-visible {\n' +
-          '  outline: 2px solid #00f2fe !important;\n' +
-          '  outline-offset: 2px !important;\n' +
-          '}\n' +
-          '@media (prefers-reduced-motion: reduce) {\n' +
-          '  .ttnow-download-btn { transition: none !important; }\n' +
-          '  .ttnow-download-btn:active { transform: none !important; }\n' +
-          '}\n' +
           '::-webkit-scrollbar { width: 8px; height: 8px; }\n' +
           '::-webkit-scrollbar-track { background: #0d0e15; }\n' +
           '::-webkit-scrollbar-thumb { background: #00F2FE; border-radius: 4px; }\n';
@@ -474,8 +509,8 @@
 
       document.addEventListener('selectstart', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
-        var t = e.target;
-        if (!t || !t.closest) return;
+        var t = asElement(e.target);
+        if (!t) return;
         if (t.closest(TEXT_EXEMPT_SEL)) return;
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
           e.preventDefault();
@@ -484,9 +519,9 @@
 
       document.addEventListener('dblclick', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
-        var t = e.target;
-        if (!t || !t.closest) return;
-        if (t.closest(TEXT_EXEMPT_SEL) || t.closest('.ttnow-download-btn')) return;
+        var t = asElement(e.target);
+        if (!t) return;
+        if (t.closest(TEXT_EXEMPT_SEL)) return;
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
           try {
             var sel = window.getSelection();
@@ -496,19 +531,19 @@
       }, true);
 
       // ── 3. Smart Scroll Targeting ────────────────────────────────────────
-      var _scrollContainerCache = { el: null, at: 0 };
-      function findScrollContainer() {
+      var _scrollContainerCache: { el: Element | null; at: number } = { el: null, at: 0 };
+      function findScrollContainer(): Element | null {
         var now = Date.now();
         var cached = _scrollContainerCache.el;
         if (cached && cached.isConnected && now - _scrollContainerCache.at < 2000) {
           return cached;
         }
         var candidates = document.querySelectorAll('main, [id*="main-content"], [class*="DivFeed"], [class*="DivList"], [class*="ColumnList"], [data-e2e="recommend-list-item-container"]');
-        var best = null;
+        var best: Element | null = null;
         var bestHeight = 0;
         for (var i = 0; i < candidates.length; i++) {
           var el = candidates[i];
-          var cur = el;
+          var cur: Element | null = el;
           for (var hop = 0; cur && cur !== document.body && cur !== document.documentElement && hop < 5; hop++, cur = cur.parentElement) {
             try {
               var cs = getComputedStyle(cur);
@@ -525,8 +560,8 @@
         return best;
       }
 
-      window.scrollFeedBy = function (deltaY) {
-        var behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+      window.scrollFeedBy = function (deltaY: number) {
+        var behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
         var container = findScrollContainer();
         if (container && typeof container.scrollBy === 'function') {
           var before = container.scrollTop;
@@ -540,29 +575,29 @@
       // ── 4. Video Mount Guard + Observer + Non-Fighting Audio Defaults ────
       var MOUNT_GUARD_ATTR = 'data-ttnow-mount-wait';
       var MOUNT_GUARD_TIMEOUT_MS = 1500;
-      var activeVideo = null;
+      var activeVideo: HTMLVideoElement | null = null;
       var _intendedPlaying = false;
       var _resumeOnVisible = false;
       var _wasMutedBeforeHide = false;
       var _mutedByHide = false;
-      var _playingAudios = [];
+      var _playingAudios: HTMLAudioElement[] = [];
       var _userTouchedAudio = false;
       var _startupGraceUntil = Date.now() + 60000;
       var _programmaticAudio = false;
 
-      function isDarkSurface(color) {
+      function isDarkSurface(color: string): boolean {
         var m = color && color.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
         if (!m) return false;
-        return (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) <= 40;
+        return (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) <= 40;
       }
 
-      function mountGuardRelease(el) {
+      function mountGuardRelease(el: Element | null): void {
         if (el && el.getAttribute && el.getAttribute(MOUNT_GUARD_ATTR) !== null) {
           el.removeAttribute(MOUNT_GUARD_ATTR);
         }
       }
 
-      function mountGuardCleanup(video) {
+      function mountGuardCleanup(video: HTMLVideoElement | null): void {
         if (!video) return;
         if (video.__ttnowGuardTimer) {
           clearTimeout(video.__ttnowGuardTimer);
@@ -574,7 +609,7 @@
         }
       }
 
-      function mountGuardReleaseTree(video) {
+      function mountGuardReleaseTree(video: HTMLVideoElement | null): void {
         mountGuardCleanup(video);
         mountGuardRelease(video);
         if (video && video.__ttnowGuardHost) {
@@ -583,7 +618,7 @@
         }
       }
 
-      function mountGuardMark(video, force) {
+      function mountGuardMark(video: HTMLVideoElement, force: boolean): void {
         if (!(video instanceof HTMLVideoElement)) return;
         if (video.readyState >= 2) {
           video.__ttnowGuardTimedOut = false;
@@ -643,7 +678,7 @@
         }, true);
       });
 
-      function maybeStartupUnmute(v) {
+      function maybeStartupUnmute(v: HTMLVideoElement | null): void {
         if (!v || _mutedByHide || document.hidden) return;
         if (_userTouchedAudio || v.dataset.ttnowUserAudio === '1') return;
         if (Date.now() > _startupGraceUntil && v.dataset.ttnowAudioInitialized === '1') return;
@@ -697,6 +732,7 @@
 
       var observer = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
+          if (!(entry.target instanceof HTMLVideoElement)) return;
           var vid = entry.target;
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
             if (activeVideo && activeVideo !== vid) {
@@ -714,7 +750,7 @@
         });
       }, { threshold: [0.5] });
 
-      function setupVideoListeners(v) {
+      function setupVideoListeners(v: HTMLVideoElement): void {
         if (!(v instanceof HTMLVideoElement)) return;
         mountGuardMark(v, false);
         observer.observe(v);
@@ -738,227 +774,23 @@
         }
       }
 
-      // ── 5. Stage-Anchored Top-Right Download Button ──────────────────────
-      function isPostVideo(video) {
-        if (!(video instanceof HTMLVideoElement) || !video.isConnected) return false;
-        if (video.closest('.ttnow-download-btn, #TikTok-Lyte-toast, #__tiktoklyte_about')) return false;
-        var cs = getComputedStyle(video);
-        if (cs.display === 'none') return false;
-        var r = video.getBoundingClientRect();
-        return r.width >= 180 && r.height >= 150;
-      }
-
-      function isPostImage(img) {
-        if (!(img instanceof HTMLImageElement) || !img.isConnected) return false;
-        if (img.getAttribute('aria-hidden') === 'true' || (img.src && img.src.indexOf('data:') === 0)) return false;
-        if (img.closest('header, nav, [class*="Comment"], [class*="SideNav"], [class*="Avatar"], [data-e2e*="avatar"], .ttnow-download-btn, #__tiktoklyte_about')) return false;
-        if (!img.closest('main, [role="dialog"], [class*="DivBrowserModeContainer"]')) return false;
-        var nw = img.naturalWidth || 0;
-        var nh = img.naturalHeight || 0;
-        if (nw > 0 && (nw < 160 || nh < 160)) return false;
-        var cs = getComputedStyle(img);
-        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-        var r = img.getBoundingClientRect();
-        return r.width >= 180 && r.height >= 150;
-      }
-
-      var OUTER_VIDEO_STAGE_SEL = '[class*="BasePlayerContainer"], [class*="DivVideoPlayerContainer"], section[data-e2e="feed-video"], [class*="DivPlayerContainer"], [class*="DivHeroCover"]';
-
-      function findVideoStageHost(video) {
-        if (!isPostVideo(video)) return null;
-        var vr = video.getBoundingClientRect();
-        var stage = video.parentElement;
-        var fallback = null;
-        for (var hop = 0; stage && hop < 8; hop++, stage = stage.parentElement) {
-          if (stage.matches('body, html, main, article')) break;
-          if (stage.matches('[class*="DivComment"], [class*="CommentList"], [class*="DivBrowserModeContainer"]')) break;
-          if (stage.matches('section') && !stage.matches('[data-e2e="feed-video"]')) break;
-          var sr = stage.getBoundingClientRect();
-          var visOk = sr.width >= 180 && sr.height >= 150 && getComputedStyle(stage).visibility !== 'hidden';
-          if (visOk && stage.matches(OUTER_VIDEO_STAGE_SEL)) {
-            // If DivMediaCardOverlay is a sibling inside an outer [data-e2e="feed-video"] section,
-            // climb one step higher so the button sits above DivMediaCardOverlay.
-            var parentFeed = stage.parentElement && stage.parentElement.matches('[data-e2e="feed-video"]');
-            if (parentFeed && !stage.querySelector('[class*="DivMediaCardOverlay"]') &&
-                stage.parentElement.querySelector('[class*="DivMediaCardOverlay"]')) {
-              fallback = stage;
-              continue;
-            }
-            return stage;
-          }
-          if (visOk) {
-            if (stage.matches('[class*="DivVideoWrapper"], [class*="DivBasicPlayerWrapper"]')) {
-              fallback = stage;
-            } else if (!fallback) {
-              fallback = stage;
-            }
-          }
-          var parent = stage.parentElement;
-          if (!parent || parent.matches('body, html, main, article')) break;
-          if (parent.matches('section') && !parent.matches('[data-e2e="feed-video"]')) break;
-          var pr = parent.getBoundingClientRect();
-          // Allow wide letterboxed stages (e.g. xgplayer-container / DivBasicPlayerWrapper) when height aligns with video
-          var heightAligned = pr.height > 0 &&
-            (Math.abs(pr.height - vr.height) <= 120 ||
-             (pr.height >= vr.height * 0.9 && pr.height <= vr.height * 1.5 + 120));
-          if (pr.height > 0 && pr.width > vr.width * 1.25 + 64 && !heightAligned) break;
-        }
-        return fallback;
-      }
-
-      function hasVideoInImageAncestry(img, ir) {
-        var videoCard = img.closest('[class*="DivVideoPlayerContainer"], [class*="BasePlayerContainer"], [class*="DivBasicPlayerWrapper"], [data-e2e="feed-video"]');
-        if (videoCard) {
-          var cardVideos = videoCard.querySelectorAll('video');
-          for (var i = 0; i < cardVideos.length; i++) {
-            if (isPostVideo(cardVideos[i])) return true;
-          }
-        }
-        var sec = img.closest('section, article');
-        if (sec) {
-          var secVideos = sec.querySelectorAll('video');
-          for (var j = 0; j < secVideos.length; j++) {
-            if (!isPostVideo(secVideos[j])) continue;
-            var vr = secVideos[j].getBoundingClientRect();
-            if (vr.right > ir.left + 20 && vr.left < ir.right - 20 &&
-                vr.bottom > ir.top + 20 && vr.top < ir.bottom - 20) {
-              return true;
-            }
-          }
-        }
-        return false;
-      }
-
-      function findImageStageHost(image) {
-        if (!isPostImage(image)) return null;
-        if (image.closest('.swiper-slide-duplicate')) return null;
-        var ir = image.getBoundingClientRect();
-        if (hasVideoInImageAncestry(image, ir)) return null;
-        var stage = image.closest('ul') ? image.closest('ul').parentElement : image.parentElement;
-        while (stage && stage.matches('picture, a, li, ul, span')) {
-          var p = stage.parentElement;
-          if (!p || p.matches('body, html, main, section, article')) break;
-          stage = p;
-        }
-        var fallback = null;
-        for (var hop = 0; stage && hop < 8; hop++, stage = stage.parentElement) {
-          if (stage.matches('body, html, main, article, [class*="DivComment"], [class*="DivBrowserModeContainer"]')) break;
-          if (stage.matches('section') && !stage.matches('[data-e2e="feed-video"], [class*="SectionMediaCardContainer"]')) break;
-          if (stage.matches('picture, span')) continue;
-          var sr = stage.getBoundingClientRect();
-          var visOk = sr.width >= 180 && sr.height >= 150 && getComputedStyle(stage).visibility !== 'hidden';
-          if (visOk && stage.matches(OUTER_VIDEO_STAGE_SEL + ', [class*="SectionMediaCardContainer"]')) {
-            var parentStage = stage.parentElement && stage.parentElement.matches('[data-e2e="feed-video"], [class*="SectionMediaCardContainer"]');
-            if (parentStage && !stage.querySelector('[class*="DivMediaCardOverlay"]') &&
-                stage.parentElement.querySelector('[class*="DivMediaCardOverlay"]')) {
-              fallback = stage;
-              continue;
-            }
-            return stage;
-          }
-          var inSwiper = stage.matches('.swiper-slide, .swiper-wrapper, .swiper, [class*="DivSwiperContainer"], [class*="DivPhotoVideoContainer"]');
-          if (!inSwiper && (stage.scrollWidth > stage.clientWidth + 8 || sr.width > ir.width * 1.25)) {
-            if (!stage.parentElement || stage.parentElement.matches('body, html, main, section, article')) break;
-            continue;
-          }
-          var vids = stage.querySelectorAll('video');
-          for (var v = 0; v < vids.length; v++) {
-            if (isPostVideo(vids[v])) return null;
-          }
-          if (getComputedStyle(stage).visibility === 'hidden') continue;
-          if (!inSwiper && visOk && !fallback) fallback = stage;
-        }
-        return fallback;
-      }
-
-      function hasTopRightNativeButton(stage, stageRect) {
-        var sr = stageRect || stage.getBoundingClientRect();
-        if (sr.width <= 0 || sr.height <= 0) return false;
-        var btns = stage.querySelectorAll('button, [role="button"], [class*="DivMediaCardOverlayTopActions"] > *');
-        for (var i = 0; i < btns.length; i++) {
-          var el = btns[i];
-          if (el.closest('.ttnow-download-btn')) continue;
-          if (el.matches('[data-e2e="arrow-next"], [data-e2e="arrow-prev"]')) continue;
-          if (getComputedStyle(el).visibility === 'hidden') continue;
-          var r = el.getBoundingClientRect();
-          if (r.width > 0 && r.width <= 120 && r.height > 0 && r.height <= 80 &&
-              r.right >= sr.right - 64 && r.top <= sr.top + 64) {
-            return true;
-          }
-        }
-        return false;
-      }
-
-      var _stageTargetMedia = new WeakMap();
-      function mountStageDownloadButton(stage, targetMedia) {
-        if (!stage || !stage.isConnected) return;
-        if (window.__tiktoklyte_is_dm()) return;
-        var sr = stage.getBoundingClientRect();
-        if (sr.width < 180 || sr.height < 150 || getComputedStyle(stage).visibility === 'hidden') return;
-        // Only apply position: relative when computed position is static; never override
-        // positioned containers (e.g. absolute/relative DivBasicPlayerWrapper or stage wrappers).
-        if (!stage.classList.contains('ttnow-media-host') && getComputedStyle(stage).position === 'static') {
-          stage.classList.add('ttnow-media-host');
-        }
-        stage.setAttribute('data-ttnow-stage-host', '1');
-        var btn = null;
-        for (var i = 0; i < stage.children.length; i++) {
-          if (stage.children[i].classList && stage.children[i].classList.contains('ttnow-download-btn')) {
-            btn = stage.children[i];
-            break;
-          }
-        }
-        if (!btn) {
-          btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'ttnow-download-btn';
-          btn.setAttribute('aria-label', 'Open TikTok-Lyte Downloader');
-          btn.title = 'Open TikTok-Lyte Downloader';
-          btn.innerHTML =
-            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-            '<path d="M12 3v12 m-5-5 5 5 5-5 M5 20h14"/></svg>';
-          btn.addEventListener('contextmenu', function (ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-          });
-          stage.appendChild(btn);
-        }
-        btn.classList.toggle('ttnow-download-btn--shifted', hasTopRightNativeButton(stage, sr));
-        _stageTargetMedia.set(btn, { stage: stage, media: targetMedia });
-      }
-
-      function scanStageButtons() {
+      // TikTok virtualizes and recycles feed videos. Re-scan page nodes so
+      // each media element receives its handlers only once.
+      function scanVideoElements() {
         if (!isTikTokPage || window.__tiktoklyte_is_dm()) return;
         var videos = document.querySelectorAll('video');
         for (var i = 0; i < videos.length; i++) {
           setupVideoListeners(videos[i]);
         }
-        var imgs = document.querySelectorAll('img');
-        for (var j = 0; j < imgs.length; j++) {
-          var im = imgs[j];
-          if (im.closest('header, nav, [class*="Comment"], [class*="SideNav"], [class*="Avatar"], [data-e2e*="avatar"], .ttnow-media-host, [data-ttnow-stage-host="1"]')) continue;
-          if (!im.closest('main, [role="dialog"], [class*="DivBrowserModeContainer"]')) continue;
-        }
-        var existingBtns = document.querySelectorAll('.ttnow-download-btn');
-        for (var k = 0; k < existingBtns.length; k++) {
-          var btn = existingBtns[k];
-          var st = btn.parentElement;
-          if (!st || !st.isConnected || !st.querySelector('video, img')) {
-            btn.remove();
-            if (st && st.getAttribute('data-ttnow-stage-host') === '1') {
-              st.removeAttribute('data-ttnow-stage-host');
-            }
-          }
-        }
       }
 
       // ── Downloader Extraction & Bridge ───────────────────────────────────
-      function videoIdFromUrl(url) {
+      function videoIdFromUrl(url: string): string {
         var m = String(url || '').match(/\/(?:video|photo)\/(\d{15,22})/i);
         return m ? m[1] : '';
       }
 
-      function normalizeTikTokPostUrl(url) {
+      function normalizeTikTokPostUrl(url: string): string {
         var raw = String(url || '').trim();
         if (!raw) return '';
         try {
@@ -970,15 +802,15 @@
         return '';
       }
 
-      function findPostContainerForMedia(mediaEl) {
+      function findPostContainerForMedia(mediaEl: Element | null): Element | null {
         if (!mediaEl || !mediaEl.closest) return null;
         return mediaEl.closest('[data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="user-post-item"], [class*="DivItemContainer"], [class*="DivBrowserModeContainer"], article') || mediaEl.parentElement;
       }
 
-      function postUrlForMedia(mediaEl) {
+      function postUrlForMedia(mediaEl: Element | null): string {
         var container = findPostContainerForMedia(mediaEl);
         if (container) {
-          var link = container.querySelector('a[href*="/video/"], a[href*="/photo/"]');
+          var link = container.querySelector<HTMLAnchorElement>('a[href*="/video/"], a[href*="/photo/"]');
           if (link && link.href) {
             var u = normalizeTikTokPostUrl(link.href);
             if (videoIdFromUrl(u)) return u;
@@ -988,19 +820,19 @@
         return videoIdFromUrl(cur) ? cur : '';
       }
 
-      function idFromXgAttribute(val) {
+      function idFromXgAttribute(val: string | null): string {
         var s = String(val || '').trim();
         if (!s) return '';
         var m = s.match(/(?:^|-)(\d{15,22})$/);
         return m ? m[1] : '';
       }
 
-      function extractVideoIdFromStageDom(stage, mediaEl, container) {
+      function extractVideoIdFromStageDom(stage: Element | null, mediaEl: Element | null, container: Element | null): string {
         var scopes = [stage, mediaEl && mediaEl.parentElement, container];
         for (var s = 0; s < scopes.length; s++) {
           var sc = scopes[s];
           if (!(sc instanceof Element)) continue;
-          var link = sc.querySelector('a[href*="/video/"], a[href*="/photo/"]');
+          var link = sc.querySelector<HTMLAnchorElement>('a[href*="/video/"], a[href*="/photo/"]');
           if (link && link.href) {
             var lid = videoIdFromUrl(link.href);
             if (lid) return lid;
@@ -1021,38 +853,38 @@
         return '';
       }
 
-      function extractFromRehydration(targetId) {
-        try {
-          var u = window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
-          var scope = u && u.__DEFAULT_SCOPE__;
-          if (scope) {
-            var detail = scope['webapp.video-detail'] && scope['webapp.video-detail'].itemInfo && scope['webapp.video-detail'].itemInfo.itemStruct;
-            if (detail && (!targetId || String(detail.id) === targetId)) {
-              return JSON.stringify(detail);
-            }
-            var scopeKeys = Object.keys(scope);
-            for (var i = 0; i < scopeKeys.length; i++) {
-              var sec = scope[scopeKeys[i]];
-              if (sec && Array.isArray(sec.itemList)) {
-                for (var j = 0; j < sec.itemList.length; j++) {
-                  var item = sec.itemList[j];
-                  if (item && (!targetId || String(item.id || item.aweme_id || '') === targetId)) {
-                    return JSON.stringify(item);
-                  }
-                }
+      function extractFromRehydration(targetId: string): string {
+        const universal = asTikTokApiRecord(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
+        const scope = asTikTokApiRecord(universal?.__DEFAULT_SCOPE__);
+        if (scope) {
+          const videoDetail = asTikTokApiRecord(scope['webapp.video-detail']);
+          const videoInfo = asTikTokApiRecord(videoDetail?.itemInfo);
+          const detail = asTikTokApiRecord(videoInfo?.itemStruct);
+          if (detail && (!targetId || String(detail.id ?? '') === targetId)) {
+            return JSON.stringify(detail) || '';
+          }
+
+          for (const key of Object.keys(scope)) {
+            const section = asTikTokApiRecord(scope[key]);
+            const itemList = asUnknownArray(section?.itemList);
+            if (!itemList) continue;
+            for (const candidate of itemList) {
+              const item = asTikTokApiRecord(candidate);
+              if (item && (!targetId || String(item.id || item.aweme_id || '') === targetId)) {
+                return JSON.stringify(item) || '';
               }
             }
           }
-          if (window.SIGI_STATE && window.SIGI_STATE.ItemModule) {
-            if (targetId && window.SIGI_STATE.ItemModule[targetId]) {
-              return JSON.stringify(window.SIGI_STATE.ItemModule[targetId]);
-            }
-          }
-        } catch (_) {}
+        }
+
+        const legacyState = asTikTokApiRecord(window.SIGI_STATE);
+        const itemModule = asTikTokApiRecord(legacyState?.ItemModule);
+        const legacyItem = targetId ? itemModule?.[targetId] : undefined;
+        if (legacyItem !== undefined) return JSON.stringify(legacyItem) || '';
         return '';
       }
 
-      function findReactKeyOnElement(el) {
+      function findReactKeyOnElement(el: Element): string {
         var keys;
         try { keys = Object.keys(el); } catch (_) { return ''; }
         var propsKey = '';
@@ -1063,18 +895,18 @@
         return propsKey;
       }
 
-      function extractVideoIdFromReactFiber(anchorEl) {
+      function extractVideoIdFromReactFiber(anchorEl: Element | null): string {
         if (!(anchorEl instanceof Element)) return '';
         try {
-          var pickId = function (obj) {
-            if (!obj || typeof obj !== 'object') return '';
-            var candidates = [
+          var pickId = function (obj: TikTokApiRecord): string {
+            var dataRecord = asTikTokApiRecord(obj.data);
+            var candidates: unknown[] = [
               obj.id, obj.itemId, obj.awemeId, obj.aweme_id, obj.videoId,
-              obj.videoSource && obj.videoSource.id,
-              obj.itemInfo && obj.itemInfo.itemStruct && (obj.itemInfo.itemStruct.id || obj.itemInfo.itemStruct.aweme_id),
-              obj.itemStruct && (obj.itemStruct.id || obj.itemStruct.aweme_id),
-              obj.item && (obj.item.id || obj.item.aweme_id),
-              obj.data && (obj.data.id || obj.data.aweme_id)
+              obj.videoSource?.id,
+              obj.itemInfo?.itemStruct?.id || obj.itemInfo?.itemStruct?.aweme_id,
+              obj.itemStruct?.id || obj.itemStruct?.aweme_id,
+              obj.item?.id || obj.item?.aweme_id,
+              dataRecord?.id || dataRecord?.aweme_id
             ];
             for (var c = 0; c < candidates.length; c++) {
               var v = String(candidates[c] || '');
@@ -1082,17 +914,17 @@
             }
             return '';
           };
-          for (var el = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
+          for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
-            var fib = el[fKey];
+            var fib = asReactFiberNode((el as unknown as Record<string, unknown>)[fKey]);
             if (fKey.indexOf('__reactProps$') === 0) {
-              var direct = pickId(fib);
+              var direct = pickId(fib || {});
               if (direct) return direct;
               continue;
             }
-            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return) {
-              var hit = pickId(fib.memoizedProps) || pickId(fib.pendingProps);
+            for (var depth = 0; fib && depth < 35; depth++, fib = asReactFiberNode(fib.return)) {
+              var hit = pickId(asTikTokApiRecord(fib.memoizedProps) || {}) || pickId(asTikTokApiRecord(fib.pendingProps) || {});
               if (hit) return hit;
             }
           }
@@ -1100,48 +932,57 @@
         return '';
       }
 
-      function extractFromReactFiber(anchorEl, targetId) {
+      function extractFromReactFiber(anchorEl: Element | null, targetId: string): string {
         if (!(anchorEl instanceof Element)) return '';
         try {
-          var seen = new Set();
-          var looksLikeAweme = function (obj) {
-            if (!obj || typeof obj !== 'object') return false;
+          var seen = new Set<object>();
+          var looksLikeAweme = function (obj: TikTokApiRecord): boolean {
             var id = String(obj.id || obj.aweme_id || '');
             if (!/^\d{15,22}$/.test(id)) return false;
             if (targetId && id !== targetId) return false;
             return Boolean(obj.video || obj.imagePost || obj.image_post_info || obj.desc || obj.author);
           };
-          var bfs = function (root) {
-            var q = [{ v: root, d: 0 }];
+          var bfs = function (root: TikTokApiRecord): TikTokApiRecord | null {
+            var q: Array<{ v: unknown; d: number }> = [{ v: root, d: 0 }];
             var count = 0;
             while (q.length && count < 100) {
               var cur = q.shift();
-              var v = cur.v;
-              if (!v || typeof v !== 'object' || v === window || seen.has(v) || cur.d > 6) continue;
+              if (!cur || cur.d > 6) continue;
+              const arrayValue = asUnknownArray(cur.v);
+              if (arrayValue) {
+                if (seen.has(arrayValue)) continue;
+                seen.add(arrayValue);
+                for (const child of arrayValue.slice(0, 32)) {
+                  q.push({ v: child, d: cur.d + 1 });
+                }
+                continue;
+              }
+              var v = asTikTokApiRecord(cur.v);
+              if (!v || v === (window as unknown) || seen.has(v)) continue;
               seen.add(v);
               count++;
               if (looksLikeAweme(v)) return v;
-              var keys;
+              var keys: string[];
               try { keys = Object.keys(v); } catch (_) { continue; }
               for (var i = 0; i < Math.min(keys.length, 32); i++) {
                 var k = keys[i];
                 if (k === 'return' || k === 'child' || k === 'sibling' || k === '_owner' || k === 'stateNode') continue;
-                try { q.push({ v: v[k], d: cur.d + 1 }); } catch (_) {}
+                q.push({ v: v[k], d: cur.d + 1 });
               }
             }
             return null;
           };
-          for (var el = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
+          for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
-            var fib = el[fKey];
+            var fib = asReactFiberNode((el as unknown as Record<string, unknown>)[fKey]);
             if (fKey.indexOf('__reactProps$') === 0) {
-              var pHit = bfs(fib);
+              var pHit = fib ? bfs(fib) : null;
               if (pHit) return JSON.stringify(pHit);
               continue;
             }
-            for (var depth = 0; fib && depth < 35; depth++, fib = fib.return) {
-              var hit = bfs(fib.memoizedProps || fib.pendingProps || fib);
+            for (var depth = 0; fib && depth < 35; depth++, fib = asReactFiberNode(fib.return)) {
+              var hit = bfs(asTikTokApiRecord(fib.memoizedProps ?? fib.pendingProps) || fib);
               if (hit) return JSON.stringify(hit);
             }
           }
@@ -1149,8 +990,8 @@
         return '';
       }
 
-      function extractAuthorUsernameFromContainer(container) {
-        if (!(container instanceof Element)) return '';
+      function extractAuthorUsernameFromContainer(container: ParentNode | null): string {
+        if (!container || typeof container.querySelector !== 'function') return '';
         var authorEl = container.querySelector('[data-e2e="video-author-uniqueid"], [data-e2e="browse-username"], a[href^="/@"]');
         if (!authorEl) return '';
         var href = authorEl.getAttribute && authorEl.getAttribute('href');
@@ -1162,14 +1003,15 @@
         return raw && raw !== 'i' ? raw : '';
       }
 
-      function extractSeedFromDom(container, mediaEl, postUrl, videoIdOverride) {
-        var scope = container || (mediaEl && mediaEl.parentElement) || document;
+      function extractSeedFromDom(container: Element | null, mediaEl: Element | null, postUrl: string, videoIdOverride: string | null): string {
+        var scope: ParentNode = container || mediaEl?.parentElement || document;
         var items = [];
         var seen = new Set();
         var vids = scope.querySelectorAll('video');
         for (var i = 0; i < vids.length; i++) {
           var v = vids[i];
-          var src = v.currentSrc || v.src || (v.querySelector('source') && v.querySelector('source').src) || '';
+          var source = v.querySelector<HTMLSourceElement>('source');
+          var src = v.currentSrc || v.src || source?.src || '';
           if (src && /^https?:\/\//i.test(src) && !seen.has(src)) {
             seen.add(src);
             items.push({ kind: 'video', thumbnailUrl: v.poster || '', urls: [src] });
@@ -1205,9 +1047,9 @@
         }
       }
 
-      async function openNativeDownloader(initialUrl, targetMedia, stage) {
+      async function openNativeDownloader(initialUrl: string | null = "", targetMedia: Element | null = null, stage: Element | null = null): Promise<boolean> {
         var container = findPostContainerForMedia(targetMedia || stage);
-        var initNorm = normalizeTikTokPostUrl(initialUrl);
+        var initNorm = normalizeTikTokPostUrl(initialUrl || "");
         var detectedUrl = (videoIdFromUrl(initNorm) ? initNorm : '')
           || (targetMedia ? postUrlForMedia(targetMedia) : '')
           || (stage ? postUrlForMedia(stage) : '')
@@ -1276,7 +1118,7 @@
           });
           return true;
         } catch (err) {
-          var reason = (err && (err.message || (typeof err === 'string' ? err : String(err)))) || '';
+          var reason = err instanceof Error ? err.message : (typeof err === 'string' ? err : String(err));
           try { console.error('[TikTok-Lyte] open_downloader_window failed:', err); } catch (_) {}
           showToast(reason
             ? ('Could not open TikTok-Lyte Downloader: ' + reason)
@@ -1289,7 +1131,7 @@
       // TikTok's unsigned /api/item/detail endpoint answers HTTP 200 with an
       // error JSON body — accepting it verbatim would short-circuit every
       // later fallback (page fetch, React fiber) and guarantee probe failure.
-      function payloadLooksUseful(raw) {
+      function payloadLooksUseful(raw: string): boolean {
         if (!raw || typeof raw !== 'string') return false;
         return raw.indexOf('itemStruct') !== -1
           || raw.indexOf('aweme_detail') !== -1
@@ -1306,9 +1148,9 @@
       // Mine the live React tree / DOM around the playing video. The fiber
       // holds the full aweme object (playAddr, bitrateInfo, author) even when
       // rehydration caches and signed API endpoints come up empty.
-      function probeFiberPayload(id, targetUrl) {
+      function probeFiberPayload(id: string, targetUrl: string): string {
         try {
-          var pv = null;
+          var pv: HTMLVideoElement | null = null;
           var allVids = document.querySelectorAll('video');
           for (var vi = 0; vi < allVids.length; vi++) {
             var cand = allVids[vi];
@@ -1328,14 +1170,14 @@
       // Fetch text with a hard deadline — the Rust probe budget is 15s and
       // sequential fetches must share ONE budget instead of each getting its
       // own timeout (worst case used to be 7+6=13s plus invoke latency).
-      function fetchTextWithTimeout(url, ms, deadline) {
+      function fetchTextWithTimeout(url: string, ms: number, deadline: number): Promise<string> {
         return new Promise(function (resolve) {
           var remaining = deadline ? (deadline - Date.now()) : ms;
           if (remaining <= 200) { resolve(''); return; }
           if (ms > remaining) ms = remaining;
           var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
           var done = false;
-          var finish = function (val) {
+          var finish = function (val: string) {
             if (done) return;
             done = true;
             clearTimeout(timer);
@@ -1356,7 +1198,7 @@
 
       // Try a same-origin JSON endpoint, ingest it into the item cache, and
       // return whichever payload looks useful (cached aweme or raw body).
-      async function probeApiEndpoint(url, id, deadline) {
+      async function probeApiEndpoint(url: string, id: string, deadline: number): Promise<string> {
         var txt = await fetchTextWithTimeout(url, 5000, deadline);
         if (!txt) return '';
         try { ingestTikTokJsonText(txt); } catch (_) {}
@@ -1365,7 +1207,7 @@
         return payloadLooksUseful(txt) ? txt : '';
       }
 
-      async function probePostForDownloader(requestId, targetUrl) {
+      async function probePostForDownloader(requestId: string, targetUrl: string): Promise<boolean> {
         if (!requestId || !getInvoke()) return false;
         var id = videoIdFromUrl(targetUrl);
         // Stay under the 15s Rust-side probe budget with margin for invoke.
@@ -1417,121 +1259,18 @@
         }
       }
 
-      // ── Download Button Pointer Isolation (No preventDefault on pointerdown!) ──
-      function downloadButtonFromEvent(target, x, y) {
-        if (target && target.closest) {
-          var direct = target.closest('.ttnow-download-btn');
-          if (direct) return direct;
-        }
-        if (typeof document.elementsFromPoint === 'function' && Number.isFinite(x) && Number.isFinite(y)) {
-          var els = document.elementsFromPoint(x, y);
-          for (var i = 0; i < els.length; i++) {
-            var b = els[i].closest && els[i].closest('.ttnow-download-btn');
-            if (b) return b;
-          }
-        }
-        return null;
-      }
+      // ── Photo-post Drag Navigation ────────────────────────────────────
 
-      var _activeDownloadPress = null;
-      var _activeDownloadMouse = false;
-      var _swallowDownloadClickAt = 0;
-
-      window.addEventListener('pointerdown', function (e) {
-        var btn = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        if (!btn) return;
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        _activeDownloadPress = { btn: btn, pointerId: e.pointerId };
-      }, true);
-
-      window.addEventListener('pointerup', function (e) {
-        var press = _activeDownloadPress;
-        _activeDownloadPress = null;
-        if (!press || e.pointerId !== press.pointerId) return;
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        var rel = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        var rect = press.btn.getBoundingClientRect();
-        var near = e.clientX >= rect.left - 12 && e.clientX <= rect.right + 12 && e.clientY >= rect.top - 12 && e.clientY <= rect.bottom + 12;
-        if (rel === press.btn || (!rel && near)) {
-          var meta = _stageTargetMedia.get(press.btn);
-          var liveStage = (meta && meta.stage && meta.stage.isConnected) ? meta.stage : press.btn.parentElement;
-          var liveMedia = (meta && meta.media && meta.media.isConnected && liveStage && liveStage.contains(meta.media))
-            ? meta.media
-            : (liveStage ? liveStage.querySelector('video, img') : null);
-          openNativeDownloader('', liveMedia, liveStage);
-        }
-        _swallowDownloadClickAt = Date.now();
-      }, true);
-
-      window.addEventListener('mousedown', function (e) {
-        var btn = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        if (!btn) return;
-        _activeDownloadMouse = true;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-      }, true);
-
-      window.addEventListener('mouseup', function (e) {
-        var wasMouse = _activeDownloadMouse;
-        _activeDownloadMouse = false;
-        if (!wasMouse && !downloadButtonFromEvent(e.target, e.clientX, e.clientY)) return;
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-      }, true);
-
-      window.addEventListener('pointercancel', function (e) {
-        if (_activeDownloadPress && e.pointerId === _activeDownloadPress.pointerId) {
-          _activeDownloadPress = null;
-        }
-        _activeDownloadMouse = false;
-      }, true);
-
-      window.addEventListener('blur', function () {
-        _activeDownloadPress = null;
-        _activeDownloadMouse = false;
-      });
-
-      window.addEventListener('dblclick', function (e) {
-        if (downloadButtonFromEvent(e.target, e.clientX, e.clientY)) {
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-        }
-      }, true);
-
-      window.addEventListener('click', function (e) {
-        if (_swallowDownloadClickAt && Date.now() - _swallowDownloadClickAt < 400) {
-          _swallowDownloadClickAt = 0;
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-          return;
-        }
-        var btn = downloadButtonFromEvent(e.target, e.clientX, e.clientY);
-        if (!btn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        var meta = _stageTargetMedia.get(btn);
-        openNativeDownloader('', meta ? meta.media : null, meta ? meta.stage : null);
-      }, true);
-
-      // ── 5c. Photo-post Drag Navigation (Exempts .ttnow-download-btn!) ─────
       var CAROUSEL_DRAG_THRESHOLD = 60;
       var CAROUSEL_CLAIM_PX = 6;
-      var _carouselDrag = null;
+      var _carouselDrag: CarouselDragState | null = null;
       var _suppressClickUntil = 0;
-      var _suppressClickWrap = null;
+      var _suppressClickWrap: Element | null = null;
 
-      function findEdgeButtons(wrap, r) {
-        var buttons = wrap.querySelectorAll('button');
-        var leftBtn = null, rightBtn = null;
+      function findEdgeButtons(wrap: Element, r: DOMRect): { next: HTMLButtonElement; prev: HTMLButtonElement } | null {
+        var buttons = wrap.querySelectorAll<HTMLButtonElement>('button');
+        var leftBtn: HTMLButtonElement | null = null, rightBtn: HTMLButtonElement | null = null;
         for (var j = 0; j < buttons.length; j++) {
-          if (buttons[j].closest('.ttnow-download-btn')) continue;
           var br = buttons[j].getBoundingClientRect();
           if (br.width === 0 || br.height === 0) continue;
           var insideX = br.left >= r.left - 10 && br.right <= r.right + 10;
@@ -1543,10 +1282,10 @@
         return (leftBtn && rightBtn) ? { next: rightBtn, prev: leftBtn } : null;
       }
 
-      function findCarouselTrack(wrap) {
-        var t = wrap.querySelector('[style*="transform"]');
+      function findCarouselTrack(wrap: Element): HTMLElement | null {
+        var t = wrap.querySelector<HTMLElement>('[style*="transform"]');
         if (t && t.querySelectorAll('img').length >= 2) return t;
-        var cands = wrap.querySelectorAll('div');
+        var cands = wrap.querySelectorAll<HTMLDivElement>('div');
         for (var i = 0; i < cands.length; i++) {
           var c = cands[i];
           if (c.querySelectorAll('img').length >= 2 && (c.style.transform || c.style.transition)) return c;
@@ -1554,12 +1293,26 @@
         return null;
       }
 
-      function findPhotoContext(target) {
-        var el = target;
+      function isPostImage(img: Element): img is HTMLImageElement {
+        if (!(img instanceof HTMLImageElement) || !img.isConnected) return false;
+        if (img.getAttribute('aria-hidden') === 'true' || img.src.startsWith('data:')) return false;
+        if (img.closest('header, nav, [class*="Comment"], [class*="SideNav"], [class*="Avatar"], [data-e2e*="avatar"], #__tiktoklyte_about')) return false;
+        if (!img.closest('main, [role="dialog"], [class*="DivBrowserModeContainer"]')) return false;
+        const width = img.naturalWidth || 0;
+        const height = img.naturalHeight || 0;
+        if (width > 0 && (width < 160 || height < 160)) return false;
+        const style = getComputedStyle(img);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        const rect = img.getBoundingClientRect();
+        return rect.width >= 180 && rect.height >= 150;
+      }
+
+      function findPhotoContext(target: Element): PhotoContext | null {
+        var el: Element | null = target;
         for (var depth = 0; el && depth < 8; depth++, el = el.parentElement) {
           if (!el.querySelectorAll || el === document.body || el === document.documentElement) continue;
-          var next = el.querySelector('[data-e2e="arrow-next"]');
-          var prev = el.querySelector('[data-e2e="arrow-prev"]');
+          var next = el.querySelector<HTMLButtonElement>('[data-e2e="arrow-next"]');
+          var prev = el.querySelector<HTMLButtonElement>('[data-e2e="arrow-prev"]');
           if (next && prev) {
             return { wrap: el, next: next, prev: prev, track: findCarouselTrack(el), single: false };
           }
@@ -1586,9 +1339,9 @@
 
       document.addEventListener('pointerdown', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
-        if (e.target && e.target.closest &&
-          e.target.closest('.ttnow-download-btn, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-        var ctx = findPhotoContext(e.target);
+        const target = asElement(e.target);
+        if (!target || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        var ctx = findPhotoContext(target);
         if (!ctx) return;
         _carouselDrag = {
           ctx: ctx,
@@ -1646,10 +1399,10 @@
       window.addEventListener('blur', resetCarouselDrag);
 
       document.addEventListener('click', function (e) {
-        if (e.target && e.target.closest &&
-          e.target.closest('.ttnow-download-btn, [data-e2e="arrow-prev"], [data-e2e="arrow-next"]')) return;
+        const target = asElement(e.target);
+        if (target?.closest('[data-e2e="arrow-prev"], [data-e2e="arrow-next"]')) return;
         if (Date.now() < _suppressClickUntil && _suppressClickWrap &&
-          e.target && _suppressClickWrap.contains(e.target)) {
+          target && _suppressClickWrap.contains(target)) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -1660,9 +1413,9 @@
       }, true);
 
       // ── Unified Debounced MutationObserver (Zero full-page innerText) ────
-      var _scanTimer = null;
+      var _scanTimer: number | null = null;
       var _lastScrollScanAt = 0;
-      function scheduleStageScan(delayMs) {
+      function scheduleStageScan(delayMs = 0): void {
         if (_scanTimer !== null) return;
         var base = isLinuxWebKitRuntime() ? 450 : 140;
         var wait = typeof delayMs === 'number' ? delayMs : base;
@@ -1672,22 +1425,42 @@
         _scanTimer = setTimeout(function () {
           _scanTimer = null;
           _lastScrollScanAt = Date.now();
-          scanStageButtons();
+          scanVideoElements();
         }, wait);
       }
 
-      new MutationObserver(function (mutations) {
+      function cleanupDetachedMedia(node: Node): void {
+        if (!(node instanceof Element)) return;
+        const videos = node instanceof HTMLVideoElement
+          ? [node]
+          : Array.from(node.querySelectorAll<HTMLVideoElement>('video'));
+        videos.forEach(function (video) {
+          observer.unobserve(video);
+          mountGuardReleaseTree(video);
+          if (activeVideo === video) {
+            activeVideo = null;
+            _intendedPlaying = false;
+          }
+        });
+        _playingAudios = _playingAudios.filter(function (audio) { return audio.isConnected; });
+      }
+
+      var stageMutationObserver = new MutationObserver(function (mutations) {
         var needsScan = false;
         for (var i = 0; i < mutations.length; i++) {
+          var removed = mutations[i].removedNodes;
+          for (var r = 0; r < removed.length; r++) {
+            if (!removed[r].isConnected) cleanupDetachedMedia(removed[r]);
+          }
           var added = mutations[i].addedNodes;
           for (var j = 0; j < added.length; j++) {
             var node = added[j];
-            if (node.nodeType !== 1) continue;
-            if (node.id === 'TikTok-Lyte-toast' || (node.classList && node.classList.contains('ttnow-download-btn'))) continue;
-            if (node.tagName === 'VIDEO') {
+            if (!(node instanceof Element)) continue;
+            if (node.id === 'TikTok-Lyte-toast') continue;
+            if (node instanceof HTMLVideoElement) {
               setupVideoListeners(node);
               needsScan = true;
-            } else if (node.querySelector) {
+            } else {
               if (node.querySelector('video, img')) needsScan = true;
               if (checkAuthToastNodes(node)) {
                 var handle = getTikTokUserHandle();
@@ -1698,7 +1471,19 @@
           }
         }
         if (needsScan) scheduleStageScan();
-      }).observe(document.documentElement, { childList: true, subtree: true });
+      });
+      stageMutationObserver.observe(document.documentElement, { childList: true, subtree: true });
+
+      window.addEventListener('beforeunload', function () {
+        stageMutationObserver.disconnect();
+        observer.disconnect();
+        if (_scanTimer !== null) clearTimeout(_scanTimer);
+        if (_pollTimer !== null) clearTimeout(_pollTimer);
+        if (window._toastTimeout) clearTimeout(window._toastTimeout);
+        document.querySelectorAll<HTMLVideoElement>('video').forEach(mountGuardReleaseTree);
+        _playingAudios = [];
+        activeVideo = null;
+      }, { once: true });
 
       window.addEventListener('scroll', function () {
         scheduleStageScan();
@@ -1708,9 +1493,9 @@
       }, { passive: true });
 
       if (document.readyState === 'complete') {
-        scanStageButtons();
+        scanVideoElements();
       } else {
-        window.addEventListener('load', scanStageButtons, { once: true });
+        window.addEventListener('load', scanVideoElements, { once: true });
       }
 
       // ── 5b. Pause-on-Minimize & Resume-on-Restore ────────────────────────
@@ -1739,26 +1524,26 @@
       window.__resumeIfNeeded = function () {
         if (!_resumeOnVisible) return;
         _resumeOnVisible = false;
-        var v = activeVideo || document.querySelector('video');
-        if (!v) {
-          _playingAudios.forEach(function (a) {
-            if (a.paused) {
-              var p = a.play();
-              if (p && p.catch) p.catch(function () {});
-            }
-          });
-          _playingAudios = [];
-          return;
+        var v = activeVideo || document.querySelector<HTMLVideoElement>('video');
+        if (v) {
+          if (_mutedByHide) {
+            _programmaticAudio = true;
+            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
+            _mutedByHide = false;
+          }
+          if (v.paused) {
+            var p2 = v.play();
+            if (p2 && p2.catch) p2.catch(function () {});
+          }
         }
-        if (_mutedByHide) {
-          _programmaticAudio = true;
-          try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
-          _mutedByHide = false;
-        }
-        if (v.paused) {
-          var p2 = v.play();
-          if (p2 && p2.catch) p2.catch(function () {});
-        }
+        var audiosToResume = _playingAudios.filter(function (audio) { return audio.isConnected; });
+        _playingAudios = [];
+        audiosToResume.forEach(function (audio) {
+          if (audio.paused) {
+            var p = audio.play();
+            if (p && p.catch) p.catch(function () {});
+          }
+        });
       };
 
       window.__tiktoklytePauseReport = function () {
@@ -1789,8 +1574,8 @@
       });
 
       // ── Theme Background Sync (TTNOWBG:r,g,b) ────────────────────────────
-      var _lastThemeBgKey = null;
-      function reportThemeBackground(force) {
+      var _lastThemeBgKey: string | null = null;
+      function reportThemeBackground(force: boolean): void {
         try {
           if (!isTikTokPage) return;
           if (!force && document.hidden) return;
@@ -1814,7 +1599,7 @@
 
       // ── Playback Helpers ─────────────────────────────────────────────────
       window.pauseAllVideos = function () {
-        document.querySelectorAll('video, audio').forEach(function (m) {
+        document.querySelectorAll<HTMLMediaElement>('video, audio').forEach(function (m) {
           if (!m.paused) m.pause();
         });
       };
@@ -1847,8 +1632,8 @@
         if (window.__tiktoklyte_is_dm()) return;
         var v = activeVideo || document.querySelector('video');
         if (!v) {
-          var nextBtn = document.querySelector('[data-e2e="arrow-next"]');
-          var prevBtn = document.querySelector('[data-e2e="arrow-prev"]');
+          var nextBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-next"]');
+          var prevBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-prev"]');
           if (delta > 0 && nextBtn) nextBtn.click();
           else if (delta < 0 && prevBtn) prevBtn.click();
           return;
@@ -1868,7 +1653,7 @@
         }
       };
 
-      function triggerPngDownload(dataUrl) {
+      function triggerPngDownload(dataUrl: string): void {
         var a = document.createElement('a');
         a.href = dataUrl;
         a.download = 'TikTok-Lyte-frame-' + Date.now() + '.png';
@@ -1879,7 +1664,7 @@
       }
 
       window.captureFrame = function () {
-        var v = activeVideo || document.querySelector('video');
+        const v = activeVideo || document.querySelector<HTMLVideoElement>('video');
         if (!v || !v.videoWidth || !v.videoHeight) {
           showToast('No video frame available');
           return;
@@ -1888,7 +1673,9 @@
           var c = document.createElement('canvas');
           c.width = v.videoWidth;
           c.height = v.videoHeight;
-          c.getContext('2d').drawImage(v, 0, 0);
+          const context = c.getContext('2d');
+          if (!context) throw new Error('Canvas 2D context is unavailable');
+          context.drawImage(v, 0, 0);
           triggerPngDownload(c.toDataURL('image/png'));
         } catch (_) {
           // CORS-tainted video element fallback: retry via temporary CORS-enabled clone at currentTime
@@ -1922,7 +1709,9 @@
                 var c2 = document.createElement('canvas');
                 c2.width = tmp.videoWidth || v.videoWidth;
                 c2.height = tmp.videoHeight || v.videoHeight;
-                c2.getContext('2d').drawImage(tmp, 0, 0);
+                const context = c2.getContext('2d');
+                if (!context) throw new Error('Canvas 2D context is unavailable');
+                context.drawImage(tmp, 0, 0);
                 triggerPngDownload(c2.toDataURL('image/png'));
               } catch (_) {
                 showToast('Frame capture blocked by TikTok CORS');
@@ -1950,7 +1739,7 @@
 
       window.copyCurrentUrl = function () {
         var url = window.location.href;
-        function fallbackCopy(onDone) {
+        function fallbackCopy(onDone?: (ok: boolean) => void): void {
           var ta = document.createElement('textarea');
           ta.value = url;
           ta.style.position = 'fixed';
@@ -1982,11 +1771,11 @@
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (window.__tiktoklyte_typing) return;
 
-        var ae = document.activeElement;
-        var activeTag = ae ? ae.tagName : '';
+        var ae = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        var activeTag = ae?.tagName || '';
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'BUTTON' || activeTag === 'SELECT'
           || (ae && (ae.isContentEditable || (ae.getAttribute && ae.getAttribute('contenteditable') === 'true')))) {
-          if (e.key === 'Escape') { try { ae.blur(); } catch (_) {} }
+          if (e.key === 'Escape') { try { ae?.blur(); } catch (_) {} }
           return;
         }
 
@@ -2015,8 +1804,8 @@
         }
       });
 
-      function isTextField(el) {
-        return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+      function isTextField(el: Element | null): boolean {
+        return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el instanceof HTMLElement && el.isContentEditable));
       }
       window.addEventListener('keydown', function () {
         if (isTextField(document.activeElement)) {
@@ -2024,7 +1813,7 @@
         }
       }, true);
       window.addEventListener('focusout', function (e) {
-        if (isTextField(e.target) && !isTextField(document.activeElement)) {
+        if (isTextField(asElement(e.target)) && !isTextField(asElement(document.activeElement))) {
           window.__tiktoklyte_typing = false;
         }
       }, true);
@@ -2037,7 +1826,7 @@
       var USER_IDLE_AFTER_MS = 15000;
       var USER_DEEP_IDLE_AFTER_MS = 60000;
       var _lastActivity = Date.now();
-      var _pollTimer = null;
+      var _pollTimer: number | null = null;
       var _pollRunning = false;
       var _lastRoute = window.location.href;
       var _lastReportedHandle = '';
@@ -2065,7 +1854,7 @@
             _lastRoute = curRoute;
             scheduleStageScan(100);
           } else if (!document.hidden) {
-            scanStageButtons();
+            scanVideoElements();
           }
           maybeStartupUnmute(activeVideo || document.querySelector('video'));
         } catch (_) {
@@ -2100,10 +1889,10 @@
 
       // ── 8. Global External Link Opener ───────────────────────────────────
       window.__tiktoklyte_open = function (url) {
-        var fn = getInvoke();
-        if (fn) {
-          fn('open_external_url', { url: url }).catch(function () {
-            fn('jump_to_external', { url: url }).catch(function () {
+        const invoke = getInvoke();
+        if (invoke) {
+          invoke('open_external_url', { url: url }).catch(function () {
+            invoke('jump_to_external', { url: url }).catch(function () {
               window.open(url, '_blank');
             });
           });
@@ -2114,7 +1903,8 @@
 
       // ── 9. Link-Aware External Handler ───────────────────────────────────
       document.addEventListener('click', function (e) {
-        var a = e.target && e.target.closest ? e.target.closest('a') : null;
+        var target = asElement(e.target);
+        var a = target?.closest<HTMLAnchorElement>('a') || null;
         if (!a) return;
         var href = a.getAttribute('href') || a.href || '';
         if (!href || href.indexOf('#') === 0 || href.indexOf('javascript:') === 0) return;

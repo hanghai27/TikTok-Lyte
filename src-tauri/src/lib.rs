@@ -2,9 +2,9 @@
 mod audio;
 mod commands;
 pub mod downloader;
-pub mod settings;
 mod error;
 mod geometry;
+pub mod settings;
 pub mod sync;
 mod tray;
 #[cfg(windows)]
@@ -12,12 +12,12 @@ mod webview_sleep;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::sync::atomic::AtomicU32;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Condvar, Mutex,
 };
-#[cfg(windows)]
-use std::sync::atomic::AtomicU32;
 
 use tauri::{
     webview::NewWindowResponse, window::Color, AppHandle, Manager, Url, WebviewUrl,
@@ -26,8 +26,8 @@ use tauri::{
 
 use geometry::{
     fit_window_to_work_area, fit_window_to_work_area_on_monitor, DEFAULT_INNER_SIZE,
-    DOWNLOADER_MIN_HEIGHT, DOWNLOADER_MIN_WIDTH, DOWNLOADER_WINDOW_HEIGHT,
-    DOWNLOADER_WINDOW_WIDTH, MIN_INNER_SIZE,
+    DOWNLOADER_MIN_HEIGHT, DOWNLOADER_MIN_WIDTH, DOWNLOADER_WINDOW_HEIGHT, DOWNLOADER_WINDOW_WIDTH,
+    MIN_INNER_SIZE,
 };
 
 const MAIN_WINDOW_LABEL: &str = "main";
@@ -74,10 +74,7 @@ macro_rules! diag {
 
 /// Interrupt the watchdog's wait so it re-evaluates window state immediately.
 pub(crate) fn wake_watchdog() {
-    let mut pending = WATCHDOG_WAKE
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut pending = WATCHDOG_WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
     *pending = true;
     WATCHDOG_WAKE.1.notify_all();
 }
@@ -535,11 +532,12 @@ fn watch_main_window(w: tauri::WebviewWindow) {
     let mut startup_reported = false;
 
     loop {
-        let poll = if last_hidden { HIDDEN_POLL } else { VISIBLE_POLL };
-        let pending_guard = WATCHDOG_WAKE
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let poll = if last_hidden {
+            HIDDEN_POLL
+        } else {
+            VISIBLE_POLL
+        };
+        let pending_guard = WATCHDOG_WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
         let (mut pending_guard, _timeout) = WATCHDOG_WAKE
             .1
             .wait_timeout_while(pending_guard, poll, |flag| !*flag)
@@ -909,11 +907,6 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
 // ── Downloader IPC & Media Helpers ──────────────────────────────────────────
 
 #[tauri::command]
-fn prepare_download_folder(app: AppHandle) -> Result<String, String> {
-    downloader::prepare_download_folder(&app).map(|dir| dir.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
 fn open_downloads_folder(app: AppHandle) -> Result<(), String> {
     downloader::open_downloads_folder(&app)
 }
@@ -1022,14 +1015,13 @@ pub(crate) fn open_downloader_window_internal(
 
     let Some(dl_win) = app.get_webview_window(DOWNLOADER_WINDOW_LABEL) else {
         return Err(
-            "TikTok-Lyte Downloader window failed to initialize (missing after build)."
-                .to_string(),
+            "TikTok-Lyte Downloader window failed to initialize (missing after build).".to_string(),
         );
     };
     #[cfg(windows)]
-    dl_win
-        .hwnd()
-        .map_err(|e| format!("TikTok-Lyte Downloader window has no native HWND after build: {e}"))?;
+    dl_win.hwnd().map_err(|e| {
+        format!("TikTok-Lyte Downloader window has no native HWND after build: {e}")
+    })?;
 
     fit_window_to_work_area_on_monitor(
         &dl_win,
@@ -1089,59 +1081,6 @@ async fn inspect_tiktok_post(
         seed_payload_json,
     )
     .await
-}
-
-fn sanitize_header_value(raw: &str) -> String {
-    raw.chars()
-        .filter(|&c| c != '\r' && c != '\n' && c != '\0')
-        .collect()
-}
-
-fn resolve_cookie_header(app: &AppHandle, fallback_cookie: Option<&str>) -> Option<String> {
-    downloader::tiktok_auth_cookies(app, MAIN_WINDOW_LABEL).or_else(|| {
-        fallback_cookie
-            .map(sanitize_header_value)
-            .filter(|s| !s.is_empty())
-    })
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-async fn download_media(
-    app: AppHandle,
-    url: String,
-    media_type: String,
-    referer: Option<String>,
-    subfolder: Option<String>,
-    file_stem: Option<String>,
-    cookies: Option<String>,
-    user_agent: Option<String>,
-    audio_url: Option<String>,
-) -> Result<String, String> {
-    let cookie_header = resolve_cookie_header(&app, cookies.as_deref());
-    downloader::download_media_url(
-        &app,
-        url,
-        media_type,
-        referer,
-        subfolder,
-        file_stem,
-        cookie_header,
-        user_agent,
-        audio_url,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn save_media_bytes(
-    app: AppHandle,
-    data: Vec<u8>,
-    media_type: String,
-    subfolder: Option<String>,
-    file_stem: Option<String>,
-) -> Result<String, String> {
-    downloader::save_media_bytes(&app, data, media_type, subfolder, file_stem).await
 }
 
 #[tauri::command]
@@ -1220,7 +1159,10 @@ fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn sync_check(app: tauri::AppHandle, manual: Option<bool>) -> Result<serde_json::Value, String> {
+async fn sync_check(
+    app: tauri::AppHandle,
+    manual: Option<bool>,
+) -> Result<serde_json::Value, String> {
     sync::sync_check(app, manual.unwrap_or(true)).await
 }
 
@@ -1344,10 +1286,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::auth::jump_to_external,
             commands::auth::open_external_url,
-            prepare_download_folder,
             open_downloads_folder,
-            download_media,
-            save_media_bytes,
             open_downloader_window,
             take_pending_downloader_context,
             inspect_tiktok_post,
@@ -1518,10 +1457,22 @@ mod tests {
 
     #[test]
     fn parse_css_color_handles_hex_rgb_and_ttnowbg_triples() {
-        assert_eq!(parse_css_color_to_native("#0d0e15"), Some(Color(13, 14, 21, 255)));
-        assert_eq!(parse_css_color_to_native("#fff"), Some(Color(255, 255, 255, 255)));
-        assert_eq!(parse_css_color_to_native("rgb(18, 19, 24)"), Some(Color(18, 19, 24, 255)));
-        assert_eq!(parse_css_color_to_native("13,14,21"), Some(Color(13, 14, 21, 255)));
+        assert_eq!(
+            parse_css_color_to_native("#0d0e15"),
+            Some(Color(13, 14, 21, 255))
+        );
+        assert_eq!(
+            parse_css_color_to_native("#fff"),
+            Some(Color(255, 255, 255, 255))
+        );
+        assert_eq!(
+            parse_css_color_to_native("rgb(18, 19, 24)"),
+            Some(Color(18, 19, 24, 255))
+        );
+        assert_eq!(
+            parse_css_color_to_native("13,14,21"),
+            Some(Color(13, 14, 21, 255))
+        );
         assert_eq!(parse_css_color_to_native("transparent"), None);
     }
 
@@ -1535,14 +1486,23 @@ mod tests {
 
     #[test]
     fn navigation_allowlist_permits_tiktok_local_and_auth_iframes_only() {
-        assert!(is_allowed_in_page_navigation(&Url::parse("https://www.tiktok.com/@user/video/123").unwrap()));
-        assert!(is_allowed_in_page_navigation(&Url::parse("https://accounts.google.com/gsi/iframe/select").unwrap()));
-        assert!(!is_allowed_in_page_navigation(&Url::parse("https://example.com/phish").unwrap()));
+        assert!(is_allowed_in_page_navigation(
+            &Url::parse("https://www.tiktok.com/@user/video/123").unwrap()
+        ));
+        assert!(is_allowed_in_page_navigation(
+            &Url::parse("https://accounts.google.com/gsi/iframe/select").unwrap()
+        ));
+        assert!(!is_allowed_in_page_navigation(
+            &Url::parse("https://example.com/phish").unwrap()
+        ));
     }
 
     #[test]
     fn sanitize_path_segment_protects_traversal_and_reserved_names() {
-        assert_eq!(downloader::sanitize_path_segment("../../etc/passwd"), "etc_passwd");
+        assert_eq!(
+            downloader::sanitize_path_segment("../../etc/passwd"),
+            "etc_passwd"
+        );
         assert_eq!(downloader::sanitize_path_segment("CON"), "_CON");
         assert_eq!(downloader::sanitize_path_segment(".."), "");
     }

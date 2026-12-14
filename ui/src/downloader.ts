@@ -1,84 +1,101 @@
-// @ts-nocheck
 // Copyright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
 // TikTok-Lyte — High-performance desktop client for TikTok (https://github.com/benedictusrey/TikTok-Lyte)
 // Licensed under the MIT License.
 
 (() => {
-  const urlInput = document.getElementById("url-input");
-  const clearUrlBtn = document.getElementById("clear-url-btn");
-  const urlHint = document.getElementById("url-hint");
-  const pasteBtn = document.getElementById("paste-btn");
-  const inspectBtn = document.getElementById("inspect-btn");
-  const openFolderBtn = document.getElementById("open-folder-btn");
-  const slideStrip = document.getElementById("slide-strip");
-  const slideSelect = document.getElementById("slide-select");
-  const prevSlideBtn = document.getElementById("prev-slide-btn");
-  const nextSlideBtn = document.getElementById("next-slide-btn");
-  const formatSelect = document.getElementById("format-select");
-  const captionInput = document.getElementById("caption-input");
-  const captionCount = document.getElementById("caption-count");
-  const copyCaptionBtn = document.getElementById("copy-caption-btn");
-  const saveCaptionBtn = document.getElementById("save-caption-btn");
-  const downloadSelectedBtn = document.getElementById("download-selected-btn");
-  const downloadSelectedLabel = document.getElementById("download-selected-label");
-  const downloadAudioBtn = document.getElementById("download-audio-btn");
-  const downloadBundleBtn = document.getElementById("download-bundle-btn");
-  const downloadBundleLabel = document.getElementById("download-bundle-label");
-  const actionsGrid = document.querySelector(".actions-grid");
-  const actionsNote = document.getElementById("actions-note");
-  const postSummary = document.getElementById("post-summary");
-  const engineBadge = document.getElementById("engine-badge");
-  const postSection = document.getElementById("post-section");
-  const statusFooter = document.getElementById("status-footer");
-  const statusBox = document.getElementById("status-box");
-  const statusOpenBtn = document.getElementById("status-open-btn");
-  const progressTrack = document.getElementById("progress-track");
-  const progressFill = document.getElementById("progress-fill");
-  const previewBox = document.getElementById("preview-box");
-  const previewEmpty = document.getElementById("preview-empty");
-  const previewEmptyText = document.getElementById("preview-empty-text");
-  const previewTag = document.getElementById("preview-tag");
-  const previewZoomBar = document.getElementById("preview-zoom-bar");
-  const previewZoomSlider = document.getElementById("preview-zoom-slider");
-  const previewZoomLabel = document.getElementById("preview-zoom-label");
-  const previewZoomOutBtn = document.getElementById("preview-zoom-out-btn");
-  const previewZoomInBtn = document.getElementById("preview-zoom-in-btn");
-  const previewZoomResetBtn = document.getElementById("preview-zoom-reset-btn");
-  const outputNamePreview = document.getElementById("output-name-preview");
-  const copyStemBtn = document.getElementById("copy-stem-btn");
-  const audioSpecPreview = document.getElementById("audio-spec-preview");
+  function requiredElement<T extends HTMLElement>(id: string): T {
+    const element = document.getElementById(id);
+    if (!element) throw new Error(`Missing required downloader element: #${id}`);
+    return element as T;
+  }
+
+  const urlInput = requiredElement<HTMLInputElement>("url-input");
+  const clearUrlBtn = requiredElement<HTMLButtonElement>("clear-url-btn");
+  const urlHint = requiredElement<HTMLSpanElement>("url-hint");
+  const pasteBtn = requiredElement<HTMLButtonElement>("paste-btn");
+  const inspectBtn = requiredElement<HTMLButtonElement>("inspect-btn");
+  const openFolderBtn = requiredElement<HTMLButtonElement>("open-folder-btn");
+  const slideStrip = requiredElement<HTMLDivElement>("slide-strip");
+  const slideSelect = requiredElement<HTMLSelectElement>("slide-select");
+  const prevSlideBtn = requiredElement<HTMLButtonElement>("prev-slide-btn");
+  const nextSlideBtn = requiredElement<HTMLButtonElement>("next-slide-btn");
+  const formatSelect = requiredElement<HTMLSelectElement>("format-select");
+  const captionInput = requiredElement<HTMLTextAreaElement>("caption-input");
+  const captionCount = requiredElement<HTMLSpanElement>("caption-count");
+  const copyCaptionBtn = requiredElement<HTMLButtonElement>("copy-caption-btn");
+  const saveCaptionBtn = requiredElement<HTMLButtonElement>("save-caption-btn");
+  const downloadSelectedBtn = requiredElement<HTMLButtonElement>("download-selected-btn");
+  const downloadSelectedLabel = requiredElement<HTMLSpanElement>("download-selected-label");
+  const downloadAudioBtn = requiredElement<HTMLButtonElement>("download-audio-btn");
+  const downloadBundleBtn = requiredElement<HTMLButtonElement>("download-bundle-btn");
+  const downloadBundleLabel = requiredElement<HTMLSpanElement>("download-bundle-label");
+  const actionsGrid = document.querySelector<HTMLElement>(".actions-grid");
+  const actionsNote = requiredElement<HTMLElement>("actions-note");
+  const postSummary = requiredElement<HTMLDivElement>("post-summary");
+  const engineBadge = requiredElement<HTMLSpanElement>("engine-badge");
+  const postSection = requiredElement<HTMLElement>("post-section");
+  const statusFooter = requiredElement<HTMLElement>("status-footer");
+  const statusBox = requiredElement<HTMLDivElement>("status-box");
+  const statusOpenBtn = requiredElement<HTMLButtonElement>("status-open-btn");
+  const progressTrack = requiredElement<HTMLDivElement>("progress-track");
+  const progressFill = requiredElement<HTMLDivElement>("progress-fill");
+  const previewBox = requiredElement<HTMLDivElement>("preview-box");
+  const previewEmpty = requiredElement<HTMLDivElement>("preview-empty");
+  const previewEmptyText = requiredElement<HTMLSpanElement>("preview-empty-text");
+  const previewTag = requiredElement<HTMLSpanElement>("preview-tag");
+  const previewZoomBar = requiredElement<HTMLDivElement>("preview-zoom-bar");
+  const previewZoomSlider = requiredElement<HTMLInputElement>("preview-zoom-slider");
+  const previewZoomLabel = requiredElement<HTMLSpanElement>("preview-zoom-label");
+  const previewZoomOutBtn = requiredElement<HTMLButtonElement>("preview-zoom-out-btn");
+  const previewZoomInBtn = requiredElement<HTMLButtonElement>("preview-zoom-in-btn");
+  const previewZoomResetBtn = requiredElement<HTMLButtonElement>("preview-zoom-reset-btn");
+  const outputNamePreview = requiredElement<HTMLSpanElement>("output-name-preview");
+  const copyStemBtn = requiredElement<HTMLButtonElement>("copy-stem-btn");
+  const audioSpecPreview = requiredElement<HTMLSpanElement>("audio-spec-preview");
 
   const isMac = /mac/i.test(
-    navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || ""
+    navigator.platform || navigator.userAgent || ""
   );
   const linkShortcutLabel = isMac ? "Cmd+L" : "Ctrl+L";
   const pasteShortcutLabel = isMac ? "Cmd+V" : "Ctrl+V";
 
-  let currentPost = null;
+  let currentPost: TikTokLyteInspectedPost | null = null;
   let busy = false;
   let activeDownloadMode = "";
-  let previewThumb = null;
+  let previewThumb: HTMLImageElement | null = null;
   let previewZoom = 1;
   let previewPanX = 0;
   let previewPanY = 0;
   let lastAutoClipboardUrl = "";
-  let queuedContext = null;
+  let queuedContext: TikTokLyteDownloaderContext | null = null;
 
-  function invoke(command, args = {}) {
+  function getErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  interface TikTokLyteDownloaderProgress {
+    phase?: "bytes" | string;
+    done?: number;
+    speedBps?: number;
+    completed?: number;
+    total?: number;
+  }
+
+  function invoke<T = unknown>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const fn = window.__TAURI__?.core?.invoke;
     if (typeof fn !== "function") {
       return Promise.reject(new Error("TikTok-Lyte native bridge is unavailable."));
     }
-    return fn(command, args);
+    return fn<T>(command, args);
   }
 
-  function isTikTokPostLink(text) {
+  function isTikTokPostLink(text: string) {
     const clean = String(text || "").trim();
     if (/^\d{15,22}$/.test(clean)) return true;
     return /https?:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/(?:@[^/\s]+\/(?:video|photo)\/\d+|t\/[A-Za-z0-9_-]+|[A-Za-z0-9_-]{6,})/i.test(clean);
   }
 
-  function formatBytes(n) {
+  function formatBytes(n: number) {
     if (!Number.isFinite(n) || n < 0) return "0 B";
     if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
     if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
@@ -86,14 +103,14 @@
     return `${Math.round(n)} B`;
   }
 
-  function setStatus(message, tone = "", showOpenFolder = false) {
+  function setStatus(message: string, tone = "", showOpenFolder = false) {
     statusBox.textContent = String(message || "");
     if (tone) statusBox.setAttribute("data-tone", tone);
     else statusBox.removeAttribute("data-tone");
     if (statusOpenBtn) statusOpenBtn.hidden = !showOpenFolder;
   }
 
-  function setProgress(completed, total) {
+  function setProgress(completed: number, total: number) {
     if (!progressTrack || !progressFill) return;
     if (!Number.isFinite(completed) || !Number.isFinite(total) || total <= 0) {
       progressTrack.hidden = true;
@@ -105,7 +122,7 @@
     progressFill.style.width = `${pct}%`;
   }
 
-  function setPreviewEmptyMessage(text, state = "idle") {
+  function setPreviewEmptyMessage(text: string, state = "idle") {
     if (previewBox) previewBox.setAttribute("data-state", state);
     if (previewEmptyText) {
       previewEmptyText.textContent = text;
@@ -134,7 +151,7 @@
     captionCount.textContent = `${len.toLocaleString()} char${len === 1 ? "" : "s"}`;
   }
 
-  function formatOutputPattern(post, item, slideIndex) {
+  function formatOutputPattern(post: TikTokLyteInspectedPost | null, item: TikTokLyteMediaItem | null, slideIndex: number) {
     if (!post || !item) return "username-YYYYMMDD-videoId.mp4";
     const user = String(post.username || "tiktok")
       .trim()
@@ -163,12 +180,12 @@
     return currentPost?.items?.[idx] || currentPost?.items?.[0] || null;
   }
 
-  function selectedFormatForItem(item) {
+  function selectedFormatForItem(item: TikTokLyteMediaItem | null): TikTokLyteMediaFormat | null {
     if (!item || !Array.isArray(item.formats) || !item.formats.length) return null;
     return item.formats.find(f => f.id === formatSelect.value) || item.formats[0] || null;
   }
 
-  function updateAudioAndFormatSpec(item) {
+  function updateAudioAndFormatSpec(item: TikTokLyteMediaItem | null) {
     if (!audioSpecPreview || !item) return;
     const fmt = selectedFormatForItem(item);
     const dims = fmt?.width && fmt?.height ? `${fmt.width}\u00d7${fmt.height}` : "";
@@ -177,7 +194,7 @@
       audioSpecPreview.textContent = dims ? `${dims} (${desc})` : desc;
     } else if (item.kind === "video") {
       const codec = fmt?.codecs ? fmt.codecs.toUpperCase() : "";
-      const bitrate = fmt?.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
+      const bitrate = fmt && fmt.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
       const meta = [codec, bitrate].filter(Boolean).join(" \u00b7 ")
         || (currentPost?.ffmpegAvailable ? "AAC 192 kbps \u00b7 MP4 / M4A" : "MP4 stream");
       audioSpecPreview.textContent = dims ? `${dims} (${meta})` : meta;
@@ -189,7 +206,7 @@
     }
   }
 
-  function setBusy(nextBusy, labelMode = "") {
+  function setBusy(nextBusy: boolean, labelMode = "") {
     busy = nextBusy;
     if (statusFooter) statusFooter.setAttribute("data-busy", nextBusy ? "1" : "0");
     if (postSection) postSection.setAttribute("aria-busy", nextBusy ? "true" : "false");
@@ -208,7 +225,7 @@
     await inspectUrl(next.url || "", next.payloadJson || null, next);
   }
 
-  function setBundleButtonLabel(text) {
+  function setBundleButtonLabel(text: string) {
     if (downloadBundleLabel) {
       downloadBundleLabel.textContent = text;
     } else if (downloadBundleBtn) {
@@ -268,7 +285,7 @@
       }
     }
     if (slideStrip) {
-      slideStrip.querySelectorAll("button[data-slide-idx]").forEach(btn => {
+      slideStrip.querySelectorAll<HTMLButtonElement>("button[data-slide-idx]").forEach(btn => {
         btn.disabled = busy;
       });
     }
@@ -314,7 +331,7 @@
     previewPanY = Math.max(-maxY, Math.min(maxY, previewPanY));
   }
 
-  function setPreviewZoom(nextZoom) {
+  function setPreviewZoom(nextZoom: number) {
     if (!previewThumb || currentSlideItem()?.kind !== "image") return;
     const clamped = Math.max(1, Math.min(4, Math.round(nextZoom * 100) / 100));
     previewZoom = clamped;
@@ -327,7 +344,7 @@
     applyPreviewZoomTransform();
   }
 
-  function syncPreviewZoomBar(showZoom) {
+  function syncPreviewZoomBar(showZoom: boolean) {
     if (!previewZoomBar) return;
     previewZoomBar.hidden = !showZoom;
     if (!showZoom) {
@@ -344,7 +361,7 @@
     syncPreviewZoomBar(false);
   }
 
-  function updatePreview(item, slideIndex) {
+  function updatePreview(item: TikTokLyteMediaItem | null, slideIndex: number) {
     if (!previewBox || !previewEmpty || !previewTag) return;
     resetPreviewZoom();
     if (!item) {
@@ -363,16 +380,18 @@
       : item.kind === "video"
         ? "MP4"
         : (fmt?.ext || "JPG").toUpperCase();
-    previewTag.textContent = (currentPost?.items?.length || 0) > 1
-      ? `${slideIndex + 1} / ${currentPost.items.length} ${kindTag}`
+    const postItemCount = currentPost?.items.length ?? 0;
+    previewTag.textContent = postItemCount > 1
+      ? `${slideIndex + 1} / ${postItemCount} ${kindTag}`
       : kindTag;
     previewTag.hidden = false;
     const isImageItem = item.kind === "image";
 
     const thumbCandidates = [
       item.thumbnailUrl,
-      ...(item.kind === "image" ? (item.formats || []).map(f => f.videoUrl) : [])
-    ].filter((u, idx, arr) => u && /^https?:\/\//i.test(u) && arr.indexOf(u) === idx);
+      ...(item.kind === "image" ? item.formats.map(f => f.videoUrl) : [])
+    ].filter((url): url is string => typeof url === "string" && /^https?:\/\//i.test(url))
+      .filter((url, index, all) => all.indexOf(url) === index);
     let thumbIdx = 0;
 
     if (thumbCandidates.length) {
@@ -412,7 +431,7 @@
     updateAudioAndFormatSpec(item);
   }
 
-  function setPrimaryDownloadLabel(text) {
+  function setPrimaryDownloadLabel(text: string) {
     if (downloadSelectedLabel) {
       downloadSelectedLabel.textContent = text;
     } else {
@@ -420,7 +439,7 @@
     }
   }
 
-  function syncSlideStrip(slideIndex) {
+  function syncSlideStrip(slideIndex: number) {
     if (!slideStrip) return;
     slideStrip.querySelectorAll("button[data-slide-idx]").forEach(btn => {
       const isSelected = Number(btn.getAttribute("data-slide-idx")) === slideIndex;
@@ -429,7 +448,7 @@
     });
   }
 
-  function renderSlideStrip(items) {
+  function renderSlideStrip(items: TikTokLyteMediaItem[]) {
     if (!slideStrip) return;
     slideStrip.replaceChildren();
     if (!Array.isArray(items) || items.length <= 1) {
@@ -482,7 +501,7 @@
     });
   }
 
-  function resolveInitialItemIndex(post, rawUrl, ctx = null) {
+  function resolveInitialItemIndex(post: TikTokLyteInspectedPost, rawUrl: string, ctx: TikTokLyteDownloaderContext | null = null) {
     const items = post?.items || [];
     if (items.length <= 1) return 0;
     const hint = String(ctx?.itemHint || "").trim();
@@ -492,8 +511,12 @@
       );
       if (exactIdx >= 0) return exactIdx;
     }
-    if (Number.isInteger(ctx?.itemIndex) && ctx.itemIndex >= 0 && ctx.itemIndex < items.length) {
-      return ctx.itemIndex;
+    const requestedItemIndex = ctx?.itemIndex;
+    if (typeof requestedItemIndex === "number"
+      && Number.isInteger(requestedItemIndex)
+      && requestedItemIndex >= 0
+      && requestedItemIndex < items.length) {
+      return requestedItemIndex;
     }
     const idxMatch = String(rawUrl || "").match(/[?&]img_index=(\d+)/i);
     if (idxMatch) {
@@ -503,7 +526,7 @@
     return 0;
   }
 
-  function formatReadyStatus(post, slideIndex) {
+  function formatReadyStatus(post: TikTokLyteInspectedPost, slideIndex: number) {
     const items = post?.items || [];
     const total = items.length;
     const videoCount = items.filter(i => i.kind === "video" || i.kind === "gif").length;
@@ -522,7 +545,7 @@
       : "Ready: video stream detected.";
   }
 
-  function updatePrimaryButtonForSelection(item, slideIndex) {
+  function updatePrimaryButtonForSelection(item: TikTokLyteMediaItem, slideIndex: number) {
     const totalSlides = currentPost?.items?.length || 0;
     const fmt = selectedFormatForItem(item);
     const ext = fmt?.ext || (item.kind === "image" ? "jpg" : item.kind === "gif" ? "gif" : "mp4");
@@ -537,7 +560,7 @@
     }
   }
 
-  function renderFormatsForSlide(slideIndex) {
+  function renderFormatsForSlide(slideIndex: number) {
     formatSelect.replaceChildren();
     const item = currentPost?.items?.[slideIndex] || currentPost?.items?.[0];
     if (!item || !Array.isArray(item.formats) || !item.formats.length) {
@@ -561,12 +584,12 @@
     syncSlideStrip(slideIndex);
     updatePreview(item, slideIndex);
     updateActionButtons();
-    if (!busy && /^Ready:/i.test(statusBox?.textContent || "")) {
+    if (!busy && currentPost && /^Ready:/i.test(statusBox.textContent || "")) {
       setStatus(formatReadyStatus(currentPost, slideIndex), "ok");
     }
   }
 
-  function renderMetaChips(post) {
+  function renderMetaChips(post: TikTokLyteInspectedPost) {
     postSummary.replaceChildren();
     const total = post.items.length;
     const chips = [
@@ -582,7 +605,7 @@
     });
   }
 
-  function renderPost(post, rawUrl = "", ctx = null) {
+  function renderPost(post: TikTokLyteInspectedPost, rawUrl = "", ctx: TikTokLyteDownloaderContext | null = null) {
     currentPost = post;
     const currentInput = urlInput.value.trim();
     if (
@@ -617,7 +640,7 @@
     updateActionButtons();
   }
 
-  async function inspectUrl(rawUrl, seedPayloadJson = null, ctx = null) {
+  async function inspectUrl(rawUrl = urlInput.value, seedPayloadJson: string | null = null, ctx: TikTokLyteDownloaderContext | null = null) {
     if (busy) return;
     const targetUrl = String(rawUrl ?? urlInput.value ?? "").trim();
     if (!targetUrl && !seedPayloadJson) {
@@ -637,17 +660,17 @@
     }
     setStatus("Inspecting TikTok post formats, resolution variants, and caption...");
     try {
-      const post = await invoke("inspect_tiktok_post", {
+      const post = await invoke<TikTokLyteInspectedPost>("inspect_tiktok_post", {
         url: targetUrl,
         seedPayloadJson: seedPayloadJson || null
       });
       renderPost(post, targetUrl, ctx);
       setStatus(formatReadyStatus(post, currentSlideIndex()), "ok");
-    } catch (error) {
+    } catch (error: unknown) {
       if (previewBox && previewBox.getAttribute("data-state") === "loading") {
         setPreviewEmptyMessage("Preview loads automatically on inspection", "idle");
       }
-      setStatus(error?.message || String(error), "err");
+      setStatus(getErrorMessage(error), "err");
     } finally {
       setBusy(false);
       await drainQueuedContext();
@@ -674,7 +697,7 @@
 
   async function loadPendingContext() {
     try {
-      const ctx = await invoke("take_pending_downloader_context");
+      const ctx = await invoke<TikTokLyteDownloaderContext | null>("take_pending_downloader_context");
       if (ctx && (ctx.url || ctx.payloadJson)) {
         if (busy) {
           queuedContext = {
@@ -761,7 +784,7 @@
       setPreviewZoom(previewZoom + (event.deltaY < 0 ? 0.15 : -0.15));
     }, { passive: false });
     previewBox.addEventListener("dblclick", event => {
-      if (event.target.closest?.(".preview-zoom-bar")) return;
+      if (event.target instanceof Element && event.target.closest(".preview-zoom-bar")) return;
       if (!previewThumb || currentSlideItem()?.kind !== "image") return;
       if (previewZoom > 1.05) resetPreviewZoom();
       else setPreviewZoom(2);
@@ -769,14 +792,14 @@
     let panning = false;
     let panStartX = 0;
     let panStartY = 0;
-    const endPan = pointerId => {
+    const endPan = (pointerId?: number) => {
       if (!panning) return;
       panning = false;
       previewBox.classList.remove("is-panning");
       if (pointerId !== undefined) previewBox.releasePointerCapture?.(pointerId);
     };
     previewBox.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || previewZoom <= 1.001 || event.target.closest?.(".preview-zoom-bar")) return;
+      if (event.button !== 0 || previewZoom <= 1.001 || (event.target instanceof Element && event.target.closest(".preview-zoom-bar"))) return;
       panning = true;
       panStartX = event.clientX - previewPanX;
       panStartY = event.clientY - previewPanY;
@@ -805,7 +828,7 @@
     }
     const activeEl = document.activeElement;
     const activeTag = activeEl?.tagName;
-    const inRange = activeTag === "INPUT" && activeEl?.type === "range";
+    const inRange = activeEl instanceof HTMLInputElement && activeEl.type === "range";
     if (!event.altKey && !event.ctrlKey && !event.metaKey
       && activeTag !== "TEXTAREA" && activeTag !== "SELECT" && (activeTag !== "INPUT" || inRange)) {
       const canZoom = Boolean(previewThumb && currentSlideItem()?.kind === "image");
@@ -845,7 +868,7 @@
     }
   });
 
-  function stepSlide(delta) {
+  function stepSlide(delta: number) {
     const items = currentPost?.items || [];
     if (busy || items.length <= 1) return;
     const nextIdx = Math.max(0, Math.min(items.length - 1, currentSlideIndex() + delta));
@@ -870,8 +893,9 @@
           : item.kind === "video"
             ? "MP4"
             : (fmt?.ext || "JPG").toUpperCase();
-        previewTag.textContent = (currentPost?.items?.length || 0) > 1
-          ? `${idx + 1} / ${currentPost.items.length} ${kindTag}`
+        const postItemCount = currentPost?.items.length ?? 0;
+        previewTag.textContent = postItemCount > 1
+          ? `${idx + 1} / ${postItemCount} ${kindTag}`
           : kindTag;
       }
       updatePrimaryButtonForSelection(item, idx);
@@ -928,15 +952,15 @@
         fileStem: null
       });
       setStatus(`Saved caption to ${savedPath}`, "ok", true);
-    } catch (error) {
-      setStatus(error?.message || String(error), "err");
+    } catch (error: unknown) {
+      setStatus(getErrorMessage(error), "err");
     } finally {
       setBusy(false);
       await drainQueuedContext();
     }
   });
 
-  async function runDownload(mode) {
+  async function runDownload(mode: "single" | "audio" | "bundle") {
     if (busy || !currentPost) return;
     const itemIndex = currentSlideIndex();
     const formatId = formatSelect.value || null;
@@ -957,7 +981,7 @@
       }
     }
     try {
-      const result = await invoke("download_post_selection", {
+      const result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
         post: currentPost,
         itemIndex,
         formatId,
@@ -974,7 +998,7 @@
         setStatus(result.warning ? `${msg}\nNote: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
       }
     } catch (error) {
-      setStatus(error?.message || String(error), "err");
+      setStatus(getErrorMessage(error), "err");
     } finally {
       activeDownloadMode = "";
       setBusy(false);
@@ -988,8 +1012,19 @@
   }
   downloadBundleBtn.addEventListener("click", () => runDownload("bundle"));
 
-  if (typeof window.__TAURI__?.event?.listen === "function") {
-    window.__TAURI__.event.listen("downloader-progress", event => {
+  const tauriEvent = window.__TAURI__?.event;
+  if (typeof tauriEvent?.listen === "function") {
+    // Tauri listeners are native registrations: release them when this WebView
+    // navigates or reloads, including while the async registration is pending.
+    let progressPageUnloading = false;
+    let unlistenProgress: TikTokLyteUnlisten | null = null;
+    window.addEventListener("beforeunload", () => {
+      progressPageUnloading = true;
+      unlistenProgress?.();
+      unlistenProgress = null;
+    }, { once: true });
+
+    void tauriEvent.listen<TikTokLyteDownloaderProgress>("downloader-progress", event => {
       const payload = event?.payload || {};
 
       // Single-file byte progress: "12.4 MB \u2014 3.8 MB/s" (total unknown, bar hidden).
@@ -1015,6 +1050,9 @@
         setProgress(completed, total);
         setStatus(`Saving full post (${completed}/${total} items)...`);
       }
+    }).then((unlisten: TikTokLyteUnlisten) => {
+      if (progressPageUnloading) unlisten();
+      else unlistenProgress = unlisten;
     }).catch(() => {});
   }
 
