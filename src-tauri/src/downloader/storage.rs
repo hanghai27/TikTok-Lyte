@@ -429,7 +429,9 @@ pub(super) fn fetch_audio_only_to_path(
                     .to_string()
             })?;
         let temp_audio = unique_temp_media_path("music-src", "mp3");
-        if let Err(error) = curl_download_file(direct_url, referer, ua, cookie_header, &temp_audio) {
+        if let Err(error) =
+            curl_download_file(direct_url, referer, ua, cookie_header, &temp_audio)
+        {
             let _ = fs::remove_file(&temp_audio);
             return Err(error);
         }
@@ -442,7 +444,9 @@ pub(super) fn fetch_audio_only_to_path(
         };
         if !is_valid_mp3_header(&head) {
             let _ = fs::remove_file(&temp_audio);
-            return Err("TikTok returned an invalid MP3 stream or an HTML error page.".to_string());
+            return Err(
+                "TikTok returned an invalid MP3 stream or an HTML error page.".to_string(),
+            );
         }
         replace_file_atomically(&temp_audio, target_path)?;
         return Ok(());
