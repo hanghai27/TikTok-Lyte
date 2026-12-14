@@ -1917,6 +1917,24 @@
           var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
             || host === 'tauri.localhost' || host === 'ipc.localhost' || host.endsWith('.localhost')
             || u.protocol === 'file:' || u.protocol === 'tauri:';
+
+          // TikTok's profile relationship tabs can be rendered as SPA links
+          // or target=_blank links depending on the current rollout. Force a
+          // normal same-webview navigation for these two routes so WebView2
+          // cannot strand the user on a transient child page/history entry.
+          var isRelationshipRoute = /^\/@[^/]+\/(?:followers|following)\/?$/i.test(u.pathname);
+          var click = e as MouseEvent;
+          var isPlainPrimaryClick = click.button === 0
+            && !click.ctrlKey && !click.metaKey && !click.shiftKey && !click.altKey;
+          if (isTikTok && isRelationshipRoute && isPlainPrimaryClick) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (u.href !== window.location.href) {
+              window.location.assign(u.href);
+            }
+            return;
+          }
+
           if (!isTikTok && !isLocal && (u.protocol === 'http:' || u.protocol === 'https:')) {
             isExternal = true;
           }
