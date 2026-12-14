@@ -147,12 +147,6 @@ pub(super) fn sanitize_media_url(raw: &str) -> Option<String> {
     }
 }
 
-pub(super) fn sanitize_header_value(raw: &str) -> String {
-    raw.chars()
-        .filter(|&c| c != '\r' && c != '\n' && c != '\0')
-        .collect()
-}
-
 pub fn is_tiktok_shortlink(input: &str) -> bool {
     let Some(parsed) = parse_safe_http_url(input) else {
         return false;
