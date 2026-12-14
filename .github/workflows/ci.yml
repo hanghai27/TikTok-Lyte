@@ -114,11 +114,19 @@ jobs:
           name: tauri-frontend-build
           path: .
 
-      - name: Prepare placeholder FFmpeg resource for compile-only checks
+      - name: Download FFmpeg for native integration tests
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tools | Out-Null
-          New-Item -ItemType File -Force -Path tools/ffmpeg.exe | Out-Null
+          $archive = "ffmpeg-win64-gpl.zip"
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $archive
+          tar -xf $archive
+          $binary = Get-ChildItem -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $binary) { throw "ffmpeg.exe not found in the downloaded archive" }
+          Copy-Item $binary.FullName tools/ffmpeg.exe -Force
+          Remove-Item $archive -Force
+          Get-ChildItem -Recurse -Directory | Where-Object { $_.Name -like "ffmpeg-*" } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          & tools/ffmpeg.exe -version
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
