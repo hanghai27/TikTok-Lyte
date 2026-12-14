@@ -74,7 +74,7 @@ pub(super) fn media_extension(media_type: &str) -> &'static str {
     }
 }
 
-pub fn prepare_download_folder(app: &AppHandle) -> Result<PathBuf, String> {
+fn prepare_download_folder(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .download_dir()
