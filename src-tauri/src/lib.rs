@@ -1247,7 +1247,13 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
-                if window.label() == MAIN_WINDOW_LABEL
+                if window.label() == "settings" {
+                    // Keep the lightweight Settings WebView alive and hide it.
+                    // Reopening Settings reuses the same instance instead of
+                    // repeatedly creating and destroying WebView2 runtimes.
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if window.label() == MAIN_WINDOW_LABEL
                     && close_to_tray_enabled(window.app_handle())
                 {
                     api.prevent_close();
