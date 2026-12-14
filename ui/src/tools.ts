@@ -1918,10 +1918,14 @@
             || host === 'tauri.localhost' || host === 'ipc.localhost' || host.endsWith('.localhost')
             || u.protocol === 'file:' || u.protocol === 'tauri:';
 
-          // Do not force a document navigation for Followers/Following.
-          // TikTok renders these as client-side routes; location.assign() can
-          // trigger a server redirect back to the profile after hydration.
-          // Leave the click untouched so TikTok's own router updates its SPA.
+          // Keep relationship links in this WebView without forcing a
+          // document navigation. TikTok owns these client-side routes; a
+          // location.assign() can be redirected back to the profile after
+          // the SPA hydrates. Let TikTok's router process the click normally.
+          var isRelationshipRoute = /^\/@[^/]+\/(?:followers|following)\/?$/i.test(u.pathname);
+          if (isTikTok && isRelationshipRoute && a.target.toLowerCase() === '_blank') {
+            a.target = '_self';
+          }
           if (!isTikTok && !isLocal && (u.protocol === 'http:' || u.protocol === 'https:')) {
             isExternal = true;
           }
