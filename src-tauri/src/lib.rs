@@ -20,8 +20,8 @@ use std::sync::{
 };
 
 use tauri::{
-    webview::NewWindowResponse, window::Color, AppHandle, Listener, LogicalPosition,
-    LogicalSize, Manager, Url, WebviewUrl, WebviewWindowBuilder,
+    webview::NewWindowResponse, window::Color, AppHandle, Listener, LogicalPosition, LogicalSize,
+    Manager, Url, WebviewUrl, WebviewWindowBuilder,
 };
 
 use geometry::{
