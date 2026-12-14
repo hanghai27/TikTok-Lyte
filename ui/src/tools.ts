@@ -1926,6 +1926,22 @@
           var click = e as MouseEvent;
           var isPlainPrimaryClick = click.button === 0
             && !click.ctrlKey && !click.metaKey && !click.shiftKey && !click.altKey;
+          var relationControl = target?.closest<HTMLElement>(
+            '[data-e2e="followers"], [data-e2e="following"], [data-e2e="followers-count"], [data-e2e="following-count"]'
+          ) || null;
+          if (isTikTok && isPlainPrimaryClick) {
+            var relationKind = relationControl?.getAttribute('data-e2e') || '';
+            if (relationKind.endsWith('followers')) relationKind = 'followers';
+            else if (relationKind.endsWith('following')) relationKind = 'following';
+            else relationKind = '';
+
+            var profilePath = window.location.pathname.match(/^(\/@[^/]+)\/?$/);
+            if (!isRelationshipRoute && relationKind && profilePath) {
+              u = new URL(profilePath[1] + '/' + relationKind, window.location.origin);
+              if (window.location.search) u.search = window.location.search;
+              isRelationshipRoute = true;
+            }
+          }
           if (isTikTok && isRelationshipRoute && isPlainPrimaryClick) {
             e.preventDefault();
             e.stopImmediatePropagation();
