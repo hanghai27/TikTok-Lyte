@@ -229,7 +229,7 @@ pub fn run_curl_text(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-pub fn resolve_shortlink_url(url: &str, cookie_header: Option<&str>) -> Option<String> {
+pub fn resolve_shortlink_url(url: &str, _cookie_header: Option<&str>) -> Option<String> {
     if !is_safe_http_url(url) || !is_tiktok_share_url(url) {
         return None;
     }
