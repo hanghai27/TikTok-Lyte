@@ -204,10 +204,10 @@ pub(super) fn fetch_media_to_path(
     cookie_header: Option<&str>,
     target_path: &Path,
 ) -> Result<(PathBuf, Option<String>), String> {
-    let clean_audio = audio_url.map(str::trim).filter(|s| is_safe_http_url(s));
+    let clean_audio = audio_url.map(str::trim).filter(|s| is_tiktok_media_url(s));
     let clean_fallback = fallback_audio_url
         .map(str::trim)
-        .filter(|s| is_safe_http_url(s));
+        .filter(|s| is_tiktok_media_url(s));
 
     if media_type.eq_ignore_ascii_case("gif") || target_ext.eq_ignore_ascii_case("gif") {
         let ffmpeg = find_ffmpeg_binary()
@@ -408,7 +408,7 @@ pub(super) fn fetch_audio_only_to_path(
 
     for candidate in [audio_url, music_url].into_iter().flatten() {
         let clean = candidate.trim();
-        if !is_safe_http_url(clean) {
+        if !is_tiktok_media_url(clean) {
             continue;
         }
         let temp_a = unique_temp_media_path("audio-src", "bin");
