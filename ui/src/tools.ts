@@ -272,7 +272,7 @@
         const getHandle = (userValue: unknown): string | null => {
           const user = asTikTokApiRecord(userValue);
           const uniqueId = user?.uniqueId;
-          return typeof uniqueId === 'string' && uniqueId.length > 0 && !/^\\d+$/.test(uniqueId)
+          return typeof uniqueId === 'string' && uniqueId.length > 0 && !/^\d+$/.test(uniqueId)
             ? uniqueId
             : null;
         };
@@ -307,8 +307,8 @@
             || document.querySelector('[class*="DivHeaderRight"] a[href*="/@"]');
           if (navProfile) {
             const href = navProfile.getAttribute('href') || '';
-            const match = href.match(/\\/@([a-zA-Z0-9_.]+)/);
-            if (match?.[1] && !/^\\d+$/.test(match[1])) return match[1].replace(/\\/$/, '');
+            const match = href.match(/\/@([a-zA-Z0-9_.]+)/);
+            if (match?.[1] && !/^\d+$/.test(match[1])) return match[1].replace(/\/$/, '');
           }
 
           if (location.pathname.indexOf('/@') === 0) {
@@ -318,7 +318,7 @@
               );
             if (isMyProfile) {
               const pathHandle = location.pathname.split('/@')[1]?.split('/')[0];
-              if (pathHandle && !/^\\d+$/.test(pathHandle)) return pathHandle;
+              if (pathHandle && !/^\d+$/.test(pathHandle)) return pathHandle;
             }
           }
         } catch (_) {
