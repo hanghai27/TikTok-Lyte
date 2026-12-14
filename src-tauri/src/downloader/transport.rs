@@ -166,6 +166,12 @@ pub fn curl_download_file(
     if !output.status.success() {
         let _ = fs::remove_file(target_path);
         let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("403") {
+            return Err(
+                "TikTok/CDN returned HTTP 403 Forbidden for this media URL. The signed URL may have expired or the CDN may be refusing this request; inspect the post again and retry. If it still fails, TikTok is not allowing this media stream to be downloaded."
+                    .to_string(),
+            );
+        }
         return Err(format!(
             "{curl} exited with status {}: {}",
             output.status,
