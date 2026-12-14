@@ -1209,13 +1209,12 @@ fn layout_native_webviews(window: &tauri::Window) {
     let width = (physical_size.width as f64 / scale).max(49.0);
     let height = (physical_size.height as f64 / scale).max(1.0);
     let app = window.app_handle();
-    if let Some(sidebar) = app.get_webview("native-sidebar") {
-        let _ = sidebar.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = sidebar.set_size(LogicalSize::new(48.0, height));
-    }
+    // The main WebView owns the full client area. Offsetting it by 48px
+    // without a matching native sidebar creates permanent black gutters on
+    // both sides of the TikTok page (the old sidebar WebView is not mounted).
     if let Some(main) = app.get_webview(MAIN_WINDOW_LABEL) {
-        let _ = main.set_position(LogicalPosition::new(48.0, 0.0));
-        let _ = main.set_size(LogicalSize::new((width - 48.0).max(1.0), height));
+        let _ = main.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = main.set_size(LogicalSize::new(width, height));
     }
 }
 
@@ -1281,13 +1280,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
-                if window.label() == "settings" {
-                    // Keep the lightweight Settings WebView alive and hide it.
-                    // Reopening Settings reuses the same instance instead of
-                    // repeatedly creating and destroying WebView2 runtimes.
-                    api.prevent_close();
-                    let _ = window.hide();
-                } else if window.label() == MAIN_WINDOW_LABEL
+                if window.label() == MAIN_WINDOW_LABEL
                     && close_to_tray_enabled(window.app_handle())
                 {
                     api.prevent_close();
