@@ -224,11 +224,6 @@ pub fn is_valid_image_header(bytes: &[u8]) -> bool {
     detect_image_format(bytes).is_some()
 }
 
-#[allow(dead_code)]
-pub fn sniff_image_extension(bytes: &[u8]) -> &'static str {
-    detect_image_format(bytes).map(|f| f.ext).unwrap_or("jpg")
-}
-
 pub fn replace_path_extension(path: &Path, new_ext: &str) -> PathBuf {
     path.with_extension(new_ext.trim_start_matches('.'))
 }
