@@ -33,7 +33,10 @@ fn tiktok_host_from_url(url: &str) -> Option<String> {
 }
 
 fn is_tiktok_app_host_name(host: &str) -> bool {
-    host == "tiktok.com" || host.ends_with(".tiktok.com")
+    // Session cookies belong only on TikTok's web application hosts. Other
+    // subdomains (for example v16-webapp-prime.tiktok.com) can be media/CDN
+    // endpoints and must never receive the authenticated Cookie header.
+    matches!(host, "tiktok.com" | "www.tiktok.com" | "m.tiktok.com")
 }
 
 fn is_tiktok_share_host_name(host: &str) -> bool {
