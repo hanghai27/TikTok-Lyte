@@ -169,9 +169,7 @@ pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
     }
 
     use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Dwm::{
-        DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS,
-    };
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
 
     let Ok(hwnd) = window.hwnd() else {
@@ -267,8 +265,7 @@ pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
                 let dh = target_visible_h - (vis.bottom - vis.top);
 
                 if dw != 0 || dh != 0 {
-                    let top_chrome =
-                        (vis.bottom - vis.top) - (client.bottom - client.top);
+                    let top_chrome = (vis.bottom - vis.top) - (client.bottom - client.top);
                     let _ = w2.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
                         visible_w.max(1) as u32,
                         (target_visible_h - top_chrome).max(1) as u32,
