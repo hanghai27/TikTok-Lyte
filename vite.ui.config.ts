@@ -8,6 +8,9 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 // Tauri (frontendDist).
 export default defineConfig({
   root: r("./ui"),
+  // Tauri serves app pages from a custom origin. Relative asset URLs keep
+  // secondary pages such as settings.html working in their own WebViews.
+  base: "./",
   clearScreen: false,
   envPrefix: ["VITE_", "TAURI_"],
   build: {
