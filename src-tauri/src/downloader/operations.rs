@@ -192,11 +192,6 @@ pub async fn download_post_selection(
         if video_url.is_none() && audio_candidate.is_none() && music_url.is_none() {
             return Err("No audio or video stream found for music download.".to_string());
         }
-        let direct_mp3 = !ffmpeg_available
-            && [audio_candidate.as_deref(), music_url.as_deref()]
-                .into_iter()
-                .flatten()
-                .any(is_direct_mp3_url);
         let audio_extension = "mp3";
         let base_stem = build_source_filename_stem(
             &final_post.username,
