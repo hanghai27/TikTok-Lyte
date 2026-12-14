@@ -752,7 +752,6 @@ pub fn extract_audio_mp3_ffmpeg(
     extract_audio_mp3_ffmpeg_with_streams(ffmpeg, input_path, out_path, None)
 }
 
-
 /// Export a video file as an infinite-loop animated GIF using a per-frame 256-color palette.
 pub fn convert_mp4_to_gif_ffmpeg(
     ffmpeg: &Path,
