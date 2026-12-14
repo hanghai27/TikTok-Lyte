@@ -1,5 +1,10 @@
 use super::*;
 
+/// Return the User-Agent string used by the downloader's HTTP requests.
+pub fn default_user_agent() -> &'static str {
+    DEFAULT_UA
+}
+
 pub fn build_curl_stdin_headers(cookie_header: Option<&str>) -> Vec<u8> {
     let mut buf = String::new();
     if let Some(cookie) = cookie_header {
