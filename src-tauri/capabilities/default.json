@@ -22,7 +22,6 @@
     "allow-open-downloads-folder"
   ],
   "webviews": [
-    "main",
-    "native-sidebar"
+    "main"
   ]
 }
