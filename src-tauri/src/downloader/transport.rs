@@ -25,6 +25,10 @@ fn run_curl_with_auth_stdin(
 
 /// Spawn `curl` exactly like `run_curl_with_auth_stdin`, but keep the child
 /// handle so the caller can poll the output file for live byte progress.
+fn should_disable_redirects_for_auth(url: &str, cookie_header: Option<&str>) -> bool {
+    is_tiktok_app_host(url) && cookie_header.is_some_and(|cookie| !cookie.trim().is_empty())
+}
+
 fn spawn_curl_child(
     cmd: &mut Command,
     url: &str,
@@ -41,7 +45,10 @@ fn spawn_curl_child(
         // session cookie follow a Location header, even to a non-TikTok host.
         // Authenticated page inspection fails closed on redirects; unauthenticated
         // CDN/media requests retain the normal redirect behavior.
-        cmd.args(["--max-redirs", "0", "--config", "-"])
+        if should_disable_redirects_for_auth(url, cookie_header) {
+            cmd.args(["--max-redirs", "0"]);
+        }
+        cmd.args(["--config", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
