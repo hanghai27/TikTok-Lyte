@@ -91,13 +91,21 @@ if (!window.__tiktoklyteInjectEntryInstalled) {
   document.addEventListener(
     "keydown",
     (event) => {
-      if (event.repeat || event.altKey || isEditableTarget(event.target)) return;
+      if (event.repeat || event.altKey) return;
       const mod = isMac() ? event.metaKey : event.ctrlKey;
       if (!mod) return;
-      if (!event.shiftKey && event.key === ",") {
+
+      // Settings uses the same native popup-window flow as Downloader.
+      // Match the physical comma key so Ctrl+, works regardless of keyboard layout.
+      if (!event.shiftKey && (event.code === "Comma" || event.key === ",")) {
         event.preventDefault();
+        event.stopPropagation();
         void invoke("open_settings").catch(() => {});
-      } else if (event.shiftKey && event.key.toLowerCase() === "d") {
+        return;
+      }
+
+      if (isEditableTarget(event.target)) return;
+      if (event.shiftKey && event.key.toLowerCase() === "d") {
         event.preventDefault();
         void activateDownload();
       }

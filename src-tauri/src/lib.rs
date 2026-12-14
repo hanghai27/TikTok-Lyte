@@ -1137,19 +1137,40 @@ fn settings_set(
     Ok(result)
 }
 
+fn settings_data_directory<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
+    let base = app.path().app_local_data_dir()?;
+    let dir = base.join("settings-profile");
+    fs::create_dir_all(&dir).map_err(|error| {
+        tauri::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!("Failed to create Settings WebView profile '{}': {error}", dir.display()),
+        ))
+    })?;
+    Ok(dir)
+}
+
 fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        // Reload on every open so a failed/stale Settings document cannot leave
+        // the user with a permanently blank window.
+        let _ = window.eval("window.location.reload();");
         return Ok(());
     }
+
+    let profile = settings_data_directory(app)?;
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("TikTok-Lyte — Settings")
-        .background_color(Color(18, 18, 18, 255))
         .inner_size(460.0, 560.0)
-        .resizable(true)
         .min_inner_size(400.0, 400.0)
+        .resizable(true)
         .center()
+        .visible(true)
+        .background_color(Color(18, 18, 18, 255))
+        .data_directory(profile)
+        .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
         .build()?;
     Ok(())
 }
