@@ -54,7 +54,7 @@ pub use models::*;
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Live byte-progress sink for the downloader window. Registered by
-/// `download_post_selection`/`download_media_url` for single-file modes;
+/// `download_post_selection` for single-file modes;
 /// `curl_download_file` polls the growing output file and emits
 /// `downloader-progress` `{phase:"bytes", done, speedBps}` events (~4/s).
 /// Bundle mode keeps its per-item counter instead — parallel curls would
