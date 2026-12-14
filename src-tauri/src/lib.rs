@@ -1300,6 +1300,7 @@ pub fn run() {
             }
             tauri::WindowEvent::Resized(_) => {
                 if window.label() == MAIN_WINDOW_LABEL {
+                    layout_native_webviews(window);
                     wake_watchdog();
                 }
             }
