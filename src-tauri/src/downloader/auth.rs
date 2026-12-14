@@ -20,13 +20,6 @@ pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
     (!cookie_parts.is_empty()).then(|| cookie_parts.join("; "))
 }
 
-#[allow(dead_code)]
-pub fn cookie_header_and_csrf_from_pairs(
-    pairs: &[(String, String)],
-) -> (Option<String>, Option<String>) {
-    (cookie_header_from_pairs(pairs), None)
-}
-
 pub fn tiktok_auth_cookies(app: &AppHandle, main_window_label: &str) -> Option<String> {
     let mut pairs = Vec::new();
     if let Some(win) = app.get_webview_window(main_window_label) {
