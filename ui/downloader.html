@@ -766,8 +766,44 @@
       display: none;
     }
 
-    #download-selected-btn {
+    #download-bundle-btn {
       grid-column: 1 / -1;
+    }
+
+    .download-video-btn {
+      border-color: rgba(0, 242, 254, 0.72);
+      box-shadow: 0 0 14px rgba(0, 242, 254, 0.08);
+    }
+
+    .download-music-btn {
+      color: #ffe3f2;
+      border-color: rgba(255, 0, 127, 0.56);
+      background: linear-gradient(135deg, rgba(255, 0, 127, 0.14), rgba(126, 74, 255, 0.12));
+    }
+
+    .download-music-btn:hover:not(:disabled) {
+      border-color: #ff4fa6;
+      background: linear-gradient(135deg, rgba(255, 0, 127, 0.24), rgba(126, 74, 255, 0.2));
+    }
+
+    .link-action {
+      height: auto;
+      padding: 6px 2px;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: var(--focus);
+      text-decoration: underline;
+      text-decoration-color: rgba(0, 242, 254, 0.45);
+      text-underline-offset: 4px;
+      font-weight: 600;
+    }
+
+    .link-action:hover:not(:disabled) {
+      background: transparent;
+      border-color: transparent;
+      color: #fff;
+      text-decoration-color: currentColor;
     }
 
     .actions-grid[data-image-only="1"] #download-bundle-btn {
@@ -947,10 +983,9 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3v12"/>
-            <path d="m7 10 5 5 5-5"/>
-            <path d="M5 20h14"/>
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 4v15.5a5.5 5.5 0 1 1-3-4.9V8l11-2v13.5a5.5 5.5 0 1 1-3-4.9V4z"/>
+            <path d="M16 25h12m-4-4 4 4-4 4"/>
           </svg>
         </span>
         <div>
@@ -960,11 +995,8 @@
       </div>
       <div class="topbar-right">
         <span class="engine-status" id="engine-badge" data-ready="idle" title="FFmpeg audio extraction and GIF conversion status">MP4 Direct</span>
-        <button type="button" id="open-folder-btn" title="Open Downloads/TikTok-Lyte folder">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>
-          </svg>
-          Open Downloads
+        <button type="button" id="open-folder-btn" class="link-action" title="Open Downloads/TikTok-Lyte folder">
+          Open Downloads <span aria-hidden="true">↗</span>
         </button>
       </div>
     </header>
@@ -1086,13 +1118,13 @@
           <textarea id="caption-input" placeholder="Inspected post caption appears here. You can edit it before saving."></textarea>
 
           <div class="actions-grid">
-            <button type="button" id="download-selected-btn" class="primary" disabled>
+            <button type="button" id="download-selected-btn" class="primary download-video-btn" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>
               </svg>
               <span id="download-selected-label">Download Video (.mp4)</span>
             </button>
-            <button type="button" id="download-audio-btn" title="Extract 192 kbps stereo AAC (.m4a)" disabled>
+            <button type="button" id="download-audio-btn" class="download-music-btn" title="Extract 192 kbps stereo AAC (.m4a)" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M9 18V5l12-2v13"/>
                 <circle cx="6" cy="18" r="3"/>
