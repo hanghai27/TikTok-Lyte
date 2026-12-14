@@ -1,5 +1,17 @@
 use super::*;
 
+/// True only for a TikTok-hosted direct MP3 URL.
+pub fn is_direct_mp3_url(raw: &str) -> bool {
+    let clean = raw.trim();
+    is_tiktok_media_url(clean)
+        && clean
+            .split('?')
+            .next()
+            .unwrap_or(clean)
+            .to_ascii_lowercase()
+            .ends_with(".mp3")
+}
+
 pub fn unique_temp_media_path(tag: &str, ext: &str) -> PathBuf {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -403,8 +415,38 @@ pub(super) fn fetch_audio_only_to_path(
     cookie_header: Option<&str>,
     target_path: &Path,
 ) -> Result<(), String> {
-    let ffmpeg = find_ffmpeg_binary()
-        .ok_or_else(|| "FFmpeg is required to extract Audio Only (.m4a) files.".to_string())?;
+    let Some(ffmpeg) = find_ffmpeg_binary() else {
+        // TikTok's music.playUrl is commonly a standalone MP3. Preserve the
+        // original stream when FFmpeg is unavailable instead of disabling
+        // music downloads entirely.
+        let direct_url = [audio_url, music_url]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|candidate| is_direct_mp3_url(candidate))
+            .ok_or_else(|| {
+                "FFmpeg is unavailable and TikTok did not provide a direct MP3 music stream."
+                    .to_string()
+            })?;
+        let temp_audio = unique_temp_media_path("music-src", "mp3");
+        if let Err(error) = curl_download_file(direct_url, referer, ua, cookie_header, &temp_audio) {
+            let _ = fs::remove_file(&temp_audio);
+            return Err(error);
+        }
+        let head = match read_file_head(&temp_audio, 64) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let _ = fs::remove_file(&temp_audio);
+                return Err(error);
+            }
+        };
+        if !is_valid_mp3_header(&head) {
+            let _ = fs::remove_file(&temp_audio);
+            return Err("TikTok returned an invalid MP3 stream or an HTML error page.".to_string());
+        }
+        replace_file_atomically(&temp_audio, target_path)?;
+        return Ok(());
+    };
 
     for candidate in [audio_url, music_url].into_iter().flatten() {
         let clean = candidate.trim();
