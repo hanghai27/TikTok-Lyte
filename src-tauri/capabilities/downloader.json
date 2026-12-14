@@ -14,7 +14,6 @@
     "allow-download-post-selection",
     "allow-save-caption-file",
     "allow-open-downloads-folder",
-    "allow-open-external-url",
-    "allow-prepare-download-folder"
+    "allow-open-external-url"
   ]
 }
