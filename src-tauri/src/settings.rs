@@ -97,12 +97,8 @@ fn is_safe_http_url(raw: &str) -> bool {
 /// caller can skip it instead of persisting garbage.
 fn sanitize_value(key: &str, value: &Value) -> Option<Value> {
     match key {
-        "zoom" => value
-            .as_f64()
-            .map(|z| json!(z.clamp(25.0, 500.0))),
-        "syncIntervalMinutes" => value
-            .as_u64()
-            .map(|m| json!(m.clamp(5, 24 * 60))),
+        "zoom" => value.as_f64().map(|z| json!(z.clamp(25.0, 500.0))),
+        "syncIntervalMinutes" => value.as_u64().map(|m| json!(m.clamp(5, 24 * 60))),
         "downloadDir" | "summonShortcut" => value
             .as_str()
             .map(|s| json!(s.trim().chars().take(512).collect::<String>())),
@@ -126,8 +122,8 @@ pub fn save_settings(app: &AppHandle, map: &Map<String, Value>) -> Result<(), St
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let text = serde_json::to_string_pretty(&Value::Object(map.clone()))
-        .map_err(|e| e.to_string())?;
+    let text =
+        serde_json::to_string_pretty(&Value::Object(map.clone())).map_err(|e| e.to_string())?;
     // Atomic write: serialize to a sibling temp file then rename over the
     // target so a crash mid-write cannot leave a truncated settings.json.
     let tmp = path.with_extension("json.tmp");
