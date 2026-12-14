@@ -106,7 +106,11 @@ pub fn format_caption_document(post: &InspectedPost) -> String {
         lines.push(format!("Date: {}", post.created_at.trim()));
     }
     if let Some(title) = post.music_title.as_deref().filter(|s| !s.trim().is_empty()) {
-        let music_line = match post.music_author.as_deref().filter(|s| !s.trim().is_empty()) {
+        let music_line = match post
+            .music_author
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
             Some(author) => format!("Sound: {} — {}", title.trim(), author.trim()),
             None => format!("Sound: {}", title.trim()),
         };
