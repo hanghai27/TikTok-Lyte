@@ -213,7 +213,10 @@ pub fn canonical_post_url(username: &str, video_id: &str, is_photo: bool) -> Str
     if !video_id.trim().is_empty() {
         let user = username.trim().trim_start_matches('@');
         if !user.is_empty() {
-            format!("https://www.tiktok.com/@{user}/{kind_seg}/{}", video_id.trim())
+            format!(
+                "https://www.tiktok.com/@{user}/{kind_seg}/{}",
+                video_id.trim()
+            )
         } else {
             format!("https://www.tiktok.com/@i/{kind_seg}/{}", video_id.trim())
         }
