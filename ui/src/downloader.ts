@@ -120,7 +120,7 @@
     try {
       const url = new URL(raw);
       const trustedHost = TIKTOK_MEDIA_HOST_SUFFIXES.some(
-        suffix => url.hostname === suffix || url.hostname.endsWith(\`.\${suffix}\`)
+        suffix => url.hostname === suffix || url.hostname.endsWith("." + suffix)
       );
       return url.protocol === "https:"
         && trustedHost
