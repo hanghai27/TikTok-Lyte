@@ -150,10 +150,10 @@ pub(super) fn sanitize_header_value(raw: &str) -> String {
 }
 
 pub fn is_tiktok_shortlink(input: &str) -> bool {
-    let Ok(parsed) = Url::parse(input.trim()) else {
+    let Some(parsed) = parse_safe_http_url(input) else {
         return false;
     };
-    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+    let Some(host) = parsed.host_str().map(str::to_ascii_lowercase) else {
         return false;
     };
     host == "vm.tiktok.com"
@@ -202,8 +202,13 @@ pub fn video_id_from_url(input: &str) -> Option<String> {
 }
 
 pub fn username_from_url(input: &str) -> Option<String> {
-    let parsed = Url::parse(input.trim()).ok()?;
-    if !is_tiktok_share_url(input) {
+    let parsed = parse_safe_http_url(input)?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let is_tiktok_share_host = host == "tiktok.com"
+        || host.ends_with(".tiktok.com")
+        || host == "tiktokv.com"
+        || host.ends_with(".tiktokv.com");
+    if !is_tiktok_share_host {
         return None;
     }
     let first = parsed.path_segments()?.next()?.trim();
