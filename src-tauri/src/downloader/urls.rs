@@ -22,23 +22,27 @@ fn tiktok_host_from_url(url: &str) -> Option<String> {
     parse_safe_http_url(url)?.host_str().map(str::to_ascii_lowercase)
 }
 
+fn is_tiktok_app_host_name(host: &str) -> bool {
+    host == "tiktok.com" || host.ends_with(".tiktok.com")
+}
+
+fn is_tiktok_share_host_name(host: &str) -> bool {
+    is_tiktok_app_host_name(host)
+        || host == "tiktokv.com"
+        || host.ends_with(".tiktokv.com")
+}
+
 pub fn is_safe_http_url(url: &str) -> bool {
     parse_safe_http_url(url).is_some()
 }
 
 /// Returns true only for first-party TikTok web/API hosts that may receive TikTok session cookies.
 pub fn is_tiktok_app_host(url: &str) -> bool {
-    tiktok_host_from_url(url)
-        .is_some_and(|host| host == "tiktok.com" || host.ends_with(".tiktok.com"))
+    tiktok_host_from_url(url).is_some_and(|host| is_tiktok_app_host_name(&host))
 }
 
 pub fn is_tiktok_share_url(url: &str) -> bool {
-    tiktok_host_from_url(url).is_some_and(|host| {
-        host == "tiktok.com"
-            || host.ends_with(".tiktok.com")
-            || host == "tiktokv.com"
-            || host.ends_with(".tiktokv.com")
-    })
+    tiktok_host_from_url(url).is_some_and(|host| is_tiktok_share_host_name(&host))
 }
 
 fn is_tiktok_cdn_host(host: &str) -> bool {
@@ -158,8 +162,7 @@ pub fn is_tiktok_shortlink(input: &str) -> bool {
     };
     host == "vm.tiktok.com"
         || host == "vt.tiktok.com"
-        || ((host == "tiktok.com" || host.ends_with(".tiktok.com"))
-            && parsed.path().starts_with("/t/"))
+        || (is_tiktok_app_host_name(&host) && parsed.path().starts_with("/t/"))
 }
 
 pub fn video_id_from_url(input: &str) -> Option<String> {
@@ -204,11 +207,7 @@ pub fn video_id_from_url(input: &str) -> Option<String> {
 pub fn username_from_url(input: &str) -> Option<String> {
     let parsed = parse_safe_http_url(input)?;
     let host = parsed.host_str()?.to_ascii_lowercase();
-    let is_tiktok_share_host = host == "tiktok.com"
-        || host.ends_with(".tiktok.com")
-        || host == "tiktokv.com"
-        || host.ends_with(".tiktokv.com");
-    if !is_tiktok_share_host {
+    if !is_tiktok_share_host_name(&host) {
         return None;
     }
     let first = parsed.path_segments()?.next()?.trim();
