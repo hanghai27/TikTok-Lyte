@@ -509,10 +509,7 @@ mod tests {
             decide(Mode::Hidden, false, true, false, false),
             Action::Mute
         );
-        assert_eq!(
-            decide(Mode::Hidden, false, false, true, true),
-            Action::Keep
-        );
+        assert_eq!(decide(Mode::Hidden, false, false, true, true), Action::Keep);
     }
 
     #[test]
