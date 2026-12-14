@@ -242,13 +242,24 @@ fn oembed_and_merge_inspected_post_combine_sparse_http_and_rich_seed() {
 fn authenticated_tiktok_curl_requests_do_not_follow_redirects() {
     // Custom Cookie headers supplied through curl config are forwarded by curl
     // across redirects. Authenticated TikTok requests must therefore fail closed.
-    let authenticated = is_tiktok_app_host("https://www.tiktok.com/@user/video/123")
-        && !build_curl_stdin_headers(Some("sessionid=secret")).is_empty();
-    assert!(authenticated);
+    assert!(should_disable_redirects_for_auth(
+        "https://www.tiktok.com/@user/video/123",
+        Some("sessionid=secret")
+    ));
+    assert!(!should_disable_redirects_for_auth(
+        "https://www.tiktok.com/@user/video/123",
+        None
+    ));
 
     // CDN requests never receive the TikTok session cookie and can follow redirects.
-    assert!(!is_tiktok_app_host("https://v16-webapp-prime.tiktok.com/video.mp4"));
-    assert!(!is_tiktok_app_host("https://p16-sign-sg.tiktokcdn.com/image.webp"));
+    assert!(!should_disable_redirects_for_auth(
+        "https://v16-webapp-prime.tiktok.com/video.mp4",
+        Some("sessionid=secret")
+    ));
+    assert!(!should_disable_redirects_for_auth(
+        "https://p16-sign-sg.tiktokcdn.com/image.webp",
+        Some("sessionid=secret")
+    ));
 }
 
 #[test]
