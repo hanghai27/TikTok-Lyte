@@ -128,8 +128,10 @@ pub fn curl_download_file(
     cookie_header: Option<&str>,
     target_path: &Path,
 ) -> Result<u64, String> {
-    if !is_safe_http_url(url) {
-        return Err("TikTok did not provide a valid HTTP(S) media URL.".to_string());
+    // This is the final network boundary: never let an untrusted inspected-post
+    // payload turn the downloader into an arbitrary HTTP/local-network fetcher.
+    if !is_tiktok_media_url(url) {
+        return Err("TikTok did not provide a valid HTTPS TikTok media URL.".to_string());
     }
     let curl = system_curl_bin();
     let mut cmd = Command::new(&curl);
