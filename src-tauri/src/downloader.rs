@@ -25,23 +25,23 @@ use tauri::{AppHandle, Emitter, Manager, Url};
 use tokio::sync::oneshot;
 
 mod auth;
-pub use auth::*;
 use auth::escape_curl_config_header;
+pub use auth::*;
 mod operations;
 pub use operations::*;
 mod metadata;
 pub use metadata::*;
 mod ffmpeg;
-pub use ffmpeg::*;
 use ffmpeg::read_file_head;
+pub use ffmpeg::*;
 mod inspect;
 pub use inspect::*;
 mod storage;
 pub use storage::*;
 use storage::{
     collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_to_path,
-    fetch_media_with_fallbacks, media_extension, select_fallback_audio,
-    target_path_in_downloads, validate_or_remove_mp4,
+    fetch_media_with_fallbacks, media_extension, select_fallback_audio, target_path_in_downloads,
+    validate_or_remove_mp4,
 };
 mod transport;
 pub use transport::*;
@@ -76,9 +76,7 @@ struct ProgressSinkGuard {
 impl ProgressSinkGuard {
     fn register(app: &AppHandle, window_label: &str) -> Self {
         let token = PROGRESS_SINK_SEQ.fetch_add(1, Ordering::Relaxed);
-        *PROGRESS_SINK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some((
+        *PROGRESS_SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some((
             token,
             DownloadProgressSink {
                 app: app.clone(),
@@ -91,9 +89,7 @@ impl ProgressSinkGuard {
 
 impl Drop for ProgressSinkGuard {
     fn drop(&mut self) {
-        let mut slot = PROGRESS_SINK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut slot = PROGRESS_SINK.lock().unwrap_or_else(|e| e.into_inner());
         if slot.as_ref().is_some_and(|(token, _)| *token == self.token) {
             *slot = None;
         }
@@ -200,7 +196,10 @@ fn format_unix_iso_utc(secs: u64) -> String {
 
 fn format_unix_yyyymmdd_utc(secs: u64) -> String {
     let iso = format_unix_iso_utc(secs);
-    iso.chars().take(10).filter(|c| c.is_ascii_digit()).collect()
+    iso.chars()
+        .take(10)
+        .filter(|c| c.is_ascii_digit())
+        .collect()
 }
 
 #[cfg(test)]
