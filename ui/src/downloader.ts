@@ -27,6 +27,7 @@
   const downloadSelectedBtn = requiredElement<HTMLButtonElement>("download-selected-btn");
   const downloadSelectedLabel = requiredElement<HTMLSpanElement>("download-selected-label");
   const downloadAudioBtn = requiredElement<HTMLButtonElement>("download-audio-btn");
+  const downloadAudioLabel = requiredElement<HTMLSpanElement>("download-audio-label");
   const downloadBundleBtn = requiredElement<HTMLButtonElement>("download-bundle-btn");
   const downloadBundleLabel = requiredElement<HTMLSpanElement>("download-bundle-label");
   const actionsGrid = document.querySelector<HTMLElement>(".actions-grid");
@@ -91,8 +92,20 @@
 
   function isTikTokPostLink(text: string) {
     const clean = String(text || "").trim();
-    if (/^\d{15,22}$/.test(clean)) return true;
-    return /https?:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/(?:@[^/\s]+\/(?:video|photo)\/\d+|t\/[A-Za-z0-9_-]+|[A-Za-z0-9_-]{6,})/i.test(clean);
+    if (/^\\d{15,22}$/.test(clean)) return true;
+    return /https?:\\/\\/(?:www\\.|m\\.|vm\\.|vt\\.)?tiktok\\.com\\/(?:@[^/\\s]+\\/(?:video|photo)\\/\\d+|t\\/[A-Za-z0-9_-]+|[A-Za-z0-9_-]{6,})/i.test(clean);
+  }
+
+  function isDirectMp3MusicUrl(raw: string | null | undefined): boolean {
+    if (!raw) return false;
+    try {
+      const url = new URL(raw);
+      return url.protocol === "https:"
+        && /(?:^|\\.)tiktokcdn(?:-[a-z0-9]+)?\\.com$/i.test(url.hostname)
+        && url.pathname.toLowerCase().endsWith(".mp3");
+    } catch {
+      return false;
+    }
   }
 
   function formatBytes(n: number) {
@@ -253,13 +266,22 @@
       else actionsGrid.removeAttribute("data-image-only");
     }
     if (downloadAudioBtn) {
-      downloadAudioBtn.hidden = !hasAnyVideo;
-      downloadAudioBtn.disabled = busy || !isVideoSlide || !currentPost?.ffmpegAvailable;
-      downloadAudioBtn.title = !currentPost?.ffmpegAvailable
-        ? "Install FFmpeg to extract .m4a audio"
-        : isVideoSlide
-          ? "Extract 192 kbps stereo AAC (.m4a)"
-          : "Audio extraction is available for video items";
+      const hasAudioSource = hasAnyVideo
+        || Boolean(currentPost?.musicUrl)
+        || items.some(item => item.formats.some(format => Boolean(format.audioUrl)));
+      const directMp3 = isDirectMp3MusicUrl(currentPost?.musicUrl)
+        || items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)));
+      const canDownloadAudio = Boolean(currentPost?.ffmpegAvailable || directMp3);
+      downloadAudioBtn.hidden = !hasAudioSource;
+      downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
+      downloadAudioLabel.textContent = directMp3 && !currentPost?.ffmpegAvailable
+        ? "Download Music (.mp3)"
+        : "Download Music (.m4a)";
+      downloadAudioBtn.title = !canDownloadAudio
+        ? "Install FFmpeg, or use a post with a direct MP3 music track"
+        : directMp3 && !currentPost?.ffmpegAvailable
+          ? "Save TikTok's original MP3 music track without FFmpeg"
+          : "Extract AAC stereo audio (.m4a) with FFmpeg";
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
@@ -967,7 +989,10 @@
     activeDownloadMode = mode;
     setBusy(true, "download");
     if (mode === "audio") {
-      setStatus("Extracting Audio Only (.m4a AAC) to Downloads/TikTok-Lyte...");
+      const directMp3 = !currentPost.ffmpegAvailable && isDirectMp3MusicUrl(currentPost.musicUrl);
+      setStatus(directMp3
+        ? "Downloading original music track (.mp3) to Downloads/TikTok-Lyte..."
+        : "Extracting Audio Only (.m4a AAC) to Downloads/TikTok-Lyte...");
     } else if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
       setStatus(`Saving full post (0/${currentPost.items.length} items)...`);
