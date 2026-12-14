@@ -79,13 +79,35 @@ async function prepareNativeShell(): Promise<void> {
       width: SIDEBAR_WIDTH,
       height: Math.max(window.innerHeight, 1),
     });
-    await new Promise<void>((resolve) => {
-      void sidebar?.once("tauri://created", () => resolve());
+    // WebView creation is asynchronous. Bound the wait so a missed native
+    // event cannot leave the splash screen running forever.
+    const creationResult = await new Promise<"created" | "error" | "timeout">((resolve) => {
+      let settled = false;
+      const finish = (result: "created" | "error" | "timeout") => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        resolve(result);
+      };
+      const timeoutId = window.setTimeout(() => finish("timeout"), 5000);
+      void sidebar?.once("tauri://created", () => finish("created"));
       void sidebar?.once("tauri://error", (event) => {
         console.error("[TikTok-Lyte] Native sidebar WebView failed:", event);
-        resolve();
+        finish("error");
       });
     });
+
+    if (creationResult === "error") {
+      throw new Error("Native sidebar WebView creation failed.");
+    }
+    if (creationResult === "timeout") {
+      // The created event can race listener registration. Verify native state
+      // before deciding that creation actually failed.
+      const webviews = await getAllWebviews();
+      if (!webviews.some((webview) => webview.label === SIDEBAR_LABEL)) {
+        throw new Error("Native sidebar WebView was not created within 5 seconds.");
+      }
+    }
   }
 
   // Move the existing TikTok WebView; do not reload or replace its session.
