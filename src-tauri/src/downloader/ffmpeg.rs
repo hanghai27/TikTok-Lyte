@@ -153,6 +153,22 @@ pub fn is_valid_download_video_header(bytes: &[u8], allow_webm: bool) -> bool {
         && (is_valid_mp4_header(bytes) || (allow_webm && is_valid_webm_header(bytes)))
 }
 
+/// Validate an MP3 stream before saving it with an .mp3 extension.
+pub fn is_valid_mp3_header(bytes: &[u8]) -> bool {
+    if looks_like_html_error(bytes) {
+        return false;
+    }
+    if bytes.len() >= 10 && bytes.starts_with(b"ID3") {
+        return true;
+    }
+    bytes.len() >= 3
+        && bytes[0] == 0xff
+        && bytes[1] & 0xe0 == 0xe0
+        && bytes[1] & 0x06 != 0
+        && (bytes[2] >> 4) & 0x0f != 0x0f
+        && (bytes[2] >> 2) & 0x03 != 0x03
+}
+
 pub fn detect_image_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.len() < 6 || looks_like_html_error(bytes) {
         return None;
