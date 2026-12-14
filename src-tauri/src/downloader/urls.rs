@@ -19,7 +19,9 @@ fn parse_safe_http_url(url: &str) -> Option<Url> {
 }
 
 fn tiktok_host_from_url(url: &str) -> Option<String> {
-    parse_safe_http_url(url)?.host_str().map(str::to_ascii_lowercase)
+    parse_safe_http_url(url)?
+        .host_str()
+        .map(str::to_ascii_lowercase)
 }
 
 fn is_tiktok_app_host_name(host: &str) -> bool {
@@ -27,9 +29,7 @@ fn is_tiktok_app_host_name(host: &str) -> bool {
 }
 
 fn is_tiktok_share_host_name(host: &str) -> bool {
-    is_tiktok_app_host_name(host)
-        || host == "tiktokv.com"
-        || host.ends_with(".tiktokv.com")
+    is_tiktok_app_host_name(host) || host == "tiktokv.com" || host.ends_with(".tiktokv.com")
 }
 
 pub fn is_safe_http_url(url: &str) -> bool {
