@@ -1,51 +1,5 @@
 use super::*;
 
-/// Download a direct media URL (video, image, or gif) into `Downloads/TikTok-Lyte/` with byte validation.
-#[allow(clippy::too_many_arguments)]
-pub async fn download_media_url(
-    app: &AppHandle,
-    url: String,
-    media_type: String,
-    referer: Option<String>,
-    subfolder: Option<String>,
-    file_stem: Option<String>,
-    cookie_header: Option<String>,
-    user_agent: Option<String>,
-    audio_url: Option<String>,
-) -> Result<String, String> {
-    if !is_safe_http_url(&url) {
-        return Err("TikTok did not provide a downloadable HTTP(S) media URL.".to_string());
-    }
-    let ext = media_extension(&media_type);
-    let target_path =
-        target_path_in_downloads(app, ext, subfolder.as_deref(), file_stem.as_deref(), false)?;
-    let clean_referer = referer
-        .filter(|value| is_safe_http_url(value))
-        .unwrap_or_else(|| "https://www.tiktok.com/".to_string());
-    let ua = user_agent
-        .map(|s| sanitize_header_value(&s))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_UA.to_string());
-    let _progress_guard = ProgressSinkGuard::register(app, "downloader");
-
-    tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let (final_path, _) = fetch_media_to_path(
-            &url,
-            &media_type,
-            ext,
-            audio_url.as_deref(),
-            None,
-            &clean_referer,
-            &ua,
-            cookie_header.as_deref(),
-            &target_path,
-        )?;
-        Ok(final_path.to_string_lossy().into_owned())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
 /// Save raw bytes (video/image/text/json) into `Downloads/TikTok-Lyte/` with atomic write and byte validation.
 pub async fn save_media_bytes(
     app: &AppHandle,
