@@ -18,12 +18,14 @@ function renderNativeSidebar(): void {
   const style = document.createElement("style");
   style.textContent = `
     *{box-sizing:border-box} body{display:flex;flex-direction:column;align-items:center;border-right:1px solid rgba(255,255,255,.07);background:linear-gradient(180deg,#111522 0%,#0b0d14 52%,#10101a 100%)}
-    .brand{width:34px;height:34px;margin:11px 0 22px;object-fit:contain;filter:drop-shadow(0 5px 12px #00d9ee26)}
-    .nav{display:flex;flex-direction:column;align-items:center;gap:9px;width:100%}.divider{width:24px;height:1px;background:#ffffff17;margin:12px 0}
-    button{position:relative;width:36px;height:36px;border:1px solid transparent;border-radius:11px;background:transparent;color:#9da5b8;display:grid;place-items:center;font-size:17px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}
-    button:hover{background:#ffffff10;border-color:#ffffff12;color:#fff;transform:translateY(-1px)}button.active{color:#fff;background:linear-gradient(135deg,#00d9ee22,#ff287d20);border-color:#00d9ee55;box-shadow:inset 0 0 16px #00d9ee0b}
-    button:focus-visible{outline:2px solid #00d9ee;outline-offset:2px}button span{font-size:17px;line-height:1}
-    .bottom{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:9px;padding-bottom:12px}
+    .brand{flex:0 0 auto;width:34px;height:34px;margin:11px 0 16px;object-fit:contain;filter:drop-shadow(0 5px 12px #00d9ee26)}
+    .nav{display:flex;flex:1 1 auto;flex-direction:column;align-items:center;gap:8px;width:100%;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+    .nav::-webkit-scrollbar{display:none}
+    .divider{flex:0 0 auto;width:24px;height:1px;background:#ffffff24;margin:10px 0}
+    button{position:relative;flex:0 0 38px;width:38px;height:38px;min-height:38px;border:1px solid transparent;border-radius:11px;background:transparent;color:#c3cada;display:grid;place-items:center;font-size:19px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}
+    button:hover{background:#ffffff14;border-color:#ffffff20;color:#fff;transform:translateY(-1px)}button.active{color:#fff;background:linear-gradient(135deg,#00d9ee30,#ff287d28);border-color:#00d9ee70;box-shadow:inset 0 0 16px #00d9ee12}
+    button:focus-visible{outline:2px solid #00d9ee;outline-offset:1px}button span{font-size:19px;line-height:1}
+    .bottom{flex:0 0 auto;width:100%;margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:7px;padding:8px 0 max(12px,env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,#10101a 18%)}
     .tip{position:absolute;left:43px;top:50%;transform:translateY(-50%);padding:6px 9px;border-radius:7px;background:#191e2b;color:#f8fafc;font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;box-shadow:0 8px 24px #0008;z-index:10}
     button:hover .tip{opacity:1}
   `;
@@ -74,7 +76,7 @@ async function prepareNativeShell(): Promise<void> {
   let sidebar = all.find((webview) => webview.label === SIDEBAR_LABEL);
   if (!sidebar) {
     sidebar = new Webview(getCurrentWindow(), SIDEBAR_LABEL, {
-      url: "index.html?__native_sidebar=1",
+      url: new URL("index.html?__native_sidebar=1", window.location.href).toString(),
       x: 0,
       y: 0,
       width: SIDEBAR_WIDTH,
@@ -122,6 +124,7 @@ async function prepareNativeShell(): Promise<void> {
 }
 
 if (isSidebarDocument) {
+  console.info("[TikTok-Lyte] Native sidebar document loaded:", window.location.href);
   renderNativeSidebar();
 } else {
   const statusText = document.getElementById("status-text");
