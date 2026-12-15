@@ -445,11 +445,14 @@
 
       window.toggleAutoScroll = function () {
         if (window.__tiktoklyte_is_dm()) {
-          showToast('Không thể tự động cuộn trong mục Tin nhắn');
-          return;
+          showToast('Không thể tự động chuyển video trong mục Tin nhắn');
+          return false;
         }
         window.autoScrollEnabled = !window.autoScrollEnabled;
-        showToast(window.autoScrollEnabled ? 'Tự động cuộn: BẬT' : 'Tự động cuộn: TẮT');
+        showToast(window.autoScrollEnabled
+          ? 'Tự động chuyển video: BẬT (khi video kết thúc)'
+          : 'Tự động chuyển video: TẮT');
+        return true;
       };
 
       // ── 2. Desktop Styles, Double-Click Selection Fix & Stage Button CSS ──
@@ -757,6 +760,9 @@
       function setupVideoListeners(v: HTMLVideoElement): void {
         if (!(v instanceof HTMLVideoElement)) return;
         mountGuardMark(v, false);
+        if (Number.isFinite(window.__tiktoklytePlaybackRate)) {
+          try { v.playbackRate = window.__tiktoklytePlaybackRate; } catch (_) {}
+        }
         observer.observe(v);
         if (!v.dataset.hasEndedListener) {
           v.dataset.hasEndedListener = 'true';
@@ -1601,52 +1607,111 @@
       };
 
       window.togglePlayPause = function () {
-        if (window.__tiktoklyte_is_dm()) return;
+        if (window.__tiktoklyte_is_dm()) {
+          showToast('Điều khiển phát không khả dụng trong mục Tin nhắn');
+          return false;
+        }
         var v = activeVideo || document.querySelector('video');
-        if (!v) return;
+        if (!v) {
+          showToast('Không tìm thấy video để phát hoặc tạm dừng');
+          return false;
+        }
         if (v.paused) {
           var p = v.play();
-          if (p && p.catch) p.catch(function () {});
+          if (p && p.catch) {
+            p.catch(function () { showToast('TikTok không cho phép phát video này'); });
+          }
           _intendedPlaying = true;
-        } else {
-          v.pause();
-          _intendedPlaying = false;
+          return true;
         }
+        v.pause();
+        _intendedPlaying = false;
+        return true;
       };
 
       window.toggleMute = function () {
-        var v = activeVideo || document.querySelector('video');
-        if (v) {
-          _userTouchedAudio = true;
-          v.dataset.ttnowUserAudio = '1';
-          v.muted = !v.muted;
-          showToast(v.muted ? 'Đã tắt tiếng' : 'Đã bật tiếng');
+        if (window.__tiktoklyte_is_dm()) {
+          showToast('Điều khiển âm thanh không khả dụng trong mục Tin nhắn');
+          return false;
         }
+        var v = activeVideo || document.querySelector('video');
+        if (!v) {
+          showToast('Không tìm thấy video để bật hoặc tắt tiếng');
+          return false;
+        }
+        _userTouchedAudio = true;
+        v.dataset.ttnowUserAudio = '1';
+        v.muted = !v.muted;
+        showToast(v.muted ? 'Đã tắt tiếng' : 'Đã bật tiếng');
+        return true;
       };
 
       window.seekBy = function (delta) {
-        if (window.__tiktoklyte_is_dm()) return;
+        if (window.__tiktoklyte_is_dm()) {
+          showToast('Không thể tua video trong mục Tin nhắn');
+          return false;
+        }
         var v = activeVideo || document.querySelector('video');
         if (!v) {
-          var nextBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-next"]');
-          var prevBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-prev"]');
-          if (delta > 0 && nextBtn) nextBtn.click();
-          else if (delta < 0 && prevBtn) prevBtn.click();
-          return;
+          showToast('Không tìm thấy video để tua');
+          return false;
         }
-        if (isFinite(v.duration)) {
+        if (!isFinite(v.duration) || v.duration <= 0) {
+          showToast('Video này không hỗ trợ tua thời gian');
+          return false;
+        }
+        try {
           v.currentTime = Math.min(Math.max(0, v.currentTime + delta), v.duration);
+          showToast(delta > 0 ? 'Đã tua tới 5 giây' : 'Đã tua lùi 5 giây');
+          return true;
+        } catch (_) {
+          showToast('Không thể tua video tại thời điểm này');
+          return false;
         }
       };
 
       window.togglePip = function () {
         var v = activeVideo || document.querySelector('video');
-        if (!v) return;
-        if (document.pictureInPictureElement) {
-          document.exitPictureInPicture().catch(function () {});
-        } else if (v.requestPictureInPicture) {
-          v.requestPictureInPicture().catch(function () {});
+        if (!v) {
+          showToast('Không tìm thấy video để bật hình trong hình');
+          return false;
         }
+        if (document.pictureInPictureElement) {
+          document.exitPictureInPicture().then(function () {
+            showToast('Đã tắt hình trong hình');
+          }).catch(function () {
+            showToast('Không thể thoát chế độ hình trong hình');
+          });
+          return true;
+        }
+        if (!document.pictureInPictureEnabled || !v.requestPictureInPicture) {
+          showToast('Trình duyệt hoặc video này không hỗ trợ hình trong hình');
+          return false;
+        }
+        v.requestPictureInPicture().then(function () {
+          showToast('Đã bật hình trong hình');
+        }).catch(function () {
+          showToast('TikTok không cho phép mở hình trong hình cho video này');
+        });
+        return true;
+      };
+
+      window.setPlaybackRate = function (rate: number) {
+        if (!Number.isFinite(rate) || rate < 0.25 || rate > 4) {
+          showToast('Tốc độ phát không hợp lệ');
+          return false;
+        }
+        window.__tiktoklytePlaybackRate = rate;
+        var videos = document.querySelectorAll<HTMLVideoElement>('video');
+        videos.forEach(function (video) {
+          try { video.playbackRate = rate; } catch (_) {}
+        });
+        if (videos.length === 0) {
+          showToast('Đã lưu tốc độ ' + rate.toFixed(1) + 'x cho video tiếp theo');
+        } else {
+          showToast('Tốc độ phát: ' + rate.toFixed(1) + 'x');
+        }
+        return true;
       };
 
       function triggerPngDownload(dataUrl: string): void {
