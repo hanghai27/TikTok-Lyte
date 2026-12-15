@@ -229,7 +229,10 @@ pub fn curl_download_file(
             if http_code.is_some_and(|code| (300..400).contains(&code)) {
                 let _ = fs::remove_file(target_path);
                 let Some(next_url) = redirect_url else {
-                    return Err("TikTok media URL chuyển hướng nhưng không cung cấp đích đến hợp lệ.".to_string());
+                    return Err(
+                        "TikTok media URL chuyển hướng nhưng không cung cấp đích đến hợp lệ."
+                            .to_string(),
+                    );
                 };
                 if redirect_count >= 5 {
                     return Err("TikTok media URL chuyển hướng quá nhiều lần.".to_string());
@@ -281,7 +284,9 @@ pub fn curl_download_file(
         };
         if looks_like_html_error(&head) {
             let _ = fs::remove_file(target_path);
-            return Err("TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string());
+            return Err(
+                "TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string(),
+            );
         }
         return Ok(metadata.len());
     }
