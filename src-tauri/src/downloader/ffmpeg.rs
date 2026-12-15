@@ -2,6 +2,17 @@ use super::*;
 
 /// Locate an installed or app-adjacent FFmpeg executable. No shell plugin is
 /// required: the native Rust backend launches this process directly.
+pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) { &["ffmpeg.exe", "ffmpeg"] } else { &["ffmpeg"] };
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        for name in names {
+            let candidate = resource_dir.join(name);
+            if candidate.is_file() { return Some(candidate); }
+        }
+    }
+    find_ffmpeg_binary()
+}
+
 pub fn find_ffmpeg_binary() -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["ffmpeg.exe", "ffmpeg"]
@@ -136,6 +147,17 @@ pub fn mux_video_audio_ffmpeg(
         "+faststart".into(),
     ];
     run_ffmpeg_atomic(ffmpeg, &args, output_mp4, "mux", "mp4", "video/audio mux")
+}
+
+/// Verify that a downloaded MP4 contains a decodable video track.
+pub fn ffmpeg_has_video_stream(ffmpeg: &Path, input: &Path) -> bool {
+    let mut command = Command::new(ffmpeg);
+    apply_no_window(&mut command);
+    command.args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(input)
+        .args(["-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"])
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 /// Probe one audio packet without decoding or rewriting the source file.
