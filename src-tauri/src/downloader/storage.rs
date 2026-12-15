@@ -307,7 +307,9 @@ fn mux_missing_video_audio(
         .and_then(|_| replace_file_atomically(&temp_mp4, video_path));
     let _ = fs::remove_file(&temp_audio);
     let _ = fs::remove_file(&temp_mp4);
-    result.err().map(|error| format!("Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"))
+    result
+        .err()
+        .map(|error| format!("Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"))
 }
 
 /// Save a standalone TikTok music stream directly when it is already M4A.
@@ -349,8 +351,9 @@ pub(super) fn fetch_audio_only_to_path(
     let video_url = video_url
         .filter(|url| is_tiktok_media_url(url))
         .ok_or_else(|| "Không có music.playUrl hợp lệ hoặc luồng MP4 để trích xuất.".to_string())?;
-    let ffmpeg = find_ffmpeg_binary()
-        .ok_or_else(|| "Cần cài FFmpeg hoặc đặt ffmpeg.exe cạnh ứng dụng để trích xuất M4A.".to_string())?;
+    let ffmpeg = find_ffmpeg_binary().ok_or_else(|| {
+        "Cần cài FFmpeg hoặc đặt ffmpeg.exe cạnh ứng dụng để trích xuất M4A.".to_string()
+    })?;
     let temp_video = unique_temp_media_path_near(target_path, "audio-video", "mp4");
     let download_result = curl_download_file(video_url, referer, ua, cookie_header, &temp_video);
     if let Err(error) = download_result {
@@ -394,9 +397,8 @@ pub(super) fn fetch_media_to_path(
         }
         curl_download_file(url, referer, ua, cookie_header, target_path)?;
         validate_or_remove_mp4(target_path)?;
-        let warning = mux_missing_video_audio(
-            target_path, fallback_audio_url, referer, ua, cookie_header
-        );
+        let warning =
+            mux_missing_video_audio(target_path, fallback_audio_url, referer, ua, cookie_header);
         return Ok((target_path.to_path_buf(), warning));
     }
 
