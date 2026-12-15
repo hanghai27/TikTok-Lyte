@@ -6,12 +6,17 @@ pub fn direct_audio_extension(raw: &str) -> Option<&'static str> {
     if !is_tiktok_media_url(clean) {
         return None;
     }
-    let path = clean
-        .split('?')
-        .next()
-        .unwrap_or(clean)
-        .to_ascii_lowercase();
-    path.ends_with(".m4a").then_some("m4a")
+    let Some((path, query)) = clean.split_once('?') else {
+        return None;
+    };
+    let has_expiry = query.split('&').any(|part| {
+        let (key, value) = part.split_once('=').unwrap_or((part, ""));
+        key.eq_ignore_ascii_case("x-expires") && !value.trim().is_empty()
+    });
+    if !has_expiry {
+        return None;
+    }
+    path.to_ascii_lowercase().ends_with(".m4a").then_some("m4a")
 }
 
 pub fn is_direct_audio_url(raw: &str) -> bool {
