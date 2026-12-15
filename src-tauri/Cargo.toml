@@ -16,8 +16,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "TikTok-Lyte"
 path = "src/main.rs"
 
+[[test]]
+name = "download_benchmark"
+path = "tests/download_benchmark.rs"
+required-features = ["download-benchmark"]
+
 [features]
 devtools = ["tauri/devtools"]
+download-benchmark = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
