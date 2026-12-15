@@ -25,6 +25,8 @@ pub fn find_ffmpeg_binary() -> Option<PathBuf> {
             for name in names {
                 candidates.push(dir.join(name));
             }
+            #[cfg(windows)]
+            candidates.push(dir.join("resources").join("ffmpeg.exe"));
         }
     }
     let tools = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools");
