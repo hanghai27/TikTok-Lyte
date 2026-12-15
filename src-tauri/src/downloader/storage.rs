@@ -355,7 +355,7 @@ pub(super) fn fetch_audio_only_to_path(
         tried_urls.push(url);
         let temp_audio = unique_temp_media_path_near(target_path, "music-source", "audio");
         match curl_download_file(url, referer, ua, cookie_header, &temp_audio) {
-            Ok(()) => {
+            Ok(_) => {
                 let head = read_file_head(&temp_audio, 64).unwrap_or_default();
                 if is_valid_m4a_header(&head) {
                     let is_audio_only = ffmpeg_override
