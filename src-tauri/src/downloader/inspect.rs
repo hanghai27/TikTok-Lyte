@@ -364,7 +364,7 @@ fn sort_and_annotate_video_formats(formats: &mut Vec<MediaFormat>, has_ffmpeg: b
                 formats,
                 MediaFormat {
                     id: "gif-export".to_string(),
-                    label: "Animated GIF (.gif, 256-color Palette)".to_string(),
+                    label: "GIF động (.gif, bảng màu 256 màu)".to_string(),
                     width: best_mp4.width,
                     height: best_mp4.height,
                     bandwidth: best_mp4.bandwidth,
@@ -859,7 +859,7 @@ fn scan_value_for_post(
     fallback
 }
 
-/// Single "Original Image" format entry for a photo post: `primary` is the
+/// Single "Ảnh gốc" format entry for a photo post: `primary` is the
 /// preferred URL, `fallbacks` the remaining mirrors.
 fn original_image_format(
     id: String,
@@ -869,9 +869,9 @@ fn original_image_format(
     fallbacks: Vec<String>,
 ) -> MediaFormat {
     let label = if width > 0 && height > 0 {
-        format!("{width}x{height} Original Image")
+        format!("{width}x{height} Ảnh gốc")
     } else {
-        "Original Image".to_string()
+        "Ảnh gốc".to_string()
     };
     MediaFormat {
         id,
@@ -1000,7 +1000,7 @@ pub fn extract_post_from_html_with_user(
             thumbnail_url: image_url,
             formats: vec![MediaFormat {
                 id: "og-video".to_string(),
-                label: "MP4 Video".to_string(),
+                label: "Video MP4".to_string(),
                 width: 0,
                 height: 0,
                 bandwidth: 0,
@@ -1020,7 +1020,7 @@ pub fn extract_post_from_html_with_user(
             thumbnail_url: Some(url.clone()),
             formats: vec![MediaFormat {
                 id: "og-image".to_string(),
-                label: "Original Image".to_string(),
+                label: "Ảnh gốc".to_string(),
                 width: 0,
                 height: 0,
                 bandwidth: 0,
