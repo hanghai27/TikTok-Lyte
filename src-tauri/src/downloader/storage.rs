@@ -6,9 +6,7 @@ pub fn direct_audio_extension(raw: &str) -> Option<&'static str> {
     if !is_tiktok_media_url(clean) {
         return None;
     }
-    let Some((path, query)) = clean.split_once('?') else {
-        return None;
-    };
+    let (path, query) = clean.split_once('?')?;
     let has_expiry = query.split('&').any(|part| {
         let (key, value) = part.split_once('=').unwrap_or((part, ""));
         key.eq_ignore_ascii_case("x-expires") && !value.trim().is_empty()
