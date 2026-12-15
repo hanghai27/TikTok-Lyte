@@ -15,9 +15,7 @@ pub struct MediaFormat {
     #[serde(default)]
     pub codecs: String,
     pub ext: String,
-    pub requires_mux: bool,
     pub video_url: String,
-    pub audio_url: Option<String>,
     #[serde(default)]
     pub fallback_urls: Vec<String>,
 }
@@ -46,13 +44,11 @@ pub struct InspectedPost {
     pub music_author: Option<String>,
     #[serde(default)]
     pub music_url: Option<String>,
-    pub ffmpeg_available: bool,
     pub items: Vec<MediaItem>,
 }
 
 impl InspectedPost {
-    /// Post with caller-supplied metadata; extractors fill `items` and
-    /// `ffmpeg_available` afterwards.
+    /// Post with caller-supplied metadata; extractors populate media items afterwards.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn with_metadata(
         video_id: String,
@@ -75,7 +71,6 @@ impl InspectedPost {
             music_title,
             music_author,
             music_url,
-            ffmpeg_available: false,
             items: Vec::new(),
         }
     }
@@ -105,16 +100,6 @@ pub struct DownloaderContext {
 }
 
 pub type PendingDownloadOpen = DownloaderContext;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DashTrack {
-    pub url: String,
-    pub width: u32,
-    pub height: u32,
-    pub bandwidth: u64,
-    pub codecs: String,
-    pub is_audio: bool,
-}
 
 #[derive(Default)]
 pub struct DownloaderProbeState {

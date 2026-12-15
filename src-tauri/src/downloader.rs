@@ -5,9 +5,8 @@
 use std::{
     collections::HashSet,
     env,
-    ffi::OsStr,
     fs,
-    io::{Read, Seek, SeekFrom, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
@@ -31,16 +30,13 @@ mod operations;
 pub use operations::*;
 mod metadata;
 pub use metadata::*;
-mod ffmpeg;
-use ffmpeg::read_file_head;
-pub use ffmpeg::*;
 mod inspect;
 pub use inspect::*;
 mod storage;
 pub use storage::*;
 use storage::{
-    collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_with_fallbacks,
-    media_extension, select_fallback_audio, target_path_in_downloads, validate_or_remove_mp4,
+    collect_item_fallback_candidates, fetch_media_with_fallbacks, media_extension,
+    target_path_in_downloads, validate_or_remove_mp4,
 };
 mod transport;
 pub use transport::*;
@@ -51,6 +47,12 @@ mod models;
 pub use models::*;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+pub(super) fn read_file_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> { let mut f=fs::File::open(path).map_err(|e|e.to_string())?; let mut b=vec![0;max_bytes]; let n=f.read(&mut b).map_err(|e|e.to_string())?; b.truncate(n); Ok(b) }
+pub fn looks_like_html_error(b: &[u8]) -> bool { let s=String::from_utf8_lossy(b).trim_start().to_ascii_lowercase(); s.starts_with("<!doctype") || s.starts_with("<html") || s.starts_with("<head") || s.starts_with("<?xml") }
+pub fn is_valid_mp4_header(b: &[u8]) -> bool { b.len()>=8 && &b[4..8]==b"ftyp" }
+pub fn is_valid_download_video_header(b: &[u8], _allow_webm: bool) -> bool { !looks_like_html_error(b) && is_valid_mp4_header(b) }
+pub fn is_valid_image_header(b: &[u8]) -> bool { !looks_like_html_error(b) && ((b.len()>=3 && b[..3]==[0xff,0xd8,0xff]) || (b.len()>=12 && &b[..4]==b"RIFF" && &b[8..12]==b"WEBP") || (b.len()>=8 && &b[..8]==b"\x89PNG\r\n\x1a\n") || (b.len()>=12 && &b[4..8]==b"ftyp" && (&b[8..12]==b"avif" || &b[8..12]==b"avis"))) }
+
 
 /// Live byte-progress sink for the downloader window. Registered by
 /// `download_post_selection` for single-file modes;
@@ -111,7 +113,7 @@ fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
 const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
-/// Hide child console windows on Windows when spawning `curl.exe` or `ffmpeg.exe`.
+/// Hide child console windows on Windows when spawning curl.exe.
 pub fn apply_no_window(cmd: &mut Command) {
     #[cfg(windows)]
     {

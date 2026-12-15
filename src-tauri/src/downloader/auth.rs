@@ -25,19 +25,18 @@ pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
 /// `tt_chain_token`. Forward only this narrowly-scoped token to allowlisted
 /// TikTok media hosts; never send sessionid/sid_tt or the full app cookie jar.
 pub(super) fn tiktok_media_cookie_header(raw: Option<&str>) -> Option<String> {
-    let raw = raw?;
-    for part in raw.split(';') {
-        let Some((name, value)) = part.trim().split_once('=') else {
-            continue;
-        };
-        if name.trim().eq_ignore_ascii_case("tt_chain_token") {
+    let mut allowed = Vec::new();
+    for part in raw?.split(';') {
+        let Some((name, value)) = part.trim().split_once('=') else { continue; };
+        let name = name.trim().to_ascii_lowercase();
+        if matches!(name.as_str(), "tt_chain_token" | "ttwid") {
             let value = strip_ctl_chars(value).trim().to_string();
-            if !value.is_empty() {
-                return Some(format!("tt_chain_token={value}"));
+            if !value.is_empty() && !allowed.iter().any(|entry: &String| entry.starts_with(&format!("{name}="))) {
+                allowed.push(format!("{name}={value}"));
             }
         }
     }
-    None
+    (!allowed.is_empty()).then(|| allowed.join("; "))
 }
 
 pub fn tiktok_auth_cookies(app: &AppHandle, main_window_label: &str) -> Option<String> {
@@ -75,7 +74,7 @@ mod media_cookie_tests {
         );
         assert_eq!(
             tiktok_media_cookie_header(raw).as_deref(),
-            Some("tt_chain_token=media-token%3Aabc")
+            Some("tt_chain_token=media-token%3Aabc; ttwid=device")
         );
     }
 

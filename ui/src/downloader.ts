@@ -26,8 +26,6 @@
   const saveCaptionBtn = requiredElement<HTMLButtonElement>("save-caption-btn");
   const downloadSelectedBtn = requiredElement<HTMLButtonElement>("download-selected-btn");
   const downloadSelectedLabel = requiredElement<HTMLSpanElement>("download-selected-label");
-  const downloadAudioBtn = requiredElement<HTMLButtonElement>("download-audio-btn");
-  const downloadAudioLabel = requiredElement<HTMLSpanElement>("download-audio-label");
   const downloadBundleBtn = requiredElement<HTMLButtonElement>("download-bundle-btn");
   const downloadBundleLabel = requiredElement<HTMLSpanElement>("download-bundle-label");
   const actionsGrid = document.querySelector<HTMLElement>(".actions-grid");
@@ -52,7 +50,7 @@
   const previewZoomResetBtn = requiredElement<HTMLButtonElement>("preview-zoom-reset-btn");
   const outputNamePreview = requiredElement<HTMLSpanElement>("output-name-preview");
   const copyStemBtn = requiredElement<HTMLButtonElement>("copy-stem-btn");
-  const audioSpecPreview = requiredElement<HTMLSpanElement>("audio-spec-preview");
+  const formatSpecPreview = requiredElement<HTMLSpanElement>("format-spec-preview");
 
   const isMac = /mac/i.test(
     navigator.platform || navigator.userAgent || ""
@@ -114,21 +112,6 @@
     "snssdk.com",
     "amemv.com"
   ];
-
-  function isDirectAudioUrl(raw: string | null | undefined): boolean {
-    if (!raw) return false;
-    try {
-      const url = new URL(raw);
-      const trustedHost = TIKTOK_MEDIA_HOST_SUFFIXES.some(
-        suffix => url.hostname === suffix || url.hostname.endsWith("." + suffix)
-      );
-      return url.protocol === "https:"
-        && trustedHost
-        && /\\.(m4a|m4a)$/i.test(url.pathname);
-    } catch {
-      return false;
-    }
-  }
 
   function formatBytes(n: number) {
     if (!Number.isFinite(n) || n < 0) return "0 B";
@@ -199,7 +182,7 @@
       : new Date().toISOString().slice(0, 10).replace(/\D+/g, "");
     const idPart = post.videoId || "post";
     const fmt = selectedFormatForItem(item);
-    const ext = fmt?.ext || (item.kind === "image" ? "jpg" : item.kind === "gif" ? "gif" : "mp4");
+    const ext = fmt?.ext || (item.kind === "image" ? "jpg" : "mp4");
     const total = post.items?.length || 0;
     const slideNum = total >= 10 ? String(slideIndex + 1).padStart(2, "0") : String(slideIndex + 1);
     const suffix = total > 1 ? `-slide-${slideNum}` : "";
@@ -220,38 +203,23 @@
     return item.formats.find(f => f.id === formatSelect.value) || item.formats[0] || null;
   }
 
-  // Badge text over the preview: "GIF" / "MP4" / image ext, prefixed with the
-  // slide position ("2 / 5 JPG") for multi-item posts.
+  // Preview badge shows MP4 or the original image extension.
   function previewTagText(item: TikTokLyteMediaItem, slideIndex: number): string {
     const fmt = selectedFormatForItem(item);
-    const kindTag = fmt?.ext === "gif" || item.kind === "gif"
-      ? "GIF"
-      : item.kind === "video"
-        ? "MP4"
-        : (fmt?.ext || "JPG").toUpperCase();
+    const kindTag = item.kind === "video" ? "MP4" : (fmt?.ext || "JPG").toUpperCase();
     const postItemCount = currentPost?.items.length ?? 0;
     return postItemCount > 1 ? `${slideIndex + 1} / ${postItemCount} ${kindTag}` : kindTag;
   }
 
-  function updateAudioAndFormatSpec(item: TikTokLyteMediaItem | null) {
-    if (!audioSpecPreview || !item) return;
+  function updateFormatSpec(item: TikTokLyteMediaItem | null) {
+    if (!formatSpecPreview || !item) return;
     const fmt = selectedFormatForItem(item);
-    const dims = fmt?.width && fmt?.height ? `${fmt.width}\u00d7${fmt.height}` : "";
-    if (fmt?.ext === "gif" || item.kind === "gif") {
-      const desc = fmt?.ext === "gif" ? "GIF động (FFmpeg)" : "Video MP4 lặp";
-      audioSpecPreview.textContent = dims ? `${dims} (${desc})` : desc;
-    } else if (item.kind === "video") {
-      const codec = fmt?.codecs ? fmt.codecs.toUpperCase() : "";
-      const bitrate = fmt && fmt.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
-      const meta = [codec, bitrate].filter(Boolean).join(" \u00b7 ")
-        || (currentPost?.ffmpegAvailable ? "AAC 192 kbps \u00b7 MP4 / M4A" : "Luồng MP4");
-      audioSpecPreview.textContent = dims ? `${dims} (${meta})` : meta;
-    } else {
-      audioSpecPreview.textContent = dims ? `${dims} Ảnh tĩnh` : "Ảnh ở độ phân giải gốc";
-    }
-    if (outputNamePreview) {
-      outputNamePreview.textContent = formatOutputPattern(currentPost, item, currentSlideIndex());
-    }
+    const dims = fmt && fmt.width && fmt.height ? String(fmt.width) + "×" + String(fmt.height) : "";
+    const codec = fmt && fmt.codecs ? fmt.codecs.toUpperCase() : "";
+    const bitrate = fmt && fmt.bandwidth >= 1000 ? String(Math.round(fmt.bandwidth / 1000)) + " kbps" : "";
+    const description = item.kind === "video" ? ([codec, bitrate].filter(Boolean).join(" · ") || "Video MP4") : "Ảnh tĩnh";
+    formatSpecPreview.textContent = dims ? dims + " (" + description + ")" : description;
+    if (outputNamePreview) outputNamePreview.textContent = formatOutputPattern(currentPost, item, currentSlideIndex());
   }
 
   function setBusy(nextBusy: boolean, labelMode = "") {
@@ -286,7 +254,7 @@
     const hasPost = Boolean(currentPost && Array.isArray(items) && items.length);
     const slideIdx = currentSlideIndex();
     const hasAnyVideo = hasPost && items.some(item => item.kind === "video");
-    const isImageOnlyPost = Boolean(hasPost && !items.some(item => item.kind === "video" || item.kind === "gif"));
+    const isImageOnlyPost = Boolean(hasPost && !items.some(item => item.kind === "video" || false));
 
     slideSelect.disabled = busy || !hasPost;
     formatSelect.disabled = busy || !hasPost;
@@ -297,26 +265,6 @@
     if (actionsGrid) {
       if (!hasAnyVideo) actionsGrid.setAttribute("data-image-only", "1");
       else actionsGrid.removeAttribute("data-image-only");
-    }
-    if (downloadAudioBtn) {
-      const hasAudioSource = hasAnyVideo
-        || Boolean(currentPost?.musicUrl)
-        || items.some(item => item.formats.some(format => Boolean(format.audioUrl)));
-      const directAudio = isDirectAudioUrl(currentPost?.musicUrl)
-        || items.some(item => item.formats.some(format => isDirectAudioUrl(format.audioUrl)));
-      const canDownloadAudio = Boolean(currentPost?.ffmpegAvailable || directAudio);
-      // Keep the action visible for every inspected post so users can see
-      // why audio export is unavailable instead of silently losing the button.
-      downloadAudioBtn.hidden = !currentPost;
-      downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
-      downloadAudioLabel.textContent = "Tải nhạc (M4A)";
-      downloadAudioBtn.title = !hasAudioSource
-        ? "Không tìm thấy nguồn âm thanh trong bài đăng TikTok này"
-        : !canDownloadAudio
-          ? "Cần FFmpeg để trích xuất từ video; luồng M4A trực tiếp không cần FFmpeg"
-          : directAudio && !currentPost?.ffmpegAvailable
-            ? "Lưu luồng âm thanh M4A gốc từ TikTok mà không cần FFmpeg"
-            : "Trích xuất âm thanh và lưu M4A (AAC 192 kbps) bằng FFmpeg";
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
@@ -427,7 +375,7 @@
       previewTag.hidden = true;
       setPreviewEmptyMessage("Bản xem trước sẽ tự động tải khi phân tích", "idle");
       if (outputNamePreview) outputNamePreview.textContent = "username-YYYYMMDD-videoId.mp4";
-      if (audioSpecPreview) audioSpecPreview.textContent = "Độ phân giải gốc";
+      if (formatSpecPreview) formatSpecPreview.textContent = "Độ phân giải gốc";
       return;
     }
 
@@ -476,7 +424,7 @@
       setPreviewEmptyMessage("Không có bản xem trước. Các định dạng đã sẵn sàng để lưu.", "unavailable");
     }
 
-    updateAudioAndFormatSpec(item);
+    updateFormatSpec(item);
   }
 
   function setPrimaryDownloadLabel(text: string) {
@@ -525,7 +473,7 @@
       num.className = "slide-strip__num";
       num.textContent = String(idx + 1);
       btn.appendChild(num);
-      if (item.kind === "video" || item.kind === "gif") {
+      if (item.kind === "video" || false) {
         const badge = document.createElement("span");
         badge.className = "slide-strip__video";
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -577,7 +525,7 @@
   function formatReadyStatus(post: TikTokLyteInspectedPost, slideIndex: number) {
     const items = post?.items || [];
     const total = items.length;
-    const videoCount = items.filter(i => i.kind === "video" || i.kind === "gif").length;
+    const videoCount = items.filter(i => i.kind === "video" || false).length;
     const itemNum = slideIndex + 1;
     if (videoCount === 0 && total > 1) {
       return `Đã sẵn sàng: tìm thấy ${total} ảnh trong bộ ảnh. Đang xem ảnh ${itemNum}.`;
@@ -588,19 +536,15 @@
     if (total > 1) {
       return `Đã sẵn sàng: phát hiện ${total} mục nội dung. Đang xem mục ${itemNum}.`;
     }
-    return items[0].kind === "gif"
-      ? "Đã sẵn sàng: phát hiện GIF động."
-      : "Đã sẵn sàng: phát hiện luồng video.";
+    return "Đã sẵn sàng: phát hiện luồng video MP4.";
   }
 
   function updatePrimaryButtonForSelection(item: TikTokLyteMediaItem, slideIndex: number) {
     const totalSlides = currentPost?.items?.length || 0;
     const fmt = selectedFormatForItem(item);
-    const ext = fmt?.ext || (item.kind === "image" ? "jpg" : item.kind === "gif" ? "gif" : "mp4");
+    const ext = fmt?.ext || (item.kind === "image" ? "jpg" : "mp4");
     if (totalSlides > 1) {
       setPrimaryDownloadLabel(`Tải mục ${slideIndex + 1} (.${ext})`);
-    } else if (ext === "gif" || item.kind === "gif") {
-      setPrimaryDownloadLabel(`Tải GIF (.${ext})`);
     } else if (item.kind === "video") {
       setPrimaryDownloadLabel(`Tải video (.${ext})`);
     } else {
@@ -664,10 +608,8 @@
       updateUrlControls();
     }
     renderMetaChips(post);
-    engineBadge.textContent = post.ffmpegAvailable
-      ? "FFmpeg đã sẵn sàng xử lý âm thanh và GIF"
-      : "MP4 trực tiếp";
-    engineBadge.setAttribute("data-ready", post.ffmpegAvailable ? "ffmpeg" : "progressive");
+    engineBadge.textContent = "MP4 trực tiếp";
+    engineBadge.setAttribute("data-ready", "progressive");
     captionInput.value = post.caption || "";
 
     slideSelect.replaceChildren();
@@ -675,7 +617,7 @@
     post.items.forEach((item, idx) => {
       const opt = document.createElement("option");
       opt.value = String(idx);
-      const kindLabel = item.kind === "gif" ? "GIF" : item.kind === "video" ? "Video" : "Ảnh";
+      const kindLabel = item.kind === "video" ? "Video MP4" : "Ảnh";
       opt.textContent = total > 1
         ? `Mục ${idx + 1} / ${total} (${kindLabel})`
         : `Mục 1 (${kindLabel})`;
@@ -936,7 +878,7 @@
       const idx = currentSlideIndex();
       if (previewTag) previewTag.textContent = previewTagText(item, idx);
       updatePrimaryButtonForSelection(item, idx);
-      updateAudioAndFormatSpec(item);
+      updateFormatSpec(item);
     }
   });
 
@@ -976,7 +918,6 @@
       postUrl: urlInput.value.trim(),
       createdAt: "",
       caption: captionInput.value,
-      ffmpegAvailable: false,
       items: []
     };
     setBusy(true, "save");
@@ -997,31 +938,17 @@
     }
   });
 
-  async function runDownload(mode: "single" | "audio" | "bundle") {
+  async function runDownload(mode: "single" | "bundle") {
     if (busy || !currentPost) return;
     const itemIndex = currentSlideIndex();
     const formatId = formatSelect.value || null;
     activeDownloadMode = mode;
     setBusy(true, "download");
-    if (mode === "audio") {
-      const directAudio = !currentPost.ffmpegAvailable && (
-        isDirectAudioUrl(currentPost.musicUrl)
-        || currentPost.items.some(item => item.formats.some(format => isDirectAudioUrl(format.audioUrl)))
-      );
-      setStatus(directAudio
-        ? "Đang tải luồng âm thanh gốc (M4A) vào Tải xuống/TikTok-Lyte..."
-        : "Đang trích xuất âm thanh và lưu M4A (AAC 192 kbps) vào Tải xuống/TikTok-Lyte...");
-    } else if (mode === "bundle") {
+    if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
       setStatus(`Đang lưu toàn bộ bài đăng (0/${currentPost.items.length} mục)...`);
     } else {
-      const item = currentSlideItem();
-      const fmt = selectedFormatForItem(item);
-      if (fmt?.ext === "gif") {
-        setStatus("Đang chuyển video thành GIF động bằng FFmpeg...");
-      } else {
-        setStatus("Đang tải nội dung đã chọn vào Tải xuống/TikTok-Lyte...");
-      }
+      setStatus("Đang tải nội dung đã chọn vào Tải xuống/TikTok-Lyte...");
     }
     try {
       // Rust owns the single 403 recovery attempt: it requests a fresh
@@ -1035,7 +962,8 @@
         itemIndex: downloadItemIndex,
         formatId: downloadFormatId,
         mode,
-        customCaption: captionInput.value
+        customCaption: captionInput.value,
+        userAgent: navigator.userAgent
       });
       if (mode === "bundle") {
         setProgress(downloadPost.items.length, downloadPost.items.length);
@@ -1056,9 +984,6 @@
   }
 
   downloadSelectedBtn.addEventListener("click", () => runDownload("single"));
-  if (downloadAudioBtn) {
-    downloadAudioBtn.addEventListener("click", () => runDownload("audio"));
-  }
   downloadBundleBtn.addEventListener("click", () => runDownload("bundle"));
 
   const tauriEvent = window.__TAURI__?.event;

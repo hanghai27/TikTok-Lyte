@@ -9,15 +9,13 @@ declare global {
     bandwidth: number;
     codecs: string;
     ext: string;
-    requiresMux: boolean;
     videoUrl: string;
-    audioUrl: string | null;
     fallbackUrls: string[];
   }
 
   interface TikTokLyteMediaItem {
     index: number;
-    kind: "video" | "image" | "gif" | string;
+    kind: "video" | "image" | string;
     thumbnailUrl: string | null;
     formats: TikTokLyteMediaFormat[];
   }
@@ -32,7 +30,6 @@ declare global {
     musicTitle: string | null;
     musicAuthor: string | null;
     musicUrl: string | null;
-    ffmpegAvailable: boolean;
     items: TikTokLyteMediaItem[];
   }
 

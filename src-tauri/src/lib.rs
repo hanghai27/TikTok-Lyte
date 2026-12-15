@@ -1104,6 +1104,7 @@ async fn download_post_selection(
     format_id: Option<String>,
     mode: String,
     custom_caption: Option<String>,
+    user_agent: Option<String>,
 ) -> Result<downloader::DownloadOutcome, String> {
     let cookie_header = downloader::tiktok_auth_cookies(&app, MAIN_WINDOW_LABEL);
     let post_url = post.post_url.clone();
@@ -1115,6 +1116,7 @@ async fn download_post_selection(
         mode.clone(),
         custom_caption.clone(),
         cookie_header.clone(),
+        user_agent.clone(),
         Some(DOWNLOADER_WINDOW_LABEL),
     )
     .await;
@@ -1153,6 +1155,7 @@ async fn download_post_selection(
                 mode,
                 custom_caption,
                 refreshed_cookie_header,
+                user_agent,
                 Some(DOWNLOADER_WINDOW_LABEL),
             )
             .await
@@ -1168,7 +1171,7 @@ async fn download_post_selection(
 
 // ---- TikTok-Lyte additions: settings, sync, updater ------------------------
 // Media downloading is handled exclusively by downloader.rs (curl-based,
-// ffmpeg post-processing, HLS/image support) — no parallel download path.
+// direct MP4 and original-image support) — no parallel download path.
 
 #[tauri::command]
 fn settings_get(state: tauri::State<settings::SettingsState>) -> serde_json::Value {

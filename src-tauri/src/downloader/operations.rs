@@ -1,24 +1,8 @@
 use super::*;
 
 /// Pick the format for an item: explicit `format_id` first, then the first
-/// non-GIF format when `prefer_non_gif`, finally `formats.first()`.
-/// `format_id = None` + `prefer_non_gif = true` reproduces the bundle's
-/// "any non-GIF format" selection for items the user did not pick.
-fn pick_item_format<'a>(
-    item: &'a MediaItem,
-    format_id: Option<&str>,
-    prefer_non_gif: bool,
-) -> Option<&'a MediaFormat> {
-    format_id
-        .and_then(|id| item.formats.iter().find(|f| f.id == id))
-        .or_else(|| {
-            if prefer_non_gif {
-                item.formats.iter().find(|f| f.ext != "gif")
-            } else {
-                None
-            }
-        })
-        .or_else(|| item.formats.first())
+fn pick_item_format<'a>(item: &'a MediaItem, format_id: Option<&str>) -> Option<&'a MediaFormat> {
+    format_id.and_then(|id| item.formats.iter().find(|f| f.id == id)).or_else(|| item.formats.first())
 }
 
 /// Return the requested item, falling back to the first item when the index is stale.
@@ -32,22 +16,8 @@ fn item_file_stem(post: &InspectedPost, item: &MediaItem) -> String {
     item_slide_stem(&base, item.index, post.items.len())
 }
 
-/// `(effective_kind, target_ext)`: a GIF format always exports `.gif`, video
-/// items save as `.mp4`, everything else keeps the format's own extension.
 fn media_kind_and_ext(item: &MediaItem, fmt: &MediaFormat) -> (String, String) {
-    let kind = if fmt.ext == "gif" {
-        "gif".to_string()
-    } else {
-        item.kind.clone()
-    };
-    let ext = if kind == "gif" {
-        "gif".to_string()
-    } else if kind == "video" {
-        "mp4".to_string()
-    } else {
-        fmt.ext.clone()
-    };
-    (kind, ext)
+    (item.kind.clone(), if item.kind == "video" { "mp4".into() } else { fmt.ext.clone() })
 }
 
 /// Save raw bytes (video/image/text/json) into `Downloads/TikTok-Lyte/` with atomic write and byte validation.
@@ -73,22 +43,11 @@ async fn save_media_bytes(
 
     tokio::task::spawn_blocking(move || -> Result<String, String> {
         if media_type.eq_ignore_ascii_case("video") {
-            let ffmpeg = find_ffmpeg_binary();
-            if !is_valid_download_video_header(&data, ffmpeg.is_some()) {
-                return Err(
-                    "Video tải xuống chỉ là một đoạn nội dung hoặc luồng không hợp lệ, không phải tệp MP4 hoàn chỉnh."
-                        .to_string(),
-                );
+            if !is_valid_download_video_header(&data, false) {
+                return Err("Dữ liệu tải xuống không phải MP4 hợp lệ.".to_string());
             }
-            let temp_path =
-                write_bytes_to_temp_near(&target_path, "vbytes", "bin", &data)?;
-            let res = if let Some(ref ff) = ffmpeg {
-                normalize_video_mp4(ff, &temp_path, None, &target_path).map(|_| ())
-            } else {
-                replace_file_atomically(&temp_path, &target_path)
-            };
-            let _ = fs::remove_file(&temp_path);
-            res?;
+            let temp_path = write_bytes_to_temp_near(&target_path, "vbytes", "mp4", &data)?;
+            replace_file_atomically(&temp_path, &target_path)?;
             validate_or_remove_mp4(&target_path)?;
             return Ok(target_path.to_string_lossy().into_owned());
         }
@@ -101,10 +60,8 @@ async fn save_media_bytes(
             }
             let temp_path =
                 write_bytes_to_temp_near(&target_path, "ibytes", "tmp", &data)?;
-            let res = normalize_image_file(find_ffmpeg_binary().as_deref(), &temp_path, &target_path);
-            let _ = fs::remove_file(&temp_path);
-            let final_path = res?;
-            return Ok(final_path.to_string_lossy().into_owned());
+            replace_file_atomically(&temp_path, &target_path)?;
+            return Ok(target_path.to_string_lossy().into_owned());
         }
         let temp_path = write_bytes_to_temp_near(&target_path, "bytes", ext, &data)?;
         replace_file_atomically(&temp_path, &target_path)?;
@@ -144,7 +101,7 @@ pub async fn save_caption_file(
     .await
 }
 
-/// Execute a user selection from the Downloader window (`single`, `audio`, `gif`, `caption`/`text`, or `bundle`).
+/// Execute a user selection: MP4/image, caption, or full-post bundle.
 #[allow(clippy::too_many_arguments)]
 pub async fn download_post_selection(
     app: &AppHandle,
@@ -154,6 +111,7 @@ pub async fn download_post_selection(
     mode: String,
     custom_caption: Option<String>,
     cookie_header: Option<String>,
+    user_agent: Option<String>,
     downloader_window_label: Option<&str>,
 ) -> Result<DownloadOutcome, String> {
     let mut final_post = post;
@@ -171,163 +129,29 @@ pub async fn download_post_selection(
         });
     }
 
-    if final_post.items.is_empty() && !mode.eq_ignore_ascii_case("audio") {
+    if final_post.items.is_empty() {
         return Err(
             "Không tìm thấy video hoặc hình ảnh có thể tải xuống trong bài đăng này.".to_string(),
         );
     }
 
-    // Byte-level download progress for single-file modes (single/audio/gif).
-    // Bundle mode keeps its per-item counter — parallel curls would interleave
-    // byte counts into nonsense. RAII guard clears the sink on every return.
-    let _progress_guard = if mode.eq_ignore_ascii_case("bundle") {
-        None
-    } else {
-        Some(ProgressSinkGuard::register(
-            app,
-            downloader_window_label.unwrap_or("downloader"),
-        ))
+    // Bundle mode tracks progress per item; other modes report byte progress.
+    let _progress_guard = if mode.eq_ignore_ascii_case("bundle") { None } else {
+        Some(ProgressSinkGuard::register(app, downloader_window_label.unwrap_or("downloader")))
     };
-
-    let referer = if is_safe_http_url(&final_post.post_url) {
-        final_post.post_url.clone()
-    } else {
-        "https://www.tiktok.com/".to_string()
-    };
-    let ua = DEFAULT_UA.to_string();
-
-    if mode.eq_ignore_ascii_case("audio") {
-        let item_opt = selected_item(&final_post, item_index);
-        let chosen_opt =
-            item_opt.and_then(|item| pick_item_format(item, format_id.as_deref(), true));
-        let video_url = item_opt
-            .filter(|i| i.kind == "video")
-            .and_then(|_| chosen_opt.map(|c| c.video_url.clone()));
-        let ffmpeg_available = find_ffmpeg_binary().is_some();
-        let music_url = final_post.music_url.clone();
-        // When FFmpeg is absent, prefer a direct M4A URL from inspected formats.
-        let direct_audio_candidate = if !ffmpeg_available {
-            item_opt.and_then(|item| {
-                item.formats.iter().find_map(|format| {
-                    format
-                        .audio_url
-                        .as_deref()
-                        .filter(|url| is_direct_audio_url(url))
-                        .map(str::to_string)
-                })
-            })
-        } else {
-            None
-        };
-        let audio_candidate = direct_audio_candidate
-            .or_else(|| chosen_opt.and_then(|c| c.audio_url.clone()))
-            .or_else(|| item_opt.and_then(|i| i.formats.iter().find_map(|f| f.audio_url.clone())));
-        if video_url.is_none() && audio_candidate.is_none() && music_url.is_none() {
-            return Err("Không tìm thấy luồng âm thanh hoặc video để tải nhạc.".to_string());
-        }
-        // Keep direct TikTok audio in its native container without FFmpeg.
-        let audio_extension = if !ffmpeg_available {
-            audio_candidate
-                .as_deref()
-                .filter(|url| direct_audio_extension(url).is_some())
-                .or_else(|| {
-                    music_url
-                        .as_deref()
-                        .filter(|url| direct_audio_extension(url).is_some())
-                })
-                .and_then(direct_audio_extension)
-                .unwrap_or("m4a")
-        } else {
-            "m4a"
-        };
-        let base_stem = build_source_filename_stem(
-            &final_post.username,
-            &final_post.created_at,
-            &final_post.video_id,
-        );
-        let stem = match item_opt {
-            Some(it) => item_slide_stem(&base_stem, it.index, final_post.items.len()),
-            None => base_stem,
-        };
-        let target_path = target_path_in_downloads(app, audio_extension, None, Some(&stem), false)?;
-        let target_str = target_path.to_string_lossy().into_owned();
-        tokio::task::spawn_blocking(move || {
-            fetch_audio_only_to_path(
-                video_url.as_deref(),
-                audio_candidate.as_deref(),
-                music_url.as_deref(),
-                &referer,
-                &ua,
-                cookie_header.as_deref(),
-                &target_path,
-            )
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-
-        return Ok(DownloadOutcome {
-            saved_paths: vec![target_str],
-            caption_path: None,
-            metadata_path: None,
-            subfolder: None,
-            warning: None,
-        });
-    }
-
-    if mode.eq_ignore_ascii_case("gif") {
-        let item = selected_item(&final_post, item_index)
-            .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
-        if item.kind != "video" && item.kind != "gif" {
-            return Err("Chỉ có thể xuất GIF động từ nội dung video.".to_string());
-        }
-        let chosen = pick_item_format(item, format_id.as_deref(), true)
-            .ok_or_else(|| "Không có định dạng video phù hợp để xuất GIF.".to_string())?;
-        let stem = item_file_stem(&final_post, item);
-        let target_path = target_path_in_downloads(app, "gif", None, Some(&stem), false)?;
-        let video_url = chosen.video_url.clone();
-        let fallback_candidates = collect_item_fallback_candidates(item, &video_url);
-        let (final_path, warning) = tokio::task::spawn_blocking(move || {
-            fetch_media_with_fallbacks(
-                &video_url,
-                &fallback_candidates,
-                "gif",
-                "gif",
-                None,
-                None,
-                &referer,
-                &ua,
-                cookie_header.as_deref(),
-                &target_path,
-            )
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-
-        return Ok(DownloadOutcome {
-            saved_paths: vec![final_path.to_string_lossy().into_owned()],
-            caption_path: None,
-            metadata_path: None,
-            subfolder: None,
-            warning,
-        });
-    }
+    let referer = "https://www.tiktok.com/".to_string();
+    let ua = user_agent.filter(|value| !value.trim().is_empty()).unwrap_or_else(|| DEFAULT_UA.to_string());
 
     if mode.eq_ignore_ascii_case("single") {
         let item = selected_item(&final_post, item_index)
             .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
-        let chosen = pick_item_format(item, format_id.as_deref(), false)
+        let chosen = pick_item_format(item, format_id.as_deref())
             .ok_or_else(|| "Không có định dạng tải xuống phù hợp cho mục này.".to_string())?;
 
         let stem = item_file_stem(&final_post, item);
         let (effective_kind, target_ext) = media_kind_and_ext(item, chosen);
         let target_path = target_path_in_downloads(app, &target_ext, None, Some(&stem), false)?;
         let video_url = chosen.video_url.clone();
-        let audio_url = chosen.audio_url.clone();
-        let fallback_audio = select_fallback_audio(
-            &item.formats,
-            audio_url.as_deref(),
-            final_post.music_url.as_deref(),
-        );
         let fallback_candidates = collect_item_fallback_candidates(item, &video_url);
         let ext_owned = target_ext;
         let (final_path, warning) = tokio::task::spawn_blocking(move || {
@@ -336,8 +160,6 @@ pub async fn download_post_selection(
                 &fallback_candidates,
                 &effective_kind,
                 &ext_owned,
-                audio_url.as_deref(),
-                fallback_audio.as_deref(),
                 &referer,
                 &ua,
                 cookie_header.as_deref(),
@@ -382,11 +204,11 @@ pub async fn download_post_selection(
     let mut completed_items = 0usize;
     for (idx, item) in final_post.items.iter().enumerate() {
         // The user-picked item honors `format_id` (same rule as `single`);
-        // every other item takes the first non-GIF format.
+        // every other item takes its first available format.
         let chosen = if idx == item_index {
-            pick_item_format(item, format_id.as_deref(), false)
+            pick_item_format(item, format_id.as_deref())
         } else {
-            pick_item_format(item, None, true)
+            pick_item_format(item, None)
         };
         let Some(fmt) = chosen else {
             completed_items += 1;
@@ -398,12 +220,6 @@ pub async fn download_post_selection(
         let target_path =
             target_path_in_downloads(app, &target_ext, Some(&subfolder), Some(&stem), false)?;
         let v_url = fmt.video_url.clone();
-        let a_url = fmt.audio_url.clone();
-        let fb_audio = select_fallback_audio(
-            &item.formats,
-            a_url.as_deref(),
-            final_post.music_url.as_deref(),
-        );
         let fallback_candidates = collect_item_fallback_candidates(item, &v_url);
         let ext_owned = target_ext;
         let ref_clone = referer.clone();
@@ -424,8 +240,6 @@ pub async fn download_post_selection(
                 &fallback_candidates,
                 &effective_kind,
                 &ext_owned,
-                a_url.as_deref(),
-                fb_audio.as_deref(),
                 &ref_clone,
                 &ua_clone,
                 cookie_clone.as_deref(),

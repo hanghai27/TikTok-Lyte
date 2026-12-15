@@ -3,31 +3,17 @@ use super::*;
 fn extract_post_from_html(
     html: &str,
     hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
 ) -> Option<InspectedPost> {
-    extract_post_from_html_with_user(html, hint, None, has_ffmpeg)
+    extract_post_from_html_with_user(html, hint, None, legacy_flag)
 }
 
 fn extract_post_from_json_text(
     raw: &str,
     hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
 ) -> Option<InspectedPost> {
-    extract_post_from_json_text_with_user(raw, hint, None, has_ffmpeg)
-}
-
-#[test]
-fn accepts_only_direct_tiktok_m4a_audio_urls() {
-    assert!(is_direct_audio_url(
-        "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.m4a?x-expires=123"
-    ));
-    assert!(!is_direct_audio_url("https://evil.example/track.m4a"));
-    assert!(!is_direct_audio_url(
-        "http://sf16-ies-music-va.tiktokcdn.com/obj/music/track.m4a"
-    ));
-    assert!(!is_direct_audio_url(
-        "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.m4a"
-    ));
+    extract_post_from_json_text_with_user(raw, hint, None, legacy_flag)
 }
 
 #[test]
@@ -102,35 +88,6 @@ fn enforces_tiktok_host_boundaries_and_userinfo_bypass_protection() {
 }
 
 #[test]
-fn strips_mse_range_params_and_parses_dash_manifest() {
-    let stripped = strip_media_range_params(
-        "https://v16-webapp-prime.tiktok.com/v/clip.mp4?x-expires=999&amp;bytestart=0&amp;byteend=512000&range=0-100",
-    );
-    assert_eq!(
-        stripped,
-        "https://v16-webapp-prime.tiktok.com/v/clip.mp4?x-expires=999"
-    );
-
-    let xml = r#"<MPD><Period>
-      <AdaptationSet mimeType="video/mp4">
-        <Representation codecs="av01.0.08M.08" bandwidth="3800000" width="1080" height="1920"><BaseURL>https://v16-webapp-prime.tiktok.com/v/av1.mp4</BaseURL></Representation>
-        <Representation codecs="avc1.64002a" bandwidth="2200000" width="1080" height="1920"><BaseURL>https://v16-webapp-prime.tiktok.com/v/h264.mp4?bytestart=0&amp;byteend=99</BaseURL></Representation>
-      </AdaptationSet>
-      <AdaptationSet mimeType="audio/mp4">
-        <Representation codecs="opus" bandwidth="192000"><BaseURL>https://v16-webapp-prime.tiktok.com/v/a.opus</BaseURL></Representation>
-        <Representation codecs="mp4a.40.2" bandwidth="128000"><BaseURL>https://v16-webapp-prime.tiktok.com/v/a.m4a</BaseURL></Representation>
-      </AdaptationSet>
-    </Period></MPD>"#;
-    let (videos, audios) = parse_dash_manifest(xml);
-    assert_eq!(videos.len(), 2);
-    assert_eq!(
-        videos[0].url,
-        "https://v16-webapp-prime.tiktok.com/v/h264.mp4"
-    );
-    assert_eq!(audios[0].url, "https://v16-webapp-prime.tiktok.com/v/a.m4a");
-}
-
-#[test]
 fn extracts_universal_rehydration_video_sorting_h264_and_music() {
     let html = r#"<html><body><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{
       "__DEFAULT_SCOPE__": {
@@ -191,7 +148,6 @@ fn extracts_universal_rehydration_video_sorting_h264_and_music() {
         post.items[0].formats[0].fallback_urls,
         vec!["https://v19-webapp-prime.tiktok.com/v/h264_1080_mirror.mp4"]
     );
-    assert!(post.items[0].formats.iter().any(|f| f.ext == "gif"));
 }
 
 #[test]
@@ -358,61 +314,14 @@ fn sanitizes_windows_reserved_stems_and_escapes_curl_stdin_headers() {
 }
 
 #[test]
-fn validates_magic_bytes_rejects_html_and_detects_mp4_layout() {
+fn validates_mp4_and_image_headers_and_rejects_html() {
     assert!(looks_like_html_error(b"  <!DOCTYPE html><html>403</html>"));
-    assert!(!is_valid_download_video_header(
-        b"<html>denied</html>",
-        true
-    ));
-    assert!(is_valid_download_video_header(
-        b"\x00\x00\x00\x18ftypisom",
-        false
-    ));
-    assert!(!is_valid_download_video_header(
-        &[0x1a, 0x45, 0xdf, 0xa3, 0x9f],
-        false
-    ));
-    assert!(is_valid_download_video_header(
-        &[0x1a, 0x45, 0xdf, 0xa3, 0x9f],
-        true
-    ));
-
-    assert_eq!(
-        detect_image_format(b"\xFF\xD8\xFF\xE0\x00\x10JFIF").map(|f| f.kind),
-        Some(ImageFormatKind::Jpg)
-    );
-    assert_eq!(
-        detect_image_format(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0d").map(|f| f.kind),
-        Some(ImageFormatKind::Png)
-    );
-    assert_eq!(
-        detect_image_format(b"RIFF\x24\x00\x00\x00WEBPVP8L")
-            .map(|f| (f.kind, f.is_lossless_or_alpha)),
-        Some((ImageFormatKind::Webp, true))
-    );
-    assert_eq!(
-        detect_image_format(b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00mif1").map(|f| f.kind),
-        Some(ImageFormatKind::Avif)
-    );
-    assert_eq!(
-        detect_image_format(b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1").map(|f| f.kind),
-        Some(ImageFormatKind::Heic)
-    );
-    assert!(detect_image_format(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isom").is_none());
-    assert!(detect_image_format(b"<!doctype html>").is_none());
-
-    let fast = unique_temp_media_path("tt-layout-fast", "mp4");
-    let mut fast_bytes = Vec::new();
-    fast_bytes.extend_from_slice(&20u32.to_be_bytes());
-    fast_bytes.extend_from_slice(b"ftypisom\x00\x00\x02\x00isom");
-    fast_bytes.extend_from_slice(&8u32.to_be_bytes());
-    fast_bytes.extend_from_slice(b"moov");
-    fast_bytes.extend_from_slice(&8u32.to_be_bytes());
-    fast_bytes.extend_from_slice(b"mdat");
-    fs::write(&fast, &fast_bytes).unwrap();
-    let layout = inspect_mp4_layout(&fast);
-    let _ = fs::remove_file(&fast);
-    assert!(layout.is_mp4 && layout.is_faststart && !layout.is_fragmented);
+    assert!(!is_valid_download_video_header(b"<html>denied</html>", false));
+    assert!(is_valid_download_video_header(b"\x00\x00\x00\x18ftypisom", false));
+    assert!(!is_valid_download_video_header(&[0x1a, 0x45, 0xdf, 0xa3], false));
+    assert!(is_valid_image_header(b"\xFF\xD8\xFF\xE0\x00\x10JFIF"));
+    assert!(is_valid_image_header(b"RIFF\x24\x00\x00\x00WEBPVP8L"));
+    assert!(!is_valid_image_header(b"<!doctype html>"));
 }
 
 #[test]
@@ -441,162 +350,6 @@ fn probe_state_and_cancel_guard_and_atomic_replace_work() {
     assert!(!temp.exists());
     let _ = fs::remove_file(&target);
 }
-
-#[test]
-fn ffmpeg_normalizes_video_extracts_m4a_exports_gif_and_converts_webp() {
-    let Some(ffmpeg) = find_ffmpeg_binary() else {
-        return;
-    };
-    let native = unique_temp_media_path("tt-native", "mp4");
-    let native_out = unique_temp_media_path("tt-native-out", "mp4");
-    let m4a_out = unique_temp_media_path("tt-audio", "m4a");
-    let gif_out = unique_temp_media_path("tt-anim", "gif");
-
-    let mut c1 = Command::new(&ffmpeg);
-    apply_no_window(&mut c1);
-    let s1 = c1
-        .args([
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=blue:s=64x64:d=0.3",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:duration=0.3",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&native)
-        .status()
-        .expect("spawn ffmpeg");
-    assert!(s1.success());
-
-    normalize_video_mp4(&ffmpeg, &native, None, &native_out).expect("passthrough");
-    assert_eq!(fs::read(&native).unwrap(), fs::read(&native_out).unwrap());
-
-    extract_audio_aac_m4a_ffmpeg(&ffmpeg, &native, &m4a_out).expect("extract m4a");
-    let m4a_streams = probe_media_streams(&ffmpeg, &m4a_out);
-    assert!(m4a_streams.video_codec.is_empty());
-    assert_eq!(m4a_streams.audio_state, Mp4AudioState::Aac);
-
-    convert_mp4_to_gif_ffmpeg(&ffmpeg, &native, &gif_out).expect("export gif");
-    assert_eq!(
-        detect_image_format(&fs::read(&gif_out).unwrap()).map(|f| f.kind),
-        Some(ImageFormatKind::Gif)
-    );
-
-    for p in [native, native_out, m4a_out, gif_out] {
-        let _ = fs::remove_file(p);
-    }
-}
-
-#[test]
-fn muxes_video_only_mp4_with_music_url_fallback() {
-    let formats = vec![MediaFormat {
-        id: "v-only".to_string(),
-        label: "720p MP4 HEVC".to_string(),
-        width: 720,
-        height: 1280,
-        bandwidth: 11_000,
-        codecs: "hvc1".to_string(),
-        ext: "mp4".to_string(),
-        requires_mux: false,
-        video_url: "https://example.invalid/video.mp4".to_string(),
-        audio_url: None,
-        fallback_urls: Vec::new(),
-    }];
-    let picked = select_fallback_audio(
-        &formats,
-        None,
-        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.m4a"),
-    );
-    assert_eq!(
-        picked.as_deref(),
-        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.m4a")
-    );
-
-    let Some(ffmpeg) = find_ffmpeg_binary() else {
-        return;
-    };
-    let vid_only = unique_temp_media_path("tt-vidonly", "mp4");
-    let aud_only = unique_temp_media_path("tt-audonly", "m4a");
-    let muxed_out = unique_temp_media_path("tt-muxed", "mp4");
-
-    let mut cv = Command::new(&ffmpeg);
-    apply_no_window(&mut cv);
-    assert!(cv
-        .args([
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=64x64:d=0.3",
-            "-an",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&vid_only)
-        .status()
-        .expect("spawn ffmpeg video")
-        .success());
-
-    let mut ca = Command::new(&ffmpeg);
-    apply_no_window(&mut ca);
-    assert!(ca
-        .args([
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=520:duration=0.3",
-            "-vn",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-        ])
-        .arg(&aud_only)
-        .status()
-        .expect("spawn ffmpeg audio")
-        .success());
-
-    let pre = probe_media_streams(&ffmpeg, &vid_only);
-    assert_eq!(pre.audio_state, Mp4AudioState::Missing);
-
-    let warn = normalize_video_mp4_with_streams(
-        &ffmpeg,
-        &vid_only,
-        Some(&aud_only),
-        &muxed_out,
-        Some(&pre),
-    )
-    .expect("mux fallback audio");
-    assert!(warn.is_none());
-
-    let out_streams = probe_media_streams(&ffmpeg, &muxed_out);
-    assert_eq!(out_streams.video_codec, "h264");
-    assert_eq!(out_streams.audio_state, Mp4AudioState::Aac);
-
-    for p in [vid_only, aud_only, muxed_out] {
-        let _ = fs::remove_file(p);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// allocate_unique_file_path — unique-name suffix + timestamp fallback
-// ---------------------------------------------------------------------------
 
 #[test]
 fn temporary_media_paths_share_generator_and_preserve_visibility() {
@@ -737,9 +490,7 @@ fn media_item_stub() -> MediaItem {
             bandwidth: 1_000_000,
             codecs: String::new(),
             ext: "mp4".to_string(),
-            requires_mux: false,
             video_url: "https://v16-webapp-prime.tiktok.com/v/clip.mp4".to_string(),
-            audio_url: None,
             fallback_urls: Vec::new(),
         }],
     }

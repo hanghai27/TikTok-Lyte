@@ -121,97 +121,6 @@ pub fn video_codec_rank(codecs: &str) -> u8 {
     }
 }
 
-pub fn audio_codec_rank(codecs: &str) -> u8 {
-    let c = codecs.trim().to_ascii_lowercase();
-    if c.is_empty() {
-        return 2;
-    }
-    if c.contains("mp4a") || c.contains("aac") {
-        3
-    } else if c.contains("opus") {
-        0
-    } else {
-        1
-    }
-}
-
-pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
-    if xml.trim().is_empty() || !xml.to_ascii_lowercase().contains("<baseurl") {
-        return (Vec::new(), Vec::new());
-    }
-    let mut videos = Vec::new();
-    let mut audios = Vec::new();
-    let sets = tag_blocks(xml, "AdaptationSet");
-    let containers = if sets.is_empty() { vec![xml] } else { sets };
-
-    for set in containers {
-        let set_head = set.split('>').next().unwrap_or("");
-        let set_mime = read_xml_attr(set_head, "mimeType")
-            .or_else(|| read_xml_attr(set_head, "contentType"))
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-
-        for rep in tag_blocks(set, "Representation") {
-            let rep_head = rep.split('>').next().unwrap_or("");
-            let rep_mime = read_xml_attr(rep_head, "mimeType").unwrap_or_else(|| set_mime.clone());
-            let codecs = read_xml_attr(rep_head, "codecs").unwrap_or_default();
-            let width = read_xml_attr(rep_head, "width")
-                .or_else(|| read_xml_attr(set_head, "width"))
-                .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(0);
-            let height = read_xml_attr(rep_head, "height")
-                .or_else(|| read_xml_attr(set_head, "height"))
-                .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(0);
-            let bandwidth = read_xml_attr(rep_head, "bandwidth")
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
-            let Some(raw_url) = extract_tag_inner(rep, "BaseURL") else {
-                continue;
-            };
-            let Some(url) = sanitize_media_url(&raw_url) else {
-                continue;
-            };
-            let lower_codecs = codecs.to_ascii_lowercase();
-            let is_audio = rep_mime.contains("audio")
-                || lower_codecs.starts_with("mp4a")
-                || lower_codecs.contains("opus")
-                || (width == 0
-                    && height == 0
-                    && (set_mime.contains("audio")
-                        || rep_head.to_ascii_lowercase().contains("audiosamplingrate")));
-            let track = DashTrack {
-                url,
-                width,
-                height,
-                bandwidth,
-                codecs,
-                is_audio,
-            };
-            if is_audio {
-                audios.push(track);
-            } else {
-                videos.push(track);
-            }
-        }
-    }
-
-    videos.sort_by(|a, b| {
-        let area_a = (a.width as u64) * (a.height as u64);
-        let area_b = (b.width as u64) * (b.height as u64);
-        area_b
-            .cmp(&area_a)
-            .then_with(|| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs)))
-            .then_with(|| b.bandwidth.cmp(&a.bandwidth))
-    });
-    audios.sort_by(|a, b| {
-        audio_codec_rank(&b.codecs)
-            .cmp(&audio_codec_rank(&a.codecs))
-            .then_with(|| b.bandwidth.cmp(&a.bandwidth))
-    });
-    (videos, audios)
-}
-
 fn format_resolution_label(
     width: u32,
     height: u32,
@@ -343,49 +252,20 @@ fn normalize_tiktok_codec(raw: &str, is_bytevc1: bool) -> String {
     }
 }
 
-fn sort_and_annotate_video_formats(formats: &mut Vec<MediaFormat>, has_ffmpeg: bool) {
+fn sort_and_annotate_video_formats(formats: &mut Vec<MediaFormat>, _legacy_flag: bool) {
     formats.sort_by(|a, b| {
-        if !has_ffmpeg {
-            let prog_cmp = a.requires_mux.cmp(&b.requires_mux);
-            if prog_cmp != std::cmp::Ordering::Equal {
-                return prog_cmp;
-            }
-        }
         let area_a = (a.width as u64) * (a.height as u64);
         let area_b = (b.width as u64) * (b.height as u64);
-        area_b
-            .cmp(&area_a)
+        area_b.cmp(&area_a)
             .then_with(|| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs)))
             .then_with(|| b.bandwidth.cmp(&a.bandwidth))
     });
     if let Some(top) = formats.first_mut() {
-        if !top.label.contains("Original") && !top.label.contains("Ảnh gốc") {
-            top.label.push_str(" (Original)");
-        }
-    }
-    if has_ffmpeg {
-        if let Some(best_mp4) = formats.first().cloned() {
-            push_unique_format(
-                formats,
-                MediaFormat {
-                    id: "gif-export".to_string(),
-                    label: "GIF động (.gif, bảng màu 256 màu)".to_string(),
-                    width: best_mp4.width,
-                    height: best_mp4.height,
-                    bandwidth: best_mp4.bandwidth,
-                    codecs: "gif".to_string(),
-                    ext: "gif".to_string(),
-                    requires_mux: true,
-                    video_url: best_mp4.video_url,
-                    audio_url: None,
-                    fallback_urls: best_mp4.fallback_urls,
-                },
-            );
-        }
+        if !top.label.contains("Original") && !top.label.contains("Ảnh gốc") { top.label.push_str(" (Original)"); }
     }
 }
 
-fn extract_tiktok_video_item(node: &Value, has_ffmpeg: bool) -> Option<MediaItem> {
+fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<MediaItem> {
     let vid = node.get("video")?;
     let base_w = json_u64(vid, &["width", "Width"]) as u32;
     let base_h = json_u64(vid, &["height", "Height"]) as u32;
@@ -431,9 +311,7 @@ fn extract_tiktok_video_item(node: &Value, has_ffmpeg: bool) -> Option<MediaItem
                     },
                     codecs,
                     ext: "mp4".to_string(),
-                    requires_mux: false,
                     video_url: primary,
-                    audio_url: None,
                     fallback_urls: urls,
                 },
             );
@@ -466,48 +344,8 @@ fn extract_tiktok_video_item(node: &Value, has_ffmpeg: bool) -> Option<MediaItem
                     },
                     codecs: String::new(),
                     ext: "mp4".to_string(),
-                    requires_mux: false,
                     video_url: primary,
-                    audio_url: None,
                     fallback_urls: urls,
-                },
-            );
-        }
-    }
-
-    if let Some(manifest) = json_str(vid, &["video_dash_manifest", "dashManifest"]) {
-        let (dash_videos, dash_audios) = parse_dash_manifest(manifest);
-        let best_audio = dash_audios.first().map(|a| a.url.clone());
-        for (idx, track) in dash_videos.into_iter().enumerate() {
-            let suffix = if best_audio.is_some() {
-                if has_ffmpeg {
-                    " (AAC Muxed)"
-                } else {
-                    " (DASH, needs FFmpeg for audio)"
-                }
-            } else {
-                " (DASH)"
-            };
-            push_unique_format(
-                &mut formats,
-                MediaFormat {
-                    id: format!("tt-dash-{idx}"),
-                    label: format_resolution_label(
-                        track.width,
-                        track.height,
-                        track.bandwidth,
-                        &track.codecs,
-                        suffix,
-                    ),
-                    width: track.width,
-                    height: track.height,
-                    bandwidth: track.bandwidth,
-                    codecs: track.codecs,
-                    ext: "mp4".to_string(),
-                    requires_mux: best_audio.is_some(),
-                    video_url: track.url,
-                    audio_url: best_audio.clone(),
-                    fallback_urls: Vec::new(),
                 },
             );
         }
@@ -516,7 +354,7 @@ fn extract_tiktok_video_item(node: &Value, has_ffmpeg: bool) -> Option<MediaItem
     if formats.is_empty() {
         return None;
     }
-    sort_and_annotate_video_formats(&mut formats, has_ffmpeg);
+    sort_and_annotate_video_formats(&mut formats, legacy_flag);
     Some(MediaItem {
         index: 0,
         kind: "video".to_string(),
@@ -595,7 +433,7 @@ fn extract_tiktok_image_items(node: &Value) -> Vec<MediaItem> {
 fn parse_ttnow_seed(
     root: &Value,
     video_hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
 ) -> Option<InspectedPost> {
     if !root
         .get("ttnowSeed")
@@ -660,14 +498,12 @@ fn parse_ttnow_seed(
                             bandwidth: (width as u64) * (height as u64),
                             codecs: String::new(),
                             ext: "mp4".to_string(),
-                            requires_mux: false,
                             video_url: u,
-                            audio_url: None,
                             fallback_urls: Vec::new(),
                         },
                     );
                 }
-                sort_and_annotate_video_formats(&mut formats, has_ffmpeg);
+                sort_and_annotate_video_formats(&mut formats, legacy_flag);
             } else {
                 let primary = urls.remove(0);
                 formats.push(original_image_format(
@@ -714,7 +550,6 @@ fn parse_ttnow_seed(
         music_author,
         music_url,
     );
-    post.ffmpeg_available = has_ffmpeg;
     post.items = items;
     Some(post)
 }
@@ -740,13 +575,13 @@ fn build_post_from_node(
     node: &Value,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
 ) -> Option<InspectedPost> {
     let image_items = extract_tiktok_image_items(node);
     let items = if !image_items.is_empty() {
         image_items
     } else {
-        vec![extract_tiktok_video_item(node, has_ffmpeg)?]
+        vec![extract_tiktok_video_item(node, legacy_flag)?]
     };
 
     let video_id = json_str(node, &["id", "aweme_id"])
@@ -805,7 +640,6 @@ fn build_post_from_node(
         music_author,
         music_url,
     );
-    post.ffmpeg_available = has_ffmpeg;
     post.items = items;
     Some(post)
 }
@@ -814,9 +648,9 @@ fn scan_value_for_post(
     root: &Value,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
 ) -> Option<InspectedPost> {
-    if let Some(seed) = parse_ttnow_seed(root, video_hint, has_ffmpeg) {
+    if let Some(seed) = parse_ttnow_seed(root, video_hint, legacy_flag) {
         return Some(seed);
     }
     let mut stack = vec![(root, 0usize)];
@@ -829,7 +663,7 @@ fn scan_value_for_post(
         }
         visited += 1;
         if node_is_tiktok_item(val) {
-            if let Some(post) = build_post_from_node(val, video_hint, username_hint, has_ffmpeg) {
+            if let Some(post) = build_post_from_node(val, video_hint, username_hint, legacy_flag) {
                 if video_hint
                     .map(|hint| !hint.is_empty() && post.video_id == hint)
                     .unwrap_or(false)
@@ -884,9 +718,7 @@ fn original_image_format(
         bandwidth: (width as u64) * (height as u64),
         codecs: String::new(),
         ext: infer_image_ext_from_url(primary).to_string(),
-        requires_mux: false,
         video_url: primary.to_string(),
-        audio_url: None,
         fallback_urls: fallbacks,
     }
 }
@@ -895,14 +727,14 @@ pub fn extract_post_from_json_text_with_user(
     raw: &str,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
 ) -> Option<InspectedPost> {
     let cleaned = raw.trim();
     if cleaned.is_empty() || cleaned.len() > 12 * 1024 * 1024 {
         return None;
     }
     if let Ok(parsed) = serde_json::from_str::<Value>(cleaned) {
-        if let Some(post) = scan_value_for_post(&parsed, video_hint, username_hint, has_ffmpeg) {
+        if let Some(post) = scan_value_for_post(&parsed, video_hint, username_hint, legacy_flag) {
             return Some(post);
         }
     }
@@ -946,12 +778,12 @@ pub fn extract_post_from_html_with_user(
     html: &str,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
 ) -> Option<InspectedPost> {
     for script_id in ["__UNIVERSAL_DATA_FOR_REHYDRATION__", "SIGI_STATE"] {
         if let Some(inner) = find_script_inner_by_id(html, script_id) {
             if let Some(post) =
-                extract_post_from_json_text_with_user(inner, video_hint, username_hint, has_ffmpeg)
+                extract_post_from_json_text_with_user(inner, video_hint, username_hint, legacy_flag)
             {
                 return Some(post);
             }
@@ -975,7 +807,7 @@ pub fn extract_post_from_html_with_user(
             || inner.contains("aweme_detail")
         {
             if let Some(post) =
-                extract_post_from_json_text_with_user(inner, video_hint, username_hint, has_ffmpeg)
+                extract_post_from_json_text_with_user(inner, video_hint, username_hint, legacy_flag)
             {
                 return Some(post);
             }
@@ -1009,9 +841,7 @@ pub fn extract_post_from_html_with_user(
                 bandwidth: 0,
                 codecs: String::new(),
                 ext: "mp4".to_string(),
-                requires_mux: false,
                 video_url: url,
-                audio_url: None,
                 fallback_urls: Vec::new(),
             }],
         });
@@ -1029,9 +859,7 @@ pub fn extract_post_from_html_with_user(
                 bandwidth: 0,
                 codecs: String::new(),
                 ext: ext.to_string(),
-                requires_mux: false,
                 video_url: url,
-                audio_url: None,
                 fallback_urls: Vec::new(),
             }],
         });
@@ -1059,7 +887,6 @@ pub fn extract_post_from_html_with_user(
         None,
         None,
     );
-    post.ffmpeg_available = has_ffmpeg;
     post.items = items;
     Some(post)
 }
@@ -1095,7 +922,6 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
         None,
         None,
     );
-    post.ffmpeg_available = find_ffmpeg_binary().is_some();
     Some(post)
 }
 
@@ -1156,7 +982,6 @@ pub fn merge_inspected_post(primary: InspectedPost, secondary: InspectedPost) ->
             rich.post_url = canonical_post_url(&rich.username, &rich.video_id, is_photo);
         }
     }
-    rich.ffmpeg_available = rich.ffmpeg_available || other.ffmpeg_available;
     rich
 }
 

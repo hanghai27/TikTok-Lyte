@@ -219,8 +219,8 @@ pub fn curl_download_file(
         ])
         .arg(ua)
         .arg("--referer")
-        .arg(referer)
-        .args(["--header", "Accept: */*", "--output"])
+        .arg("https://www.tiktok.com/")
+        .args(["--header", "Origin: https://www.tiktok.com", "--header", "Accept: */*", "--output"])
         .arg(target_path);
         if has_session_token {
             cmd.args([
@@ -416,7 +416,7 @@ fn inspect_via_http_cascade(
             .to_string()
     })?;
     let user_hint = username_from_url(&effective_url);
-    let has_ffmpeg = find_ffmpeg_binary().is_some();
+    let legacy_flag = false;
 
     let page_url = if is_safe_http_url(&effective_url) && is_tiktok_app_host(&effective_url) {
         effective_url.clone()
@@ -431,7 +431,7 @@ fn inspect_via_http_cascade(
             &html,
             Some(&video_id),
             user_hint.as_deref(),
-            has_ffmpeg,
+            legacy_flag,
         ) {
             best = Some(post);
         }
@@ -445,7 +445,7 @@ fn inspect_via_http_cascade(
                 &html,
                 Some(&video_id),
                 user_hint.as_deref(),
-                has_ffmpeg,
+                legacy_flag,
             ) {
                 best = Some(match best {
                     Some(prev) => merge_inspected_post(prev, post),
@@ -488,7 +488,7 @@ async fn probe_post_via_tiktok_window(
     clean_input: &str,
     video_id: Option<&str>,
     username_hint: Option<&str>,
-    has_ffmpeg: bool,
+    legacy_flag: bool,
     force_refresh: bool,
 ) -> Option<InspectedPost> {
     let tt_win = app.get_webview_window(main_window_label)?;
@@ -517,10 +517,10 @@ async fn probe_post_via_tiktok_window(
             &raw_payload,
             video_id,
             username_hint,
-            has_ffmpeg,
+            legacy_flag,
         )
         .or_else(|| {
-            extract_post_from_html_with_user(&raw_payload, video_id, username_hint, has_ffmpeg)
+            extract_post_from_html_with_user(&raw_payload, video_id, username_hint, legacy_flag)
         });
     }
     None
@@ -566,7 +566,7 @@ async fn inspect_tiktok_post_http_mode(
     let clean_input = url.trim().to_string();
     let video_id = video_id_from_url(&clean_input);
     let user_hint = username_from_url(&clean_input);
-    let has_ffmpeg = ffmpeg_available();
+    let legacy_flag = false;
 
     let seed_post = seed_payload_json
         .as_deref()
@@ -576,7 +576,7 @@ async fn inspect_tiktok_post_http_mode(
                 seed,
                 video_id.as_deref(),
                 user_hint.as_deref(),
-                has_ffmpeg,
+                legacy_flag,
             )
         });
 
@@ -598,7 +598,7 @@ async fn inspect_tiktok_post_http_mode(
         &clean_input,
         video_id.as_deref(),
         user_hint.as_deref(),
-        has_ffmpeg,
+        legacy_flag,
         force_refresh,
     );
     tokio::pin!(probe_fut);

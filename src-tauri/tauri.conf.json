@@ -22,7 +22,6 @@
       "icons/icon.ico"
     ],
     "publisher": "5evenTeam",
-    "resources": ["../tools/ffmpeg.exe"],
     "shortDescription": "TikTok-Lyte Desktop Application",
     "longDescription": "TikTok-Lyte is a lightweight high-performance desktop client for TikTok (https://www.tiktok.com) built with Tauri v2 + Rust."
   },

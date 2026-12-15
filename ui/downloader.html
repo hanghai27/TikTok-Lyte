@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="TikTok-Lyte Downloader for saving TikTok videos, photo carousels, GIFs, audio tracks, and captions.">
+  <meta name="description" content="TikTok-Lyte Downloader for saving TikTok MP4 videos, photo carousels, and captions.">
   <title>TikTok-Lyte Downloader</title>
   <style>
     :root {
@@ -174,15 +174,6 @@
       border-radius: 50%;
       background: var(--dim);
       flex-shrink: 0;
-    }
-
-    .engine-status[data-ready="ffmpeg"] {
-      color: var(--ok);
-      border-color: var(--border-strong);
-    }
-
-    .engine-status[data-ready="ffmpeg"]::before {
-      background: var(--ok);
     }
 
     .engine-status[data-ready="progressive"]::before {
@@ -775,17 +766,6 @@
       box-shadow: 0 0 14px rgba(0, 242, 254, 0.08);
     }
 
-    .download-music-btn {
-      color: #ffe3f2;
-      border-color: rgba(255, 0, 127, 0.56);
-      background: linear-gradient(135deg, rgba(255, 0, 127, 0.14), rgba(126, 74, 255, 0.12));
-    }
-
-    .download-music-btn:hover:not(:disabled) {
-      border-color: #ff4fa6;
-      background: linear-gradient(135deg, rgba(255, 0, 127, 0.24), rgba(126, 74, 255, 0.2));
-    }
-
     .link-action {
       height: auto;
       padding: 6px 2px;
@@ -985,11 +965,11 @@
         <img class="brand-mark" src="./assets/brand.svg" alt="">
         <div>
           <h1 class="brand-title">Trình tải xuống TikTok-Lyte</h1>
-          <p class="subtitle">Lưu video, bộ ảnh, GIF, âm thanh và chú thích từ TikTok</p>
+          <p class="subtitle">Lưu video MP4, bộ ảnh và chú thích từ TikTok</p>
         </div>
       </div>
       <div class="topbar-right">
-        <span class="engine-status" id="engine-badge" data-ready="idle" title="Trạng thái trích xuất âm thanh và chuyển đổi GIF bằng FFmpeg">MP4 trực tiếp</span>
+        <span class="engine-status" id="engine-badge" data-ready="idle" title="Tải video MP4 trực tiếp">MP4 trực tiếp</span>
         <button type="button" id="open-folder-btn" class="link-action" title="Mở thư mục Tải xuống/TikTok-Lyte">
           Mở thư mục tải xuống <span aria-hidden="true">↗</span>
         </button>
@@ -1093,7 +1073,7 @@
             </div>
             <div class="spec-line">
               <span>Luồng đã chọn</span>
-              <span class="spec-value" id="audio-spec-preview">Độ phân giải gốc</span>
+              <span class="spec-value" id="format-spec-preview">Độ phân giải gốc</span>
             </div>
           </div>
         </div>
@@ -1118,14 +1098,6 @@
                 <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>
               </svg>
               <span id="download-selected-label">Tải video (.mp4)</span>
-            </button>
-            <button type="button" id="download-audio-btn" class="download-music-btn" title="Tải hoặc trích xuất âm thanh thành MP3 192 kbps" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 18V5l12-2v13"/>
-                <circle cx="6" cy="18" r="3"/>
-                <circle cx="18" cy="16" r="3"/>
-              </svg>
-              <span id="download-audio-label">Tải nhạc (.mp3)</span>
             </button>
             <button type="button" id="download-bundle-btn" title="Lưu tất cả nội dung, caption.txt và metadata.json vào cùng một thư mục" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
