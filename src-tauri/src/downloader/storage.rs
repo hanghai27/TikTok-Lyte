@@ -1,15 +1,21 @@
 use super::*;
 
 /// True only for a TikTok-hosted direct MP3 URL.
-pub fn is_direct_mp3_url(raw: &str) -> bool {
+pub fn direct_audio_extension(raw: &str) -> Option<&'static str> {
     let clean = raw.trim();
-    is_tiktok_media_url(clean)
-        && clean
-            .split('?')
-            .next()
-            .unwrap_or(clean)
-            .to_ascii_lowercase()
-            .ends_with(".mp3")
+    if !is_tiktok_media_url(clean) { return None; }
+    let path = clean.split('?').next().unwrap_or(clean).to_ascii_lowercase();
+    if path.ends_with(".mp3") { Some("mp3") }
+    else if path.ends_with(".m4a") { Some("m4a") }
+    else { None }
+}
+
+pub fn is_direct_mp3_url(raw: &str) -> bool {
+    direct_audio_extension(raw) == Some("mp3")
+}
+
+pub fn is_direct_audio_url(raw: &str) -> bool {
+    direct_audio_extension(raw).is_some()
 }
 
 /// Build a collision-resistant temporary path in the supplied directory.
@@ -571,11 +577,9 @@ pub(super) fn fetch_audio_only_to_path(
         let mut attempted = false;
         for candidate in [audio_url, music_url].into_iter().flatten() {
             let direct_url = candidate.trim();
-            if !is_direct_mp3_url(direct_url) {
-                continue;
-            }
+            let Some(extension) = direct_audio_extension(direct_url) else { continue; };
             attempted = true;
-            let temp_audio = unique_temp_media_path("music-src", "mp3");
+            let temp_audio = unique_temp_media_path("music-src", extension);
             if let Err(error) =
                 curl_download_file(direct_url, referer, ua, cookie_header, &temp_audio)
             {
@@ -583,11 +587,14 @@ pub(super) fn fetch_audio_only_to_path(
                 last_error = Some(error);
                 continue;
             }
-            if let Err(error) = validate_file_header_or_remove(
-                &temp_audio,
-                is_valid_mp3_header,
-                "TikTok returned an invalid MP3 stream or an HTML error page.",
-            ) {
+            let validation = if extension == "mp3" {
+                validate_file_header_or_remove(&temp_audio, is_valid_mp3_header,
+                    "TikTok returned an invalid MP3 stream or an HTML error page.")
+            } else {
+                validate_file_header_or_remove(&temp_audio, is_valid_mp4_header,
+                    "TikTok returned an invalid M4A stream or an HTML error page.")
+            };
+            if let Err(error) = validation {
                 last_error = Some(error);
                 continue;
             }
@@ -598,9 +605,9 @@ pub(super) fn fetch_audio_only_to_path(
             return Err(error);
         }
         return Err(if attempted {
-            "TikTok did not provide a usable direct MP3 stream.".to_string()
+            "TikTok did not provide a usable direct MP3/M4A audio stream.".to_string()
         } else {
-            "FFmpeg is unavailable and TikTok did not provide a direct MP3 music stream."
+            "FFmpeg is unavailable and TikTok did not provide a direct MP3/M4A audio stream."
                 .to_string()
         });
     };
