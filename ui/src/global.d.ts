@@ -9,7 +9,9 @@ declare global {
     bandwidth: number;
     codecs: string;
     ext: string;
+    requiresMux?: boolean;
     videoUrl: string;
+    audioUrl?: string | null;
     fallbackUrls: string[];
   }
 
