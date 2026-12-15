@@ -161,6 +161,7 @@ pub async fn download_post_selection(
         ))
     };
     let referer = "https://www.tiktok.com/".to_string();
+    let ffmpeg_path = find_ffmpeg_binary_with_app(app);
     let ua = user_agent
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| "Không nhận được User-Agent của WebView đang hoạt động.".to_string())?;
@@ -171,10 +172,10 @@ pub async fn download_post_selection(
             .get(item_index)
             .filter(|item| item.kind == "video")
             .or_else(|| final_post.items.iter().find(|item| item.kind == "video"));
-        let video_url = item
-            .and_then(|item| pick_item_format(item, format_id.as_deref()))
-            .map(|format| format.video_url.clone());
-        let music_url = final_post.music_url.clone();
+        let selected_format = item.and_then(|item| pick_item_format(item, format_id.as_deref()));
+        let video_url = selected_format.map(|format| format.video_url.clone());
+        let dash_audio_url = selected_format.and_then(|format| format.audio_url.clone());
+        let music_url = dash_audio_url.or_else(|| final_post.music_url.clone());
         if video_url.is_none() && music_url.is_none() {
             return Err(
                 "Bài đăng không có music.playUrl hoặc luồng MP4 để trích xuất âm thanh."
@@ -200,6 +201,7 @@ pub async fn download_post_selection(
                 &ua,
                 cookie_header.as_deref(),
                 &target_path,
+                ffmpeg_path.as_deref(),
             )
         })
         .await
@@ -224,7 +226,7 @@ pub async fn download_post_selection(
         let target_path = target_path_in_downloads(app, &target_ext, None, Some(&stem), false)?;
         let video_url = chosen.video_url.clone();
         let fallback_candidates = collect_item_fallback_candidates(item, &video_url);
-        let fallback_audio_url = final_post.music_url.clone();
+        let fallback_audio_url = chosen.audio_url.clone().or_else(|| final_post.music_url.clone());
         let ext_owned = target_ext;
         let (final_path, warning) = tokio::task::spawn_blocking(move || {
             fetch_media_with_fallbacks(
@@ -237,6 +239,7 @@ pub async fn download_post_selection(
                 &ua,
                 cookie_header.as_deref(),
                 &target_path,
+                ffmpeg_path.as_deref(),
             )
         })
         .await
@@ -294,7 +297,8 @@ pub async fn download_post_selection(
             target_path_in_downloads(app, &target_ext, Some(&subfolder), Some(&stem), false)?;
         let v_url = fmt.video_url.clone();
         let fallback_candidates = collect_item_fallback_candidates(item, &v_url);
-        let fallback_audio_url = final_post.music_url.clone();
+        let fallback_audio_url = fmt.audio_url.clone().or_else(|| final_post.music_url.clone());
+        let ffmpeg_clone = ffmpeg_path.clone();
         let ext_owned = target_ext;
         let ref_clone = referer.clone();
         let ua_clone = ua.clone();
@@ -319,6 +323,7 @@ pub async fn download_post_selection(
                 &ua_clone,
                 cookie_clone.as_deref(),
                 &target_path,
+                ffmpeg_clone.as_deref(),
             );
             (idx, res)
         });
