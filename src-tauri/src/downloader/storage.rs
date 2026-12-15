@@ -350,7 +350,7 @@ pub(super) fn fetch_audio_only_to_path(
                     let is_audio_only = ffmpeg_override
                         .map(Path::to_path_buf)
                         .or_else(find_ffmpeg_binary)
-                        .is_none_or(|ffmpeg| {
+                        .map_or(true, |ffmpeg| {
                             ffmpeg_has_audio_stream(&ffmpeg, &temp_audio)
                                 && !ffmpeg_has_video_stream(&ffmpeg, &temp_audio)
                         });
@@ -385,19 +385,34 @@ pub(super) fn fetch_audio_only_to_path(
 
     let video_url = video_url
         .filter(|url| is_tiktok_media_url(url))
-         .ok_or_else(|| {
-            let detail = if direct_errors.is_empty() { String::new() } else { format!(" Chi tiết nguồn audio: {}", direct_errors.join(" | ")) };
+        .ok_or_else(|| {
+                let detail = if direct_errors.is_empty() {
+                String::new()
+            } else {
+                format!(" Chi tiết nguồn audio: {}", direct_errors.join(" | "))
+            };
             format!("Không có music.playUrl hoặc luồng MP4 hợp lệ để trích xuất.{detail}")
         })?;
-    let ffmpeg = ffmpeg_override.map(Path::to_path_buf).or_else(find_ffmpeg_binary).ok_or_else(|| {
-        let detail = if direct_errors.is_empty() { String::new() } else { format!(" Lỗi music.playUrl: {}", direct_errors.join(" | ")) };
-        format!("Không tìm thấy FFmpeg để trích xuất M4A.{detail}")
-    })?;
+    let ffmpeg = ffmpeg_override
+        .map(Path::to_path_buf)
+        .or_else(find_ffmpeg_binary)
+        .ok_or_else(|| {
+            let detail = if direct_errors.is_empty() {
+                String::new()
+            } else {
+                format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+            };
+            format!("Không tìm thấy FFmpeg để trích xuất M4A.{detail}")
+        })?;
     let temp_video = unique_temp_media_path_near(target_path, "audio-video", "mp4");
     let download_result = curl_download_file(video_url, referer, ua, cookie_header, &temp_video);
     if let Err(error) = download_result {
         let _ = fs::remove_file(&temp_video);
-        let detail = if direct_errors.is_empty() { String::new() } else { format!(" Lỗi nguồn audio: {}", direct_errors.join(" | ")) };
+        let detail = if direct_errors.is_empty() {
+            String::new()
+        } else {
+            format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+        };
         return Err(format!("{error}{detail}"));
     }
     let validation = validate_or_remove_mp4(&temp_video, Some(&ffmpeg));
@@ -408,7 +423,11 @@ pub(super) fn fetch_audio_only_to_path(
     let extraction = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_video, target_path);
     let _ = fs::remove_file(&temp_video);
     if let Err(error) = extraction {
-        let detail = if direct_errors.is_empty() { String::new() } else { format!(" Lỗi music.playUrl: {}", direct_errors.join(" | ")) };
+        let detail = if direct_errors.is_empty() {
+            String::new()
+        } else {
+            format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+        };
         return Err(format!("{error}{detail}"));
     }
     let head = read_file_head(target_path, 64).unwrap_or_default();
@@ -441,7 +460,14 @@ pub(super) fn fetch_media_to_path(
         }
         curl_download_file(url, referer, ua, cookie_header, target_path)?;
         validate_or_remove_mp4(target_path, ffmpeg_override)?;
-        let warning = mux_missing_video_audio(target_path, fallback_audio_url, referer, ua, cookie_header, ffmpeg_override);
+        let warning = mux_missing_video_audio(
+            target_path,
+            fallback_audio_url,
+            referer,
+            ua,
+            cookie_header,
+            ffmpeg_override,
+        );
         return Ok((target_path.to_path_buf(), warning));
     }
 
