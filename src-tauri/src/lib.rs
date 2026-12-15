@@ -1127,12 +1127,11 @@ async fn download_post_selection(
         {
             // TikTok media URLs are signed and short-lived. Re-inspect the
             // canonical post once to obtain fresh CDN URLs before giving up.
-            let refreshed_post = downloader::inspect_tiktok_post_http(
+            let refreshed_post = downloader::refresh_tiktok_post_http(
                 &app,
                 &probe_state,
                 MAIN_WINDOW_LABEL,
                 post_url,
-                None,
             )
             .await
             .map_err(|refresh_error| {
@@ -1141,6 +1140,11 @@ async fn download_post_selection(
                 )
             })?;
 
+            // TikTok may rotate tt_chain_token while the refreshed page/API
+            // request is running. Re-read the WebView cookie jar immediately
+            // before the second CDN request.
+            let refreshed_cookie_header =
+                downloader::tiktok_auth_cookies(&app, MAIN_WINDOW_LABEL).or(cookie_header);
             downloader::download_post_selection(
                 &app,
                 refreshed_post,
@@ -1148,7 +1152,7 @@ async fn download_post_selection(
                 format_id,
                 mode,
                 custom_caption,
-                cookie_header,
+                refreshed_cookie_header,
                 Some(DOWNLOADER_WINDOW_LABEL),
             )
             .await
