@@ -2,7 +2,11 @@ use super::*;
 
 /// Locate FFmpeg in the executable folder, Tauri resources, then PATH.
 fn ffmpeg_names() -> &'static [&'static str] {
-    if cfg!(windows) { &["ffmpeg.exe", "ffmpeg"] } else { &["ffmpeg"] }
+    if cfg!(windows) {
+        &["ffmpeg.exe", "ffmpeg"]
+    } else {
+        &["ffmpeg"]
+    }
 }
 
 fn executable_adjacent_ffmpeg_candidates() -> Vec<PathBuf> {
@@ -12,7 +16,10 @@ fn executable_adjacent_ffmpeg_candidates() -> Vec<PathBuf> {
             for name in ffmpeg_names() {
                 candidates.push(dir.join(name));
             }
-            candidates.push(dir.join("resources").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }));
+            candidates.push(
+                dir.join("resources")
+                    .join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }),
+            );
         }
     }
     candidates
@@ -23,14 +30,19 @@ fn ffmpeg_from_path() -> Option<PathBuf> {
     for dir in env::split_paths(&paths) {
         for name in ffmpeg_names() {
             let candidate = dir.join(name);
-            if candidate.is_file() { return Some(candidate); }
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
     None
 }
 
 pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
-    if let Some(candidate) = executable_adjacent_ffmpeg_candidates().into_iter().find(|path| path.is_file()) {
+    if let Some(candidate) = executable_adjacent_ffmpeg_candidates()
+        .into_iter()
+        .find(|path| path.is_file())
+    {
         return Some(candidate);
     }
     if let Ok(resource_dir) = app.path().resource_dir() {
@@ -165,7 +177,8 @@ pub fn mux_video_audio_ffmpeg(
 pub fn ffmpeg_has_video_stream(ffmpeg: &Path, input: &Path) -> bool {
     let mut command = Command::new(ffmpeg);
     apply_no_window(&mut command);
-    command.args(["-hide_banner", "-loglevel", "error", "-i"])
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(input)
         .args(["-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"])
         .output()
