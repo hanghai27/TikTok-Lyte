@@ -124,7 +124,7 @@
       );
       return url.protocol === "https:"
         && trustedHost
-        && /\\.(mp3|m4a)$/i.test(url.pathname);
+        && /\\.(m4a|m4a)$/i.test(url.pathname);
     } catch {
       return false;
     }
@@ -309,14 +309,14 @@
       // why audio export is unavailable instead of silently losing the button.
       downloadAudioBtn.hidden = !currentPost;
       downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
-      downloadAudioLabel.textContent = "Tải nhạc (MP3/M4A)";
+      downloadAudioLabel.textContent = "Tải nhạc (M4A)";
       downloadAudioBtn.title = !hasAudioSource
         ? "Không tìm thấy nguồn âm thanh trong bài đăng TikTok này"
         : !canDownloadAudio
-          ? "Cần FFmpeg để trích xuất từ video; luồng MP3/M4A trực tiếp không cần FFmpeg"
+          ? "Cần FFmpeg để trích xuất từ video; luồng M4A trực tiếp không cần FFmpeg"
           : directAudio && !currentPost?.ffmpegAvailable
-            ? "Lưu luồng âm thanh MP3/M4A gốc từ TikTok mà không cần FFmpeg"
-            : "Trích xuất âm thanh và lưu MP3 (192 kbps) bằng FFmpeg";
+            ? "Lưu luồng âm thanh M4A gốc từ TikTok mà không cần FFmpeg"
+            : "Trích xuất âm thanh và lưu M4A (AAC 192 kbps) bằng FFmpeg";
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
@@ -1009,8 +1009,8 @@
         || currentPost.items.some(item => item.formats.some(format => isDirectAudioUrl(format.audioUrl)))
       );
       setStatus(directAudio
-        ? "Đang tải luồng âm thanh gốc (MP3/M4A) vào Tải xuống/TikTok-Lyte..."
-        : "Đang trích xuất âm thanh và lưu MP3 (192 kbps) vào Tải xuống/TikTok-Lyte...");
+        ? "Đang tải luồng âm thanh gốc (M4A) vào Tải xuống/TikTok-Lyte..."
+        : "Đang trích xuất âm thanh và lưu M4A (AAC 192 kbps) vào Tải xuống/TikTok-Lyte...");
     } else if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
       setStatus(`Đang lưu toàn bộ bài đăng (0/${currentPost.items.length} mục)...`);
