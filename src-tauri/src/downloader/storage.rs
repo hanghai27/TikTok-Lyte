@@ -275,6 +275,104 @@ pub(super) fn collect_item_fallback_candidates(item: &MediaItem, primary_url: &s
     urls
 }
 
+/// If TikTok supplied a separate music.playUrl and the MP4 has no audio,
+/// mux that stream into the MP4 using lossless stream copy. A mux failure does
+/// not discard the original video download.
+fn mux_missing_video_audio(
+    video_path: &Path,
+    music_url: Option<&str>,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+) -> Option<String> {
+    let music_url = music_url.filter(|url| is_tiktok_media_url(url))?;
+    let ffmpeg = find_ffmpeg_binary()?;
+    if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
+        return None;
+    }
+
+    let temp_audio = unique_temp_media_path_near(video_path, "music", "audio");
+    if let Err(error) = curl_download_file(music_url, referer, ua, cookie_header, &temp_audio) {
+        let _ = fs::remove_file(&temp_audio);
+        return Some(format!("Không thể tải luồng nhạc để ghép vào MP4: {error}"));
+    }
+    let head = read_file_head(&temp_audio, 64).unwrap_or_default();
+    if !is_valid_audio_header(&head) {
+        let _ = fs::remove_file(&temp_audio);
+        return Some("TikTok trả về luồng nhạc không hợp lệ; video gốc vẫn được giữ.".to_string());
+    }
+
+    let temp_mp4 = unique_temp_media_path_near(video_path, "muxed", "mp4");
+    let result = mux_video_audio_ffmpeg(&ffmpeg, video_path, &temp_audio, &temp_mp4)
+        .and_then(|_| replace_file_atomically(&temp_mp4, video_path));
+    let _ = fs::remove_file(&temp_audio);
+    let _ = fs::remove_file(&temp_mp4);
+    result.err().map(|error| format!("Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"))
+}
+
+/// Save a standalone TikTok music stream directly when it is already M4A.
+/// Other supported audio containers are remuxed to M4A with stream copy. If
+/// music.playUrl is unavailable or fails, extract AAC from the selected MP4.
+pub(super) fn fetch_audio_only_to_path(
+    video_url: Option<&str>,
+    music_url: Option<&str>,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+    target_path: &Path,
+) -> Result<(), String> {
+    if let Some(url) = music_url.filter(|url| is_tiktok_media_url(url)) {
+        let temp_audio = unique_temp_media_path_near(target_path, "music-source", "audio");
+        if curl_download_file(url, referer, ua, cookie_header, &temp_audio).is_ok() {
+            let head = read_file_head(&temp_audio, 64).unwrap_or_default();
+            if is_valid_m4a_header(&head) {
+                let result = replace_file_atomically(&temp_audio, target_path);
+                if result.is_ok() {
+                    return Ok(());
+                }
+            } else if is_valid_audio_header(&head) {
+                if let Some(ffmpeg) = find_ffmpeg_binary() {
+                    let result = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path);
+                    let _ = fs::remove_file(&temp_audio);
+                    result?;
+                    let head = read_file_head(target_path, 64).unwrap_or_default();
+                    if is_valid_m4a_header(&head) {
+                        return Ok(());
+                    }
+                    let _ = fs::remove_file(target_path);
+                }
+            }
+        }
+        let _ = fs::remove_file(&temp_audio);
+    }
+
+    let video_url = video_url
+        .filter(|url| is_tiktok_media_url(url))
+        .ok_or_else(|| "Không có music.playUrl hợp lệ hoặc luồng MP4 để trích xuất.".to_string())?;
+    let ffmpeg = find_ffmpeg_binary()
+        .ok_or_else(|| "Cần cài FFmpeg hoặc đặt ffmpeg.exe cạnh ứng dụng để trích xuất M4A.".to_string())?;
+    let temp_video = unique_temp_media_path_near(target_path, "audio-video", "mp4");
+    let download_result = curl_download_file(video_url, referer, ua, cookie_header, &temp_video);
+    if let Err(error) = download_result {
+        let _ = fs::remove_file(&temp_video);
+        return Err(error);
+    }
+    let validation = validate_or_remove_mp4(&temp_video);
+    if let Err(error) = validation {
+        let _ = fs::remove_file(&temp_video);
+        return Err(error);
+    }
+    let extraction = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_video, target_path);
+    let _ = fs::remove_file(&temp_video);
+    extraction?;
+    let head = read_file_head(target_path, 64).unwrap_or_default();
+    if !is_valid_m4a_header(&head) {
+        let _ = fs::remove_file(target_path);
+        return Err("FFmpeg không tạo được tệp M4A hợp lệ.".to_string());
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_media_to_path(
     url: &str,
@@ -295,7 +393,10 @@ pub(super) fn fetch_media_to_path(
         }
         curl_download_file(url, referer, ua, cookie_header, target_path)?;
         validate_or_remove_mp4(target_path)?;
-        return Ok((target_path.to_path_buf(), None));
+        let warning = mux_missing_video_audio(
+            target_path, fallback_audio_url, referer, ua, cookie_header
+        );
+        return Ok((target_path.to_path_buf(), warning));
     }
 
     if media_type.eq_ignore_ascii_case("image") {
@@ -318,6 +419,7 @@ pub(super) fn fetch_media_with_fallbacks(
     fallbacks: &[String],
     media_type: &str,
     target_ext: &str,
+    fallback_audio_url: Option<&str>,
     referer: &str,
     ua: &str,
     cookie_header: Option<&str>,
@@ -335,6 +437,7 @@ pub(super) fn fetch_media_with_fallbacks(
             url,
             media_type,
             target_ext,
+            fallback_audio_url,
             referer,
             ua,
             cookie_header,
