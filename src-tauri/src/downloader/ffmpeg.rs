@@ -185,6 +185,18 @@ pub fn ffmpeg_has_video_stream(ffmpeg: &Path, input: &Path) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// Confirm the first audio stream can be copied into an AAC/ADTS stream.
+pub fn ffmpeg_has_aac_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
+    let mut command = Command::new(ffmpeg);
+    apply_no_window(&mut command);
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(input)
+        .args(["-map", "0:a:0", "-frames:a", "1", "-c:a", "copy", "-f", "adts", "-"])
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
 /// Probe one audio packet without decoding or rewriting the source file.
 pub fn ffmpeg_has_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
     let mut command = Command::new(ffmpeg);
