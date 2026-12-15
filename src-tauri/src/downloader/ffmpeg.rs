@@ -457,7 +457,7 @@ where
         .args(args)
         .arg(&temp_out)
         .output()
-        .map_err(|e| format!("Failed to start ffmpeg: {e}"))?;
+        .map_err(|e| format!("Không thể khởi chạy FFmpeg: {e}"))?;
     if !output.status.success() {
         let _ = fs::remove_file(&temp_out);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -473,7 +473,7 @@ where
     })?;
     if meta.len() == 0 {
         let _ = fs::remove_file(&temp_out);
-        return Err(format!("ffmpeg {label} produced an empty output file."));
+        return Err(format!("FFmpeg {label} tạo ra tệp đầu ra trống."));
     }
     replace_file_atomically(&temp_out, out_path)?;
     Ok(())
@@ -592,7 +592,7 @@ pub fn normalize_video_mp4_with_streams(
         }
     };
     if streams.video_codec.is_empty() {
-        return Err("The downloaded video contained no decodable video stream.".to_string());
+        return Err("Video tải xuống không chứa luồng video có thể giải mã.".to_string());
     }
     if streams.audio_state == Mp4AudioState::Missing {
         if let Some(aud) = fallback_audio_path {
@@ -717,7 +717,7 @@ pub fn extract_audio_mp3_ffmpeg_with_streams(
         }
     };
     if streams.audio_state == Mp4AudioState::Missing {
-        return Err("The selected source does not contain an audio stream.".to_string());
+        return Err("Nguồn đã chọn không chứa luồng âm thanh.".to_string());
     }
     let args: Vec<std::ffi::OsString> = vec![
         "-y".into(),
@@ -810,7 +810,7 @@ pub fn download_hls_to_mp4_ffmpeg(
     out_mp4: &Path,
 ) -> Result<(), String> {
     if !is_safe_http_url(hls_url) || !is_tiktok_media_url(hls_url) {
-        return Err("Invalid TikTok HLS stream URL.".to_string());
+        return Err("URL luồng HLS của TikTok không hợp lệ.".to_string());
     }
     let args: Vec<std::ffi::OsString> = vec![
         "-y".into(),
