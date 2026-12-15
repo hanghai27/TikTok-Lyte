@@ -250,11 +250,12 @@ pub(super) fn validate_or_remove_video_input(path: &Path) -> Result<(), String> 
 
 pub(super) fn validate_or_remove_mp4(path: &Path, ffmpeg: Option<&Path>) -> Result<(), String> {
     validate_or_remove_video_input(path)?;
-    if let Some(ffmpeg) = ffmpeg {
-        if !ffmpeg_has_video_stream(ffmpeg, path) {
-            let _ = fs::remove_file(path);
-            return Err("MP4 tải về không có video track hợp lệ (0:v:0); nguồn có thể là DASH audio-only.".to_string());
-        }
+    let ffmpeg = ffmpeg.ok_or_else(|| {
+        "Không tìm thấy FFmpeg để xác minh video track MP4. Hãy cài FFmpeg hoặc dùng bản Windows có kèm FFmpeg.".to_string()
+    })?;
+    if !ffmpeg_has_video_stream(ffmpeg, path) {
+        let _ = fs::remove_file(path);
+        return Err("MP4 tải về không có video track hợp lệ (0:v:0); nguồn có thể là DASH audio-only.".to_string());
     }
     Ok(())
 }
@@ -418,7 +419,12 @@ pub(super) fn fetch_audio_only_to_path(
     let validation = validate_or_remove_mp4(&temp_video, Some(&ffmpeg));
     if let Err(error) = validation {
         let _ = fs::remove_file(&temp_video);
-        return Err(error);
+        let detail = if direct_errors.is_empty() {
+            String::new()
+        } else {
+            format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+        };
+        return Err(format!("{error}{detail}"));
     }
     let extraction = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_video, target_path);
     let _ = fs::remove_file(&temp_video);
