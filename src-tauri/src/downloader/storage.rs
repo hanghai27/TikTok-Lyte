@@ -582,10 +582,14 @@ pub(super) fn fetch_audio_only_to_path(
         );
     };
     let temp_v = unique_temp_media_path("audio-vid", "bin");
-    if v_url.contains(".m3u8") {
-        download_hls_to_mp4_ffmpeg(&ffmpeg, v_url, &temp_v)?;
+    let download_result = if v_url.contains(".m3u8") {
+        download_hls_to_mp4_ffmpeg(&ffmpeg, v_url, &temp_v)
     } else {
-        curl_download_file(v_url, referer, ua, cookie_header, &temp_v)?;
+        curl_download_file(v_url, referer, ua, cookie_header, &temp_v).map(|_| ())
+    };
+    if let Err(error) = download_result {
+        let _ = fs::remove_file(&temp_v);
+        return Err(error);
     }
     validate_or_remove_video_input(&temp_v, true)?;
     let streams = probe_media_streams(&ffmpeg, &temp_v);
