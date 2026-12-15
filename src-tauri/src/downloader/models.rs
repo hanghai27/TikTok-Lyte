@@ -15,9 +15,23 @@ pub struct MediaFormat {
     #[serde(default)]
     pub codecs: String,
     pub ext: String,
+    #[serde(default)]
+    pub requires_mux: bool,
     pub video_url: String,
     #[serde(default)]
+    pub audio_url: Option<String>,
+    #[serde(default)]
     pub fallback_urls: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DashTrack {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub bandwidth: u64,
+    pub codecs: String,
+    pub is_audio: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
