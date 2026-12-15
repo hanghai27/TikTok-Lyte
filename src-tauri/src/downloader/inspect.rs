@@ -390,6 +390,14 @@ fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<MediaIte
     if let Some(manifest) = json_str(vid, &["video_dash_manifest", "dashManifest"]) {
         let (dash_videos, dash_audios) = parse_dash_manifest(manifest);
         let best_audio = dash_audios.first().map(|track| track.url.clone());
+        if let Some(audio_url) = best_audio.as_ref() {
+            for format in &mut formats {
+                if format.audio_url.is_none() {
+                    format.audio_url = Some(audio_url.clone());
+                    format.requires_mux = true;
+                }
+            }
+        }
         for (idx, track) in dash_videos.into_iter().enumerate() {
             let suffix = if best_audio.is_some() { " (DASH · AAC mux)" } else { " (DASH)" };
             push_unique_format(
