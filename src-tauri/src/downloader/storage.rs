@@ -255,7 +255,10 @@ pub(super) fn validate_or_remove_mp4(path: &Path, ffmpeg: Option<&Path>) -> Resu
     })?;
     if !ffmpeg_has_video_stream(ffmpeg, path) {
         let _ = fs::remove_file(path);
-        return Err("MP4 tải về không có video track hợp lệ (0:v:0); nguồn có thể là DASH audio-only.".to_string());
+        return Err(
+            "MP4 tải về không có video track hợp lệ (0:v:0); nguồn có thể là DASH audio-only."
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -295,8 +298,14 @@ fn mux_missing_video_audio(
     ffmpeg_override: Option<&Path>,
 ) -> Option<String> {
     let music_url = music_url.filter(|url| is_tiktok_media_url(url))?;
-    let Some(ffmpeg) = ffmpeg_override.map(Path::to_path_buf).or_else(find_ffmpeg_binary) else {
-        return Some("Không tìm thấy FFmpeg để ghép DASH audio vào MP4; video track được giữ riêng.".to_string());
+    let Some(ffmpeg) = ffmpeg_override
+        .map(Path::to_path_buf)
+        .or_else(find_ffmpeg_binary)
+    else {
+        return Some(
+            "Không tìm thấy FFmpeg để ghép DASH audio vào MP4; video track được giữ riêng."
+                .to_string(),
+        );
     };
     if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
         return None;
@@ -361,10 +370,14 @@ pub(super) fn fetch_audio_only_to_path(
                     }
                 }
                 if is_valid_audio_header(&head) {
-                    if let Some(ffmpeg) = ffmpeg_override.map(Path::to_path_buf).or_else(find_ffmpeg_binary) {
+                    if let Some(ffmpeg) = ffmpeg_override
+                        .map(Path::to_path_buf)
+                        .or_else(find_ffmpeg_binary)
+                    {
                         match extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path) {
                             Ok(()) => {
-                                let output_head = read_file_head(target_path, 64).unwrap_or_default();
+                                let output_head =
+                                    read_file_head(target_path, 64).unwrap_or_default();
                                 if is_valid_m4a_header(&output_head)
                                     && ffmpeg_has_aac_audio_stream(&ffmpeg, target_path)
                                     && !ffmpeg_has_video_stream(&ffmpeg, target_path)
@@ -372,12 +385,17 @@ pub(super) fn fetch_audio_only_to_path(
                                     let _ = fs::remove_file(&temp_audio);
                                     return Ok(());
                                 }
-                                direct_errors.push("FFmpeg chạy xong nhưng đầu ra không phải M4A hợp lệ.".to_string());
+                                direct_errors.push(
+                                    "FFmpeg chạy xong nhưng đầu ra không phải M4A hợp lệ."
+                                        .to_string(),
+                                );
                             }
                             Err(error) => direct_errors.push(error),
                         }
                     } else {
-                        direct_errors.push("Không tìm thấy FFmpeg để đóng gói luồng audio thành M4A.".to_string());
+                        direct_errors.push(
+                            "Không tìm thấy FFmpeg để đóng gói luồng audio thành M4A.".to_string(),
+                        );
                     }
                 } else {
                     direct_errors.push(format!("Nguồn audio {url} trả về dữ liệu không hợp lệ."));
