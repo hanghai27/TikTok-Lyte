@@ -76,14 +76,14 @@ declare global {
       };
     };
     __tiktoklyteLoadDownloaderContext?: () => Promise<void>;
+    __tiktoklyteInjectEntryInstalled?: boolean;
   }
   interface TiktokLyteTools {
     openDownloader?: (initialUrl: string | null, targetMedia: Element | null, stage: Element | null) => Promise<boolean> | boolean;
     probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
   }
 
-  interface Window {
-    // TikTok's page-owned state is undocumented and changes independently of this app.
+
     __UNIVERSAL_DATA_FOR_REHYDRATION__?: unknown;
     SIGI_STATE?: unknown;
     __INITIAL_STATE__?: unknown;
