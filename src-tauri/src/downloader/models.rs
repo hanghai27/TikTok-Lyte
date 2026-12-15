@@ -44,6 +44,8 @@ pub struct InspectedPost {
     pub music_author: Option<String>,
     #[serde(default)]
     pub music_url: Option<String>,
+    #[serde(default)]
+    pub ffmpeg_available: bool,
     pub items: Vec<MediaItem>,
 }
 
@@ -71,6 +73,7 @@ impl InspectedPost {
             music_title,
             music_author,
             music_url,
+            ffmpeg_available: super::ffmpeg_available(),
             items: Vec::new(),
         }
     }
