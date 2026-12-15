@@ -125,7 +125,7 @@ function ensureHud(): HTMLButtonElement {
   hud.id = HUD_ID;
   hud.type = "button";
   hud.title = "Tải video đang phát";
-  hud.setAttribute("aria-label", "Download playing video");
+  hud.setAttribute("aria-label", "Tải video đang phát");
   hud.innerHTML =
     `<span class="tt-lyte-spinner" aria-hidden="true"></span>` +
     `<span class="tt-lyte-icon">${ICON_DOWNLOAD}</span>` +
