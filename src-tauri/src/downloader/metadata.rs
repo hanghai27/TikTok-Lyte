@@ -5,10 +5,7 @@ use super::*;
 fn map_segment_chars(raw: &str, extra_allowed: &str) -> String {
     raw.chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric()
-                || matches!(c, '_' | '.')
-                || extra_allowed.contains(c)
-            {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.') || extra_allowed.contains(c) {
                 c
             } else {
                 '_'
