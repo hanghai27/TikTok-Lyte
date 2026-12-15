@@ -212,7 +212,7 @@ pub(super) fn validate_or_remove_mp3(path: &Path) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     if !is_valid_mp3_header(&head) {
         let _ = fs::remove_file(path);
-        return Err("The extracted audio is not a valid MP3 stream.".to_string());
+        return Err("Âm thanh trích xuất không phải luồng MP3 hợp lệ.".to_string());
     }
     Ok(())
 }
@@ -307,7 +307,7 @@ pub(super) fn fetch_media_to_path(
         let ffmpeg = find_ffmpeg_binary();
         if url.contains(".m3u8") {
             let ff = ffmpeg
-                .ok_or_else(|| "FFmpeg is required to download HLS video streams.".to_string())?;
+                .ok_or_else(|| "Cần có FFmpeg để tải luồng video HLS.".to_string())?;
             download_hls_to_mp4_ffmpeg(&ff, url, target_path)?;
             validate_or_remove_mp4(target_path)?;
             return Ok((target_path.to_path_buf(), None));
@@ -322,7 +322,7 @@ pub(super) fn fetch_media_to_path(
                 let mux_ok = if audio_ok.is_ok() {
                     mux_video_audio_ffmpeg(ff, &temp_v, &temp_a, target_path)
                 } else {
-                    Err("Audio stream download failed".to_string())
+                    Err("Tải luồng âm thanh thất bại".to_string())
                 };
                 let _ = fs::remove_file(&temp_a);
                 if mux_ok.is_ok() {
@@ -552,7 +552,7 @@ pub(super) fn fetch_audio_only_to_path(
     }
 
     let Some(v_url) = video_url.map(str::trim).filter(|s| is_safe_http_url(s)) else {
-        return Err("No downloadable audio or video source found for MP3 extraction.".to_string());
+        return Err("Không tìm thấy nguồn âm thanh hoặc video có thể tải để trích xuất MP3.".to_string());
     };
     let temp_v = unique_temp_media_path("audio-vid", "bin");
     if v_url.contains(".m3u8") {
@@ -564,7 +564,7 @@ pub(super) fn fetch_audio_only_to_path(
     let streams = probe_media_streams(&ffmpeg, &temp_v);
     if streams.audio_state == Mp4AudioState::Missing {
         let _ = fs::remove_file(&temp_v);
-        return Err("This TikTok video stream has no audio track to extract.".to_string());
+        return Err("Luồng video TikTok này không có track âm thanh để trích xuất.".to_string());
     }
     let res = extract_audio_mp3_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
     let _ = fs::remove_file(&temp_v);
