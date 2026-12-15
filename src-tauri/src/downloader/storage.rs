@@ -317,7 +317,10 @@ pub(super) fn fetch_media_to_path(
             .ok_or_else(|| "FFmpeg is required to export Animated GIF (.gif) files.".to_string())?;
         let temp_v = unique_temp_media_path("gif-src", "bin");
         if url.contains(".m3u8") {
-            download_hls_to_mp4_ffmpeg(&ffmpeg, url, &temp_v)?;
+            if let Err(err) = download_hls_to_mp4_ffmpeg(&ffmpeg, url, &temp_v) {
+                let _ = fs::remove_file(&temp_v);
+                return Err(err);
+            }
         } else if let Err(err) = curl_download_file(url, referer, ua, cookie_header, &temp_v) {
             let _ = fs::remove_file(&temp_v);
             return Err(err);
@@ -341,7 +344,11 @@ pub(super) fn fetch_media_to_path(
             if let Some(ref ff) = ffmpeg {
                 let temp_v = unique_temp_media_path("video", "bin");
                 let temp_a = unique_temp_media_path("audio", "bin");
-                curl_download_file(url, referer, ua, cookie_header, &temp_v)?;
+                if let Err(err) = curl_download_file(url, referer, ua, cookie_header, &temp_v) {
+                    let _ = fs::remove_file(&temp_v);
+                    let _ = fs::remove_file(&temp_a);
+                    return Err(err);
+                }
                 validate_or_remove_video_input(&temp_v, true)?;
                 let audio_ok = curl_download_file(a_url, referer, ua, cookie_header, &temp_a);
                 let mux_ok = if audio_ok.is_ok() {
