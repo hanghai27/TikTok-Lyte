@@ -2,7 +2,7 @@
 // src-tauri/inject.js and embedded via include_str! in lib.rs.
 //
 // Runs inside https://www.tiktok.com on every page load. Currently provides:
-//   - adblock (JSON feed scrub + sponsored-card sweep + cosmetic CSS),
+//   - adblock (sponsored-card DOM filtering + cosmetic CSS),
 //     gated by the `adblock` setting
 //   - single floating HUD download button (bottom-right) -> native downloader
 //   - Ctrl+Shift+D (download) shortcut
