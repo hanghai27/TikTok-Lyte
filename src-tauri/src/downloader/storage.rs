@@ -243,7 +243,7 @@ fn validate_file_header_or_remove(
 pub(super) fn validate_or_remove_video_input(path: &Path) -> Result<(), String> {
     validate_file_header_or_remove(
         path,
-        |head| is_valid_download_video_header(head),
+        is_valid_download_video_header,
         "TikTok returned an invalid MP4 stream or HTML error page.",
     )
 }
