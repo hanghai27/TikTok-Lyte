@@ -75,9 +75,7 @@ fn run_ffmpeg_atomic(
             detail.trim()
         ));
     }
-    let size = fs::metadata(&temp)
-        .map(|metadata| metadata.len())
-        .unwrap_or(0);
+    let size = fs::metadata(&temp).map_or(0, |metadata| metadata.len());
     if size == 0 {
         let _ = fs::remove_file(&temp);
         return Err(format!("FFmpeg {operation} produced an empty file."));
