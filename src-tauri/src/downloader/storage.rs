@@ -353,7 +353,7 @@ pub(super) fn fetch_audio_only_to_path(
                         .map(Path::to_path_buf)
                         .or_else(find_ffmpeg_binary)
                         .map_or(true, |ffmpeg| {
-                            ffmpeg_has_audio_stream(&ffmpeg, &temp_audio)
+                            ffmpeg_has_aac_audio_stream(&ffmpeg, &temp_audio)
                                 && !ffmpeg_has_video_stream(&ffmpeg, &temp_audio)
                         });
                     if is_audio_only && replace_file_atomically(&temp_audio, target_path).is_ok() {
@@ -365,7 +365,10 @@ pub(super) fn fetch_audio_only_to_path(
                         match extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path) {
                             Ok(()) => {
                                 let output_head = read_file_head(target_path, 64).unwrap_or_default();
-                                if is_valid_m4a_header(&output_head) {
+                                if is_valid_m4a_header(&output_head)
+                                    && ffmpeg_has_aac_audio_stream(&ffmpeg, target_path)
+                                    && !ffmpeg_has_video_stream(&ffmpeg, target_path)
+                                {
                                     let _ = fs::remove_file(&temp_audio);
                                     return Ok(());
                                 }
@@ -438,9 +441,12 @@ pub(super) fn fetch_audio_only_to_path(
         return Err(format!("{error}{detail}"));
     }
     let head = read_file_head(target_path, 64).unwrap_or_default();
-    if !is_valid_m4a_header(&head) {
+    if !is_valid_m4a_header(&head)
+        || !ffmpeg_has_aac_audio_stream(&ffmpeg, target_path)
+        || ffmpeg_has_video_stream(&ffmpeg, target_path)
+    {
         let _ = fs::remove_file(target_path);
-        return Err("FFmpeg không tạo được tệp M4A hợp lệ.".to_string());
+        return Err("FFmpeg không tạo được tệp M4A chỉ chứa track AAC hợp lệ.".to_string());
     }
     Ok(())
 }
