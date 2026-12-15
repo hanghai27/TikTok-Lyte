@@ -527,7 +527,9 @@ fn media_item_stub() -> MediaItem {
             bandwidth: 1_000_000,
             codecs: String::new(),
             ext: "mp4".to_string(),
+            requires_mux: false,
             video_url: "https://v16-webapp-prime.tiktok.com/v/clip.mp4".to_string(),
+            audio_url: None,
             fallback_urls: Vec::new(),
         }],
     }
