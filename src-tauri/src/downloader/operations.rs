@@ -54,7 +54,7 @@ async fn save_media_bytes(
     file_stem: Option<String>,
 ) -> Result<String, String> {
     if data.is_empty() {
-        return Err("TikTok returned an empty media response.".to_string());
+        return Err("TikTok trả về dữ liệu nội dung trống.".to_string());
     }
     let ext = media_extension(&media_type);
     let allow_overwrite = subfolder.is_some() && matches!(ext, "txt" | "json");
@@ -71,7 +71,7 @@ async fn save_media_bytes(
             let ffmpeg = find_ffmpeg_binary();
             if !is_valid_download_video_header(&data, ffmpeg.is_some()) {
                 return Err(
-                    "The downloaded video was only a media fragment or invalid stream, not a complete MP4."
+                    "Video tải xuống chỉ là một đoạn nội dung hoặc luồng không hợp lệ, không phải tệp MP4 hoàn chỉnh."
                         .to_string(),
                 );
             }
@@ -93,7 +93,7 @@ async fn save_media_bytes(
         if media_type.eq_ignore_ascii_case("image") {
             if !is_valid_image_header(&data) {
                 return Err(
-                    "TikTok returned a non-image response (expired link or HTML error page)."
+                    "TikTok không trả về dữ liệu hình ảnh (liên kết có thể đã hết hạn hoặc máy chủ trả về trang lỗi HTML)."
                         .to_string(),
                 );
             }
@@ -177,7 +177,7 @@ pub async fn download_post_selection(
     }
 
     if final_post.items.is_empty() && !mode.eq_ignore_ascii_case("audio") {
-        return Err("No downloadable video or image items found for this post.".to_string());
+        return Err("Không tìm thấy video hoặc hình ảnh có thể tải xuống trong bài đăng này.".to_string());
     }
 
     // Byte-level download progress for single-file modes (single/audio/gif).
@@ -230,7 +230,7 @@ pub async fn download_post_selection(
             .or_else(|| chosen_opt.and_then(|c| c.audio_url.clone()))
             .or_else(|| item_opt.and_then(|i| i.formats.iter().find_map(|f| f.audio_url.clone())));
         if video_url.is_none() && audio_candidate.is_none() && music_url.is_none() {
-            return Err("No audio or video stream found for music download.".to_string());
+            return Err("Không tìm thấy luồng âm thanh hoặc video để tải nhạc.".to_string());
         }
         let audio_extension = "mp3";
         let base_stem = build_source_filename_stem(
@@ -272,12 +272,12 @@ pub async fn download_post_selection(
             .items
             .get(item_index)
             .or_else(|| final_post.items.first())
-            .ok_or_else(|| "Selected media item not found.".to_string())?;
+            .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
         if item.kind != "video" && item.kind != "gif" {
-            return Err("Animated GIF export is only available for video items.".to_string());
+            return Err("Chỉ có thể xuất GIF động từ nội dung video.".to_string());
         }
         let chosen = pick_item_format(item, format_id.as_deref(), true)
-            .ok_or_else(|| "No downloadable video format available for GIF export.".to_string())?;
+            .ok_or_else(|| "Không có định dạng video phù hợp để xuất GIF.".to_string())?;
         let stem = item_file_stem(&final_post, item);
         let target_path = target_path_in_downloads(app, "gif", None, Some(&stem), false)?;
         let video_url = chosen.video_url.clone();
@@ -313,9 +313,9 @@ pub async fn download_post_selection(
             .items
             .get(item_index)
             .or_else(|| final_post.items.first())
-            .ok_or_else(|| "Selected media item not found.".to_string())?;
+            .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
         let chosen = pick_item_format(item, format_id.as_deref(), false)
-            .ok_or_else(|| "No downloadable format available for this item.".to_string())?;
+            .ok_or_else(|| "Không có định dạng tải xuống phù hợp cho mục này.".to_string())?;
 
         let stem = item_file_stem(&final_post, item);
         let (effective_kind, target_ext) = media_kind_and_ext(item, chosen);
@@ -464,9 +464,9 @@ pub async fn download_post_selection(
         let slide_list = failed_slides.join(", ");
         let detail = first_warning.take().unwrap_or_default();
         first_warning = Some(if detail.is_empty() {
-            format!("Items [{slide_list}] could not be downloaded.")
+            format!("Không thể tải xuống các mục [{slide_list}].")
         } else {
-            format!("Items [{slide_list}] failed ({detail}).")
+            format!("Các mục [{slide_list}] tải xuống thất bại ({detail}).")
         });
     }
 
@@ -494,7 +494,7 @@ pub async fn download_post_selection(
     };
 
     if saved_paths.is_empty() && caption_path.is_none() {
-        return Err(first_warning.unwrap_or_else(|| "Post download failed.".to_string()));
+        return Err(first_warning.unwrap_or_else(|| "Tải bài đăng thất bại.".to_string()));
     }
 
     Ok(DownloadOutcome {
