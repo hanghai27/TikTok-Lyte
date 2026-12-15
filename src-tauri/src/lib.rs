@@ -1325,7 +1325,6 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
-            commands::auth::jump_to_external,
             commands::auth::open_external_url,
             open_downloads_folder,
             open_downloader_window,
