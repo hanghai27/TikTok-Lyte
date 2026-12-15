@@ -25,6 +25,7 @@ interface CheckResult {
 const form = document.getElementById("form") as HTMLElement;
 const status = document.getElementById("status") as HTMLElement;
 let patch: Partial<Settings> = {};
+let fieldId = 0;
 
 function showStatus(message: string, state: "info" | "success" | "error" = "info"): void {
   status.textContent = message;
@@ -50,7 +51,7 @@ function row(label: string, control: HTMLElement): HTMLElement {
 
 function field(label: string, input: HTMLElement, hint?: string): HTMLElement {
   const wrap = el("div", "field");
-  const id = `setting-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const id = `setting-field-${++fieldId}`;
   input.id = id;
   const labelElement = el("label", "field-label", label);
   labelElement.htmlFor = id;
@@ -88,7 +89,7 @@ function actionButton(label: string, run: (btn: HTMLButtonElement) => Promise<vo
     btn.disabled = true;
     void run(btn)
       .catch((error: unknown) => {
-        showStatus(`Action failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+        showStatus(`Thao tác thất bại: ${error instanceof Error ? error.message : String(error)}`, "error");
       })
       .finally(() => {
         btn.disabled = false;
@@ -109,7 +110,7 @@ async function main(): Promise<void> {
   try {
     settings = await invoke<Settings>("settings_get");
   } catch (error) {
-    showStatus(`Failed to load settings: ${String(error)}`, "error");
+    showStatus(`Không thể tải cài đặt: ${String(error)}`, "error");
     return;
   }
 
@@ -123,27 +124,27 @@ async function main(): Promise<void> {
   zoom.addEventListener("change", () => {
     patch.zoom = Number(zoom.value);
   });
-  form.append(field("Zoom", zoom));
+  form.append(field("Tỷ lệ thu phóng", zoom));
 
-  form.append(row("Ad blocking", toggle(settings.adblock, (v) => (patch.adblock = v))));
-  form.append(row("Always on top", toggle(settings.alwaysOnTop, (v) => (patch.alwaysOnTop = v))));
-  form.append(row("Close to tray", toggle(settings.closeToTray, (v) => (patch.closeToTray = v))));
-  form.append(row("Keep awake while playing", toggle(settings.keepAwake, (v) => (patch.keepAwake = v))));
+  form.append(row("Chặn quảng cáo", toggle(settings.adblock, (v) => (patch.adblock = v))));
+  form.append(row("Luôn hiển thị trên cùng", toggle(settings.alwaysOnTop, (v) => (patch.alwaysOnTop = v))));
+  form.append(row("Thu nhỏ xuống khay hệ thống khi đóng", toggle(settings.closeToTray, (v) => (patch.closeToTray = v))));
+  form.append(row("Ngăn máy tính ngủ khi đang phát", toggle(settings.keepAwake, (v) => (patch.keepAwake = v))));
 
   form.append(
     field(
-      "Download folder",
-      text(settings.downloadDir, (v) => (patch.downloadDir = v), "Default: system Downloads folder"),
-      "Leave empty for ~/Downloads"
+      "Thư mục tải xuống",
+      text(settings.downloadDir, (v) => (patch.downloadDir = v), "Mặc định: thư mục Tải xuống của hệ thống"),
+      "Để trống để dùng thư mục ~/Downloads"
     )
   );
 
   // --- Sync ---
-  form.append(el("h2", "", "Sync"));
-  form.append(row("Enable remote sync", toggle(settings.syncEnabled, (v) => (patch.syncEnabled = v))));
+  form.append(el("h2", "", "Đồng bộ"));
+  form.append(row("Bật đồng bộ từ xa", toggle(settings.syncEnabled, (v) => (patch.syncEnabled = v))));
   form.append(
     field(
-      "Sync manifest URL",
+      "URL tệp cấu hình đồng bộ",
       text(settings.syncManifestUrl, (v) => (patch.syncManifestUrl = v), "https://example.com/manifest.json")
     )
   );
@@ -154,41 +155,41 @@ async function main(): Promise<void> {
   interval.addEventListener("change", () => {
     patch.syncIntervalMinutes = Math.max(5, Number(interval.value) || 30);
   });
-  form.append(field("Sync interval (minutes)", interval, "Minimum 5"));
+  form.append(field("Chu kỳ đồng bộ (phút)", interval, "Tối thiểu 5 phút"));
 
   form.append(
-    actionButton("Sync now", async () => {
-      showStatus("Saving and syncing...");
+    actionButton("Đồng bộ ngay", async () => {
+      showStatus("Đang lưu và đồng bộ...");
       try {
         await savePatch();
         const r = await invoke<CheckResult>("sync_check", { manual: true });
         showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
       } catch (e) {
-        showStatus(`Sync failed: ${String(e)}`, "error");
+        showStatus(`Đồng bộ thất bại: ${String(e)}`, "error");
       }
     })
   );
 
   // --- Updates ---
-  form.append(el("h2", "", "Updates"));
+  form.append(el("h2", "", "Cập nhật"));
   form.append(
     field(
-      "Update feed URL",
+      "URL nguồn cập nhật",
       text(settings.updateFeedUrl, (v) => (patch.updateFeedUrl = v), "https://example.com/releases"),
-      "Folder containing latest.yml"
+      "Thư mục chứa tệp latest.yml"
     )
   );
-  form.append(row("Check for updates on start", toggle(settings.updateAuto, (v) => (patch.updateAuto = v))));
+  form.append(row("Kiểm tra cập nhật khi khởi động", toggle(settings.updateAuto, (v) => (patch.updateAuto = v))));
 
   form.append(
-    actionButton("Check for updates", async () => {
-      showStatus("Saving and checking for updates...");
+    actionButton("Kiểm tra cập nhật", async () => {
+      showStatus("Đang lưu và kiểm tra cập nhật...");
       try {
         await savePatch();
         const r = await invoke<CheckResult>("update_check");
         showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
       } catch (e) {
-        showStatus(`Check failed: ${String(e)}`, "error");
+        showStatus(`Kiểm tra thất bại: ${String(e)}`, "error");
       }
     })
   );
@@ -205,14 +206,14 @@ if (saveBtn) {
     }
     const btn = saveBtn as HTMLButtonElement;
     btn.disabled = true;
-    showStatus("Saving changes...");
+    showStatus("Đang lưu thay đổi...");
     void savePatch()
       .then(() => {
-        showStatus("Settings saved.", "success");
+        showStatus("Đã lưu cài đặt.", "success");
       })
       .catch((error: unknown) => {
         showStatus(
-          `Save failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Lưu cài đặt thất bại: ${error instanceof Error ? error.message : String(error)}`,
           "error"
         );
       })
@@ -224,7 +225,7 @@ if (saveBtn) {
 
 void main().catch((error: unknown) => {
   showStatus(
-    `Settings failed to initialize: ${error instanceof Error ? error.message : String(error)}`,
+    `Không thể khởi tạo trang cài đặt: ${error instanceof Error ? error.message : String(error)}`,
     "error"
   );
 });
