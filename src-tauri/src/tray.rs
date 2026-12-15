@@ -92,6 +92,16 @@ fn eval_page_helper(
     let _ = main.eval(script);
 }
 
+/// Show a native-action result in the TikTok page without interpolating
+/// arbitrary error text into JavaScript source.
+fn notify_main(main: &tauri::WebviewWindow, message: &str) {
+    let encoded = serde_json::to_string(message)
+        .unwrap_or_else(|_| "\"TikTok-Lyte: thao tác hoàn tất\"".to_string());
+    let _ = main.eval(format!(
+        "if (typeof window.showToast === 'function') window.showToast({encoded}); else console.info({encoded});"
+    ));
+}
+
 /// Keep the always-on-top and autostart menu labels truthful.
 /// v2.1.0: the state was previously read/written only inside the click
 /// handler, so any external change left a stale checkmark behind.
@@ -241,11 +251,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 if let Err(error) = crate::open_settings_window(app) {
                     if let Some(main) = app.get_webview_window("main") {
                         restore_window(&main);
-                        let message = serde_json::to_string(&format!("Không thể mở Cài đặt: {error}"))
-                            .unwrap_or_else(|_| "\"Không thể mở Cài đặt\"".to_string());
-                        let _ = main.eval(format!(
-                            "if (window.showToast) window.showToast({message});"
-                        ));
+                        notify_main(&main, &format!("Không thể mở Cài đặt: {error}"));
                     }
                 }
             }
@@ -253,18 +259,24 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
                     let current = main.is_always_on_top().unwrap_or(false);
-                    let _ = main.set_always_on_top(!current);
-                    // v2.1.0 UX: previously a silent toggle — now the menu label
-                    // and an in-page toast both report the new state.
-                    let _ = always_top_for_events.set_text(if !current {
-                        "📌 Đang ghim trên cùng (nhấn để bỏ ghim)"
-                    } else {
-                        "📌 Ghim cửa sổ trên cùng"
-                    });
-                    let _ = main.eval(format!(
-                        "if (window.showToast) window.showToast('📌 Ghim trên cùng: {}');",
-                        if !current { "BẬT" } else { "TẮT" }
-                    ));
+                    match main.set_always_on_top(!current) {
+                        Ok(()) => {
+                            let pinned = main.is_always_on_top().unwrap_or(!current);
+                            let _ = always_top_for_events.set_text(if pinned {
+                                "📌 Đang ghim trên cùng (nhấn để bỏ ghim)"
+                            } else {
+                                "📌 Ghim cửa sổ trên cùng"
+                            });
+                            notify_main(
+                                &main,
+                                if pinned { "Đã bật ghim cửa sổ trên cùng" } else { "Đã bỏ ghim cửa sổ" },
+                            );
+                        }
+                        Err(error) => notify_main(
+                            &main,
+                            &format!("Không thể thay đổi trạng thái ghim: {error}"),
+                        ),
+                    }
                 }
             }
             "reload_feed" => {
@@ -369,14 +381,18 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     .and_then(|m| m.url().ok())
                     .map(|u| u.to_string())
                     .filter(|u| u.contains("/video/") || u.contains("/photo/"));
-                let _ = crate::open_downloader_window_internal(
+                if let Err(error) = crate::open_downloader_window_internal(
                     app,
                     current_post_url,
                     None,
                     None,
                     None,
                     None,
-                );
+                ) {
+                    if let Some(main) = app.get_webview_window("main") {
+                        notify_main(&main, &format!("Không thể mở trình tải: {error}"));
+                    }
+                }
             }
             "copy_url" => {
                 if let Some(main) = app.get_webview_window("main") {
@@ -404,12 +420,12 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 use tauri_plugin_autostart::ManagerExt;
                 let autol = app.autolaunch();
                 let was_enabled = autol.is_enabled().unwrap_or(false);
-                if was_enabled {
-                    let _ = autol.disable();
+                let result = if was_enabled {
+                    autol.disable()
                 } else {
-                    let _ = autol.enable();
-                }
-                let now_enabled = !was_enabled;
+                    autol.enable()
+                };
+                let now_enabled = autol.is_enabled().unwrap_or(was_enabled);
                 let _ = autostart_for_events.set_text(if now_enabled {
                     "🚀 Khởi chạy cùng Windows: BẬT"
                 } else {
@@ -417,23 +433,56 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 });
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    let _ = main.eval(format!(
-                        "if (window.showToast) window.showToast('🚀 Khởi chạy cùng hệ thống: {}');",
-                        if now_enabled { "BẬT" } else { "TẮT" }
-                    ));
+                    match result {
+                        Ok(()) => notify_main(
+                            &main,
+                            if now_enabled {
+                                "Đã bật khởi chạy cùng hệ thống"
+                            } else {
+                                "Đã tắt khởi chạy cùng hệ thống"
+                            },
+                        ),
+                        Err(error) => notify_main(
+                            &main,
+                            &format!("Không thể thay đổi khởi động cùng Windows: {error}"),
+                        ),
+                    }
                 }
             }
             "clear_cache" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    // v2.1.0: also clears Cache Storage + service workers — the
-                    // old one-liner left them behind, so "Xóa bộ nhớ đệm web" often
-                    // changed nothing. All three namespaces, then reload.
+                    // Clear Cache Storage and service-worker registrations before reloading.
+                    // Preserve cookies and local/session storage to avoid unexpectedly signing out.
                     let _ = main.eval(
-                        "(function(){ try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} \
-                         if (window.caches && caches.keys) { caches.keys().then(function(ks){ ks.forEach(function(k){ caches.delete(k); }); }); } \
-                         if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) { navigator.serviceWorker.getRegistrations().then(function(rs){ rs.forEach(function(r){ r.unregister(); }); }); } \
-                         window.location.reload(); })();",
+                        r#"(async function() {
+                            function notify(message) {
+                                if (typeof window.showToast === 'function') window.showToast(message);
+                            }
+                            try {
+                                var jobs = [];
+                                if (window.caches && typeof window.caches.keys === 'function') {
+                                    jobs.push(window.caches.keys().then(function(keys) {
+                                        return Promise.all(keys.map(function(key) {
+                                            return window.caches.delete(key);
+                                        }));
+                                    }));
+                                }
+                                if (navigator.serviceWorker &&
+                                    typeof navigator.serviceWorker.getRegistrations === 'function') {
+                                    jobs.push(navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                                        return Promise.all(registrations.map(function(registration) {
+                                            return registration.unregister();
+                                        }));
+                                    }));
+                                }
+                                await Promise.all(jobs);
+                                notify('Đã xóa Cache Storage và Service Worker. Đang tải lại TikTok...');
+                                window.setTimeout(function() { window.location.reload(); }, 450);
+                            } catch (error) {
+                                notify('Không thể xóa bộ nhớ đệm web: ' + String(error));
+                            }
+                        })();"#,
                     );
                 }
             }
