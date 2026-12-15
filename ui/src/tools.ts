@@ -530,6 +530,7 @@
         if (!t) return;
         if (t.closest(TEXT_EXEMPT_SEL)) return;
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
+          e.preventDefault();
           try {
             var sel = window.getSelection();
             if (sel) sel.removeAllRanges();
