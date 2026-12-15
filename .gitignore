@@ -15,3 +15,6 @@ Thumbs.db
 # Rust build artifacts (Cargo) + Tauri-generated ACL schemas
 /src-tauri/target/
 /src-tauri/gen/schemas
+
+# Bundled FFmpeg binary (downloaded by Windows packaging workflow; never commit it)
+tools/ffmpeg.exe
