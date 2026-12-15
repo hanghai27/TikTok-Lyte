@@ -108,15 +108,17 @@ declare global {
     __tiktoklyte_open: (url: string) => void;
     __tiktoklyte_typing: boolean;
     autoScrollEnabled: boolean;
+    __tiktoklytePlaybackRate: number;
     _toastTimeout: number;
     showToast: (message: string) => void;
-    toggleAutoScroll: () => void;
+    toggleAutoScroll: () => boolean;
     scrollFeedBy: (deltaY: number) => void;
     pauseAllVideos: () => void;
-    togglePlayPause: () => void;
-    toggleMute: () => void;
-    seekBy: (delta: number) => void;
-    togglePip: () => void;
+    togglePlayPause: () => boolean;
+    toggleMute: () => boolean;
+    seekBy: (delta: number) => boolean;
+    togglePip: () => boolean;
+    setPlaybackRate: (rate: number) => boolean;
     captureFrame: () => void;
     copyCurrentUrl: () => void;
   }
