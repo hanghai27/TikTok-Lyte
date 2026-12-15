@@ -1,17 +1,11 @@
 use super::*;
 
-/// True only for a TikTok-hosted direct MP3 URL.
+/// Accept only TikTok-hosted direct M4A audio URLs.
 pub fn direct_audio_extension(raw: &str) -> Option<&'static str> {
     let clean = raw.trim();
     if !is_tiktok_media_url(clean) { return None; }
     let path = clean.split('?').next().unwrap_or(clean).to_ascii_lowercase();
-    if path.ends_with(".mp3") { Some("mp3") }
-    else if path.ends_with(".m4a") { Some("m4a") }
-    else { None }
-}
-
-pub fn is_direct_mp3_url(raw: &str) -> bool {
-    direct_audio_extension(raw) == Some("mp3")
+    path.ends_with(".m4a").then_some("m4a")
 }
 
 pub fn is_direct_audio_url(raw: &str) -> bool {
@@ -133,9 +127,6 @@ pub(super) fn media_extension(media_type: &str) -> &'static str {
         || media_type.eq_ignore_ascii_case("m4a")
     {
         "m4a"
-    } else if media_type.eq_ignore_ascii_case("mp3") || media_type.eq_ignore_ascii_case("audio-mp3")
-    {
-        "mp3"
     } else if media_type.eq_ignore_ascii_case("text")
         || media_type.eq_ignore_ascii_case("caption")
         || media_type.eq_ignore_ascii_case("txt")
@@ -277,11 +268,11 @@ pub(super) fn validate_or_remove_video_input(path: &Path, allow_webm: bool) -> R
     )
 }
 
-pub(super) fn validate_or_remove_mp3(path: &Path) -> Result<(), String> {
+pub(super) fn validate_or_remove_m4a(path: &Path) -> Result<(), String> {
     validate_file_header_or_remove(
         path,
-        is_valid_mp3_header,
-        "Âm thanh trích xuất không phải luồng MP3 hợp lệ.",
+        is_valid_mp4_header,
+        "Âm thanh tải về không phải tệp M4A hợp lệ.",
     )
 }
 
@@ -570,9 +561,7 @@ pub(super) fn fetch_audio_only_to_path(
     target_path: &Path,
 ) -> Result<(), String> {
     let Some(ffmpeg) = find_ffmpeg_binary() else {
-        // TikTok's music.playUrl is commonly a standalone MP3. Preserve the
-        // original stream when FFmpeg is unavailable instead of disabling
-        // music downloads entirely.
+        // Keep the original M4A stream when FFmpeg is unavailable.
         let mut last_error: Option<String> = None;
         let mut attempted = false;
         for candidate in [audio_url, music_url].into_iter().flatten() {
@@ -587,13 +576,11 @@ pub(super) fn fetch_audio_only_to_path(
                 last_error = Some(error);
                 continue;
             }
-            let validation = if extension == "mp3" {
-                validate_file_header_or_remove(&temp_audio, is_valid_mp3_header,
-                    "TikTok returned an invalid MP3 stream or an HTML error page.")
-            } else {
-                validate_file_header_or_remove(&temp_audio, is_valid_mp4_header,
-                    "TikTok returned an invalid M4A stream or an HTML error page.")
-            };
+            let validation = validate_file_header_or_remove(
+                &temp_audio,
+                is_valid_mp4_header,
+                "TikTok returned an invalid M4A stream or an HTML error page.",
+            );
             if let Err(error) = validation {
                 last_error = Some(error);
                 continue;
@@ -605,9 +592,9 @@ pub(super) fn fetch_audio_only_to_path(
             return Err(error);
         }
         return Err(if attempted {
-            "TikTok did not provide a usable direct MP3/M4A audio stream.".to_string()
+            "TikTok did not provide a usable direct M4A audio stream.".to_string()
         } else {
-            "FFmpeg is unavailable and TikTok did not provide a direct MP3/M4A audio stream."
+            "FFmpeg is unavailable and TikTok did not provide a direct M4A audio stream."
                 .to_string()
         });
     };
@@ -625,11 +612,11 @@ pub(super) fn fetch_audio_only_to_path(
         let temp_a = unique_temp_media_path("audio-src", "bin");
         match curl_download_file(clean, referer, ua, cookie_header, &temp_a) {
             Ok(_) => {
-                let ext_res = extract_audio_mp3_ffmpeg(&ffmpeg, &temp_a, target_path);
+                let ext_res = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_a, target_path);
                 let _ = fs::remove_file(&temp_a);
                 match ext_res {
                     Ok(()) => {
-                        validate_or_remove_mp3(target_path)?;
+                        validate_or_remove_m4a(target_path)?;
                         return Ok(());
                     }
                     Err(error) => last_audio_error = Some(error),
@@ -644,7 +631,7 @@ pub(super) fn fetch_audio_only_to_path(
 
     let Some(v_url) = video_url.map(str::trim).filter(|s| is_safe_http_url(s)) else {
         return Err(last_audio_error.unwrap_or_else(|| {
-            "Không tìm thấy nguồn âm thanh hoặc video có thể tải để trích xuất MP3.".to_string()
+            "Không tìm thấy nguồn âm thanh hoặc video có thể tải để trích xuất M4A.".to_string()
         }));
     };
     let temp_v = unique_temp_media_path("audio-vid", "bin");
@@ -663,9 +650,9 @@ pub(super) fn fetch_audio_only_to_path(
         let _ = fs::remove_file(&temp_v);
         return Err("Luồng video TikTok này không có track âm thanh để trích xuất.".to_string());
     }
-    let res = extract_audio_mp3_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
+    let res = extract_audio_aac_m4a_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
     let _ = fs::remove_file(&temp_v);
     res?;
-    validate_or_remove_mp3(target_path)?;
+    validate_or_remove_m4a(target_path)?;
     Ok(())
 }
