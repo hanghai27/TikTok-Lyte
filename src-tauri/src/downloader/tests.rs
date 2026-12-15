@@ -17,22 +17,17 @@ fn extract_post_from_json_text(
 }
 
 #[test]
-fn validates_direct_tiktok_mp3_urls_and_audio_headers() {
-    assert!(is_direct_mp3_url(
-        "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.mp3?x-expires=123"
+fn accepts_only_direct_tiktok_m4a_audio_urls() {
+    assert!(is_direct_audio_url(
+        "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.m4a?x-expires=123"
     ));
-    assert!(!is_direct_mp3_url("https://evil.example/track.mp3"));
-    assert!(!is_direct_mp3_url(
-        "http://sf16-ies-music-va.tiktokcdn.com/obj/music/track.mp3"
+    assert!(!is_direct_audio_url("https://evil.example/track.m4a"));
+    assert!(!is_direct_audio_url(
+        "http://sf16-ies-music-va.tiktokcdn.com/obj/music/track.m4a"
     ));
-    assert!(!is_direct_mp3_url(
+    assert!(!is_direct_audio_url(
         "https://sf16-ies-music-va.tiktokcdn.com/obj/music/track.m4a"
     ));
-
-    assert!(is_valid_mp3_header(b"ID3\x04\x00\x00\x00\x00\x00\x00"));
-    assert!(is_valid_mp3_header(&[0xff, 0xfb, 0x90, 0x64]));
-    assert!(!is_valid_mp3_header(b"<html>403 forbidden</html>"));
-    assert!(!is_valid_mp3_header(b"not an audio stream"));
 }
 
 #[test]
@@ -149,7 +144,7 @@ fn extracts_universal_rehydration_video_sorting_h264_and_music() {
               "music": {
                 "title": "Rainy Loop",
                 "authorName": "Lofi Artist",
-                "playUrl": "https://sf16-ies-music-va.tiktokcdn.com/obj/music/rain.mp3"
+                "playUrl": "https://sf16-ies-music-va.tiktokcdn.com/obj/music/rain.m4a"
               },
               "video": {
                 "width": 1080,
@@ -480,11 +475,11 @@ fn muxes_video_only_mp4_with_music_url_fallback() {
     let picked = select_fallback_audio(
         &formats,
         None,
-        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.mp3"),
+        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.m4a"),
     );
     assert_eq!(
         picked.as_deref(),
-        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.mp3")
+        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.m4a")
     );
 
     let Some(ffmpeg) = find_ffmpeg_binary() else {
