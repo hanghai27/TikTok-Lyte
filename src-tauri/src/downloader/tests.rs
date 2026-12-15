@@ -562,6 +562,29 @@ fn muxes_video_only_mp4_with_music_url_fallback() {
 // allocate_unique_file_path — unique-name suffix + timestamp fallback
 // ---------------------------------------------------------------------------
 
+#[test]
+fn temporary_media_paths_share_generator_and_preserve_visibility() {
+    let guard = TempDirGuard::new("temp-path-generator");
+    let target = guard.0.join("target.mp4");
+
+    let global = unique_temp_media_path("shared", "tmp");
+    let near = unique_temp_media_path_near(&target, "shared", "tmp");
+    let near_again = unique_temp_media_path_near(&target, "shared", "tmp");
+
+    assert!(global
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("ttnow-shared-"));
+    assert!(near
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with(".ttnow-shared-"));
+    assert_eq!(near.parent(), Some(guard.0.as_path()));
+    assert_ne!(near, near_again);
+}
+
 struct TempDirGuard(PathBuf);
 
 impl TempDirGuard {
