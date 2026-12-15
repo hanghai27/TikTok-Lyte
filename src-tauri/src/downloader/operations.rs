@@ -75,11 +75,8 @@ async fn save_media_bytes(
                         .to_string(),
                 );
             }
-            let temp_path = unique_temp_media_path_near(&target_path, "vbytes", "bin");
-            if let Err(err) = fs::write(&temp_path, &data) {
-                let _ = fs::remove_file(&temp_path);
-                return Err(err.to_string());
-            }
+            let temp_path =
+                write_bytes_to_temp_near(&target_path, "vbytes", "bin", &data)?;
             let res = if let Some(ref ff) = ffmpeg {
                 normalize_video_mp4(ff, &temp_path, None, &target_path).map(|_| ())
             } else {
@@ -97,21 +94,14 @@ async fn save_media_bytes(
                         .to_string(),
                 );
             }
-            let temp_path = unique_temp_media_path_near(&target_path, "ibytes", "tmp");
-            if let Err(err) = fs::write(&temp_path, &data) {
-                let _ = fs::remove_file(&temp_path);
-                return Err(err.to_string());
-            }
+            let temp_path =
+                write_bytes_to_temp_near(&target_path, "ibytes", "tmp", &data)?;
             let res = normalize_image_file(find_ffmpeg_binary().as_deref(), &temp_path, &target_path);
             let _ = fs::remove_file(&temp_path);
             let final_path = res?;
             return Ok(final_path.to_string_lossy().into_owned());
         }
-        let temp_path = unique_temp_media_path_near(&target_path, "bytes", ext);
-        if let Err(err) = fs::write(&temp_path, &data) {
-            let _ = fs::remove_file(&temp_path);
-            return Err(err.to_string());
-        }
+        let temp_path = write_bytes_to_temp_near(&target_path, "bytes", ext, &data)?;
         replace_file_atomically(&temp_path, &target_path)?;
         Ok(target_path.to_string_lossy().into_owned())
     })
