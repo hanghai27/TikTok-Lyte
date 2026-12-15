@@ -139,7 +139,8 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
                 .unwrap_or(0);
             let height = read_xml_attr(rep_head, "height")
                 .or_else(|| read_xml_attr(set_head, "height"))
-                .and_then(|v| v.parse().ok()).unwrap_or(0);
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             let bandwidth = read_xml_attr(rep_head, "bandwidth")
                 .and_then(|v| v.parse().ok()).unwrap_or(0);
             let Some(raw_url) = extract_tag_inner(rep, "BaseURL") else {
@@ -153,7 +154,14 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
                 || lower_codec.starts_with("mp4a")
                 || lower_codec.contains("opus")
                 || (width == 0 && height == 0 && set_mime.contains("audio"));
-            let track = DashTrack { url, width, height, bandwidth, codecs, is_audio };
+            let track = DashTrack {
+                url,
+                width,
+                height,
+                bandwidth,
+                codecs,
+                is_audio,
+            };
             if is_audio {
                 audios.push(track);
             } else if width > 0 || height > 0 || mime.contains("video") {
@@ -165,8 +173,7 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
         video_codec_rank(&b.codecs)
             .cmp(&video_codec_rank(&a.codecs))
             .then_with(|| {
-                (b.width as u64 * b.height as u64)
-                    .cmp(&(a.width as u64 * a.height as u64))
+                (b.width as u64 * b.height as u64).cmp(&(a.width as u64 * a.height as u64))
             })
             .then_with(|| b.bandwidth.cmp(&a.bandwidth))
     });
@@ -419,7 +426,11 @@ pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<Medi
             }
         }
         for (idx, track) in dash_videos.into_iter().enumerate() {
-            let suffix = if best_audio.is_some() { " (DASH · AAC mux)" } else { " (DASH)" };
+            let suffix = if best_audio.is_some() {
+                " (DASH · AAC mux)"
+            } else {
+                " (DASH)"
+            };
             push_unique_format(
                 &mut formats,
                 MediaFormat {
