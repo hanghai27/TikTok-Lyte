@@ -159,7 +159,7 @@ pub fn curl_download_file(
     // This is the final network boundary: never let an untrusted inspected-post
     // payload turn the downloader into an arbitrary HTTP/local-network fetcher.
     if !is_tiktok_media_url(url) {
-        return Err("TikTok did not provide a valid HTTPS TikTok media URL.".to_string());
+        return Err("TikTok không cung cấp URL HTTPS hợp lệ cho nội dung.".to_string());
     }
     let (curl, mut cmd) = curl_command(true, "5");
     cmd.args([
@@ -178,7 +178,7 @@ pub fn curl_download_file(
     .arg(target_path)
     .arg(url);
     let output = run_curl_download(&mut cmd, url, cookie_header, target_path)
-        .map_err(|error| format!("Unable to start {curl}: {error}"))?;
+        .map_err(|error| format!("Không thể khởi chạy {curl}: {error}"))?;
     if !output.status.success() {
         let _ = fs::remove_file(target_path);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -197,12 +197,12 @@ pub fn curl_download_file(
     let metadata = fs::metadata(target_path).map_err(|error| error.to_string())?;
     if metadata.len() == 0 {
         let _ = fs::remove_file(target_path);
-        return Err("The downloaded media file was empty.".to_string());
+        return Err("Tệp nội dung tải xuống bị trống.".to_string());
     }
     let head = read_file_head(target_path, 64).unwrap_or_default();
     if looks_like_html_error(&head) {
         let _ = fs::remove_file(target_path);
-        return Err("TikTok returned an HTML error page instead of media.".to_string());
+        return Err("TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string());
     }
     Ok(metadata.len())
 }
@@ -213,7 +213,7 @@ pub fn run_curl_text(
     referer: Option<&str>,
 ) -> Result<String, String> {
     if !is_safe_http_url(url) {
-        return Err("Invalid TikTok URL.".to_string());
+        return Err("URL TikTok không hợp lệ.".to_string());
     }
     let (curl, mut cmd) = curl_command(true, "5");
     cmd.args([
@@ -231,10 +231,10 @@ pub fn run_curl_text(
         url,
     ]);
     let output = run_curl_with_auth_stdin(&mut cmd, url, cookie_header)
-        .map_err(|e| format!("Failed to invoke {curl}: {e}"))?;
+        .map_err(|e| format!("Không thể chạy {curl}: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("HTTP error ({url}): {}", stderr.trim()));
+        return Err(format!("Lỗi HTTP ({url}): {}", stderr.trim()));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -286,7 +286,7 @@ fn inspect_via_http_cascade(
 ) -> Result<InspectedPost, String> {
     let trimmed = url_or_id.trim();
     if trimmed.is_empty() {
-        return Err("Enter a valid TikTok video or photo URL.".to_string());
+        return Err("Hãy nhập URL video hoặc ảnh TikTok hợp lệ.".to_string());
     }
 
     let effective_url = if is_tiktok_shortlink(trimmed) {
@@ -361,7 +361,7 @@ fn inspect_via_http_cascade(
         }
     }
 
-    Err("TikTok did not return playable media from HTTP endpoints.".to_string())
+    Err("TikTok không trả về nội dung có thể phát từ các điểm cuối HTTP.".to_string())
 }
 
 async fn probe_post_via_tiktok_window(
