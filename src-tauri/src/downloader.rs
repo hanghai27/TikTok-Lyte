@@ -29,12 +29,14 @@ mod operations;
 pub use operations::*;
 mod metadata;
 pub use metadata::*;
+mod ffmpeg;
+pub use ffmpeg::*;
 mod inspect;
 pub use inspect::*;
 mod storage;
 pub use storage::*;
 use storage::{
-    collect_item_fallback_candidates, fetch_media_with_fallbacks, media_extension,
+    collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_with_fallbacks, media_extension,
     target_path_in_downloads, validate_or_remove_mp4,
 };
 mod transport;
@@ -66,6 +68,17 @@ pub fn looks_like_html_error(bytes: &[u8]) -> bool {
 
 pub fn is_valid_mp4_header(bytes: &[u8]) -> bool {
     bytes.len() >= 8 && &bytes[4..8] == b"ftyp"
+}
+
+pub fn is_valid_m4a_header(bytes: &[u8]) -> bool {
+    is_valid_mp4_header(bytes) && !looks_like_html_error(bytes)
+}
+
+pub fn is_valid_audio_header(bytes: &[u8]) -> bool {
+    if looks_like_html_error(bytes) { return false; }
+    is_valid_m4a_header(bytes)
+        || bytes.starts_with(b"ID3")
+        || (bytes.len() >= 2 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0)
 }
 
 pub fn is_valid_download_video_header(bytes: &[u8]) -> bool {
