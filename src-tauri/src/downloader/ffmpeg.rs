@@ -453,11 +453,13 @@ where
     let temp_out = unique_temp_media_path_near(out_path, tag, ext);
     let mut cmd = Command::new(ffmpeg);
     apply_no_window(&mut cmd);
-    let output = cmd
-        .args(args)
-        .arg(&temp_out)
-        .output()
-        .map_err(|e| format!("Không thể khởi chạy FFmpeg: {e}"))?;
+    let output = match cmd.args(args).arg(&temp_out).output() {
+        Ok(output) => output,
+        Err(error) => {
+            let _ = fs::remove_file(&temp_out);
+            return Err(format!("Không thể khởi chạy FFmpeg: {error}"));
+        }
+    };
     if !output.status.success() {
         let _ = fs::remove_file(&temp_out);
         let stderr = String::from_utf8_lossy(&output.stderr);
