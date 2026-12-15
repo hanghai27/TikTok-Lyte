@@ -12,8 +12,7 @@ Not affiliated with, endorsed by, or sponsored by TikTok Ltd. or ByteDance Ltd.
   to the app automatically on reload.
 - **Lyte Glass-Cyber HUD** — a single floating pill (bottom-right) that detects the video
   currently playing in the viewport and opens the native downloader. `Ctrl+Shift+D` works too.
-- **Native downloader window** — quality/format selection, image posts, HLS/DASH → MP4 via a
-  direct MP4 video downloads, photo carousels, caption + metadata sidecar files, saved to `Downloads/TikTok-Lyte/`.
+- **Native downloader window** — original-resolution MP4, M4A audio (direct `music.playUrl` when available, otherwise FFmpeg AAC stream-copy), photo carousels (`JPG`/`WEBP`/`PNG`/`AVIF`/`HEIC`), and full-post bundles with `caption.txt` + `metadata.json` in `Downloads/TikTok-Lyte/`. Animated GIF export is intentionally not supported.
 - **Ad & tracker filtering** — same-origin feed JSON scrubbing, sponsored-card DOM sweep,
   cosmetic CSS hiding. Toggleable in Settings.
 - **System tray** — show/hide, always-on-top, feed shortcuts (For You / Following / Explore /
@@ -37,14 +36,16 @@ cargo build --manifest-path src-tauri/Cargo.toml   # debug binary
 ```
 
 Requires Node 20+, Rust stable, and the Tauri v2 system prerequisites for your OS
-(WebView2 on Windows is preinstalled on Windows 10/11).
+(WebView2 on Windows is preinstalled on Windows 10/11). FFmpeg must be available on `PATH`
+or beside the application for MP4 audio extraction / video-audio muxing; a standalone M4A
+`music.playUrl` can be saved directly when TikTok provides one.
 
 ## Release
 
 Releases are built by `.github/workflows/release.yml` on `v*.*.*` tags (or manual dispatch).
 The workflow produces a NSIS `-setup.exe`, an MSI, a portable `.exe`, and `checksums.txt`
-(SHA-256 for every artifact), then publishes them to GitHub Releases. The downloader uses direct MP4 streams and does not bundle a media-processing runtime.
-Tauri resource so downloads work out of the box.
+(SHA-256 for every artifact), then publishes them to GitHub Releases. FFmpeg is discovered from `PATH` or beside the app;
+it is not granted arbitrary shell access through a Tauri shell plugin.
 
 Local packaging: `npm run tauri:build`.
 
