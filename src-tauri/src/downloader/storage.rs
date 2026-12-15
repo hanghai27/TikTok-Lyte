@@ -72,9 +72,7 @@ pub fn replace_file_atomically(temp_path: &Path, target_path: &Path) -> Result<(
     let backup = unique_temp_media_path_near(target_path, "bak", "tmp");
     if target_exists {
         fs::rename(target_path, &backup).map_err(|error| {
-            format!(
-                "Không thể sao lưu tệp đích; giữ nguyên tệp hiện tại và hủy thay thế: {error}"
-            )
+            format!("Không thể sao lưu tệp đích; giữ nguyên tệp hiện tại và hủy thay thế: {error}")
         })?;
     }
 
