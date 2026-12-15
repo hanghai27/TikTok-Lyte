@@ -137,8 +137,8 @@ export function installAdblock(enabled = true): void {
     let lastSweep = 0;
     const sweepThrottled = (): number => {
       // TikTok mutates the DOM constantly; a full document scan on every
-      // mutation batch is the hot path. Cap sweeps to ~1/sec — ads are
-      // cosmetic anyway and the JSON scrub does the real filtering.
+      // mutation batch is the hot path. Cap sweeps to ~1/sec; filtering is
+      // cosmetic and must remain completely separate from TikTok's API.
       const now = Date.now();
       if (now - lastSweep < 900) return 0;
       lastSweep = now;
