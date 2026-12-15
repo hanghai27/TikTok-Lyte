@@ -38,6 +38,22 @@ pub fn unique_temp_media_path_near(target: &Path, tag: &str, ext: &str) -> PathB
     unique_temp_media_path_in(dir, tag, ext, true)
 }
 
+/// Write bytes to a unique temporary file beside the destination.
+/// A failed write removes the partial file before returning the error.
+pub(super) fn write_bytes_to_temp_near(
+    target: &Path,
+    tag: &str,
+    ext: &str,
+    data: &[u8],
+) -> Result<PathBuf, String> {
+    let temp_path = unique_temp_media_path_near(target, tag, ext);
+    if let Err(error) = fs::write(&temp_path, data) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error.to_string());
+    }
+    Ok(temp_path)
+}
+
 pub fn replace_file_atomically(temp_path: &Path, target_path: &Path) -> Result<(), String> {
     if fs::rename(temp_path, target_path).is_ok() {
         return Ok(());
