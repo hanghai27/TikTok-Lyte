@@ -15,7 +15,6 @@
   "local": false,
   "permissions": [
     "allow-open-external-url",
-    "allow-jump-to-external",
     "allow-open-downloader-window",
     "allow-submit-downloader-probe",
     "allow-settings-get",
