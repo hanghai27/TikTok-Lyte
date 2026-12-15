@@ -177,7 +177,9 @@ pub async fn download_post_selection(
     }
 
     if final_post.items.is_empty() && !mode.eq_ignore_ascii_case("audio") {
-        return Err("Không tìm thấy video hoặc hình ảnh có thể tải xuống trong bài đăng này.".to_string());
+        return Err(
+            "Không tìm thấy video hoặc hình ảnh có thể tải xuống trong bài đăng này.".to_string(),
+        );
     }
 
     // Byte-level download progress for single-file modes (single/audio/gif).
