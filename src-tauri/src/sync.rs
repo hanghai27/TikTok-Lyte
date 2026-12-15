@@ -129,13 +129,13 @@ pub async fn sync_check(app: AppHandle, manual: bool) -> Result<Value, String> {
         return Ok(json!({ "state": "disabled" }));
     }
     if manifest_url.is_empty() {
-        return Ok(json!({ "state": "error", "message": "No manifest URL configured." }));
+        return Ok(json!({ "state": "error", "message": "Chưa cấu hình URL tệp manifest." }));
     }
 
     {
         let state = app.state::<SyncState>();
         if !try_acquire_sync_slot(&state.busy) {
-            return Ok(json!({ "state": "busy", "message": "Sync already running." }));
+            return Ok(json!({ "state": "busy", "message": "Đang có tiến trình đồng bộ." }));
         }
     }
     let _busy_guard = BusyGuard(app.clone());
@@ -168,16 +168,16 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
         Err(e) => {
             return json!({
                 "state": "error",
-                "message": if e.is_timeout() { "Sync timed out.".into() } else { e.to_string() }
+                "message": if e.is_timeout() { "Đồng bộ quá thời gian chờ.".into() } else { e.to_string() }
             })
         }
     };
 
     if response.status().as_u16() == 304 {
-        return json!({ "state": "current", "message": "Sync manifest unchanged." });
+        return json!({ "state": "current", "message": "Tệp manifest đồng bộ không thay đổi." });
     }
     if !response.status().is_success() {
-        return json!({ "state": "error", "message": format!("Manifest HTTP {}", response.status()) });
+        return json!({ "state": "error", "message": format!("Lỗi HTTP từ manifest: {}", response.status()) });
     }
 
     let response_etag = response
@@ -192,7 +192,7 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
     };
     let manifest: Manifest = match serde_json::from_str(&body) {
         Ok(m) => m,
-        Err(e) => return json!({ "state": "error", "message": format!("Bad manifest: {e}") }),
+        Err(e) => return json!({ "state": "error", "message": format!("Tệp manifest không hợp lệ: {e}") }),
     };
     let result = apply_manifest(app, manifest).await;
     if result.get("state").and_then(Value::as_str) != Some("error") {
@@ -213,14 +213,14 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
     if let Some(min_shell) = &manifest.min_shell {
         if semver_gt(min_shell, env!("CARGO_PKG_VERSION")) {
             let msg = format!(
-                "TikTok Lyte {min_shell}+ required by the current site build. Update the app."
+                "Phiên bản TikTok-Lyte {min_shell}+ được yêu cầu cho bản dựng trang hiện tại. Vui lòng cập nhật ứng dụng."
             );
             return json!({ "state": "outdated", "message": msg });
         }
     }
 
     if epoch <= previous {
-        return json!({ "state": "current", "message": "Already synced with the latest manifest." });
+        return json!({ "state": "current", "message": "Đã đồng bộ với manifest mới nhất." });
     }
 
     let mut patch = serde_json::Map::new();
@@ -228,7 +228,7 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
     if let Err(error) = settings_patch(app, patch) {
         return json!({
             "state": "error",
-            "message": format!("Failed to save sync state: {error}")
+            "message": format!("Không thể lưu trạng thái đồng bộ: {error}")
         });
     }
 
@@ -238,7 +238,7 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
 
     let message = manifest
         .message
-        .unwrap_or_else(|| format!("Synced TikTok build {epoch}."));
+        .unwrap_or_else(|| format!("Đã đồng bộ bản dựng TikTok {epoch}."));
     let _ = app.emit(
         "sync-result",
         json!({ "state": "updated", "message": message, "epoch": epoch }),
@@ -279,7 +279,7 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
         .trim_end_matches('/')
         .to_string();
     if feed.is_empty() {
-        return Ok(json!({ "state": "disabled", "message": "No update feed configured." }));
+        return Ok(json!({ "state": "disabled", "message": "Chưa cấu hình nguồn cập nhật." }));
     }
 
     let yml_url = if feed.ends_with(".yml") || feed.ends_with(".yaml") {
@@ -309,7 +309,7 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
         })
         .unwrap_or_default();
     if remote_version.is_empty() {
-        return Ok(json!({ "state": "error", "message": "Could not parse latest.yml" }));
+        return Ok(json!({ "state": "error", "message": "Không thể đọc tệp latest.yml" }));
     }
 
     if semver_gt(&remote_version, env!("CARGO_PKG_VERSION")) {
@@ -318,7 +318,7 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
             "version": remote_version,
             "current": env!("CARGO_PKG_VERSION"),
             "feedUrl": feed,
-            "message": format!("Update to v{remote_version} available — download from the feed."),
+            "message": format!("Đã có phiên bản v{remote_version} — hãy tải xuống từ nguồn cập nhật."),
         });
         let _ = app.emit("update-available", &result);
         Ok(result)
@@ -327,7 +327,7 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
             "state": "latest",
             "version": remote_version,
             "current": env!("CARGO_PKG_VERSION"),
-            "message": format!("Up to date (v{}).", env!("CARGO_PKG_VERSION")),
+            "message": format!("Bạn đang sử dụng phiên bản mới nhất (v{}).", env!("CARGO_PKG_VERSION")),
         }))
     }
 }
