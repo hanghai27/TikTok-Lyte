@@ -195,7 +195,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let tray_icon = app
         .default_window_icon()
         .cloned()
-        .ok_or("Default application icon is missing from Tauri bundle configuration")?;
+        .ok_or_else(|| std::io::Error::other("Default application icon is missing from Tauri bundle configuration"))?;
     let _tray = TrayIconBuilder::new()
         .icon(tray_icon)
         .menu(&menu)
