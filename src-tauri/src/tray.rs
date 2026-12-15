@@ -422,7 +422,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   card.appendChild(h2);
 
   var sub = el('p', 'color:#00F2FE;font-size:0.88rem;font-weight:bold;margin-bottom:0.2rem;');
-  sub.textContent = 'Your Ultimate Desktop Entertainment Hub \ud83c\udfac';
+  sub.textContent = 'Trung tâm giải trí TikTok trên máy tính của bạn \ud83c\udfac';
   card.appendChild(sub);
 
   var ver = el('p', 'color:#8e8ea0;font-size:0.78rem;margin-bottom:1.2rem;');
@@ -444,7 +444,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
       window.open('https://github.com/benedictusrey', '_blank');
     }}
   }};
-  author.appendChild(document.createTextNode('Authored and maintained with \u2764\ufe0f by '));
+  author.appendChild(document.createTextNode('Được phát triển và duy trì với \u2764\ufe0f bởi '));
   author.appendChild(authorLink);
   card.appendChild(author);
 
