@@ -6,7 +6,7 @@ fn validates_standalone_audio_headers_without_accepting_html() {
     assert!(is_valid_audio_header(b"ID3\x04\0\0"));
     assert!(is_valid_audio_header(&[0xff, 0xf1, 0x50, 0x80]));
     assert!(!is_valid_audio_header(b"<!doctype html><html>403</html>"));
-    assert!(!is_valid_m4a_header(b"ID3\\x04\\0\\0"));
+    assert!(!is_valid_m4a_header(b"ID3"));
 }
 
 fn extract_post_from_html(
