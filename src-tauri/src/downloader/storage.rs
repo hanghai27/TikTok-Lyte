@@ -209,31 +209,37 @@ pub(super) fn target_path_in_downloads(
     allocate_unique_file_path(&dir, &stem, ext, allow_overwrite)
 }
 
-pub(super) fn validate_or_remove_video_input(path: &Path, allow_webm: bool) -> Result<(), String> {
-    let head = read_file_head(path, 64).inspect_err(|_| {
+/// Validate a temporary media file and remove it whenever reading or validation fails.
+fn validate_file_header_or_remove(
+    path: &Path,
+    is_valid: impl FnOnce(&[u8]) -> bool,
+    invalid_message: &str,
+) -> Result<(), String> {
+    let head = read_file_head(path, 64).map_err(|error| {
         let _ = fs::remove_file(path);
+        error.to_string()
     })?;
-    if !is_valid_download_video_header(&head, allow_webm) {
-        let _ = fs::remove_file(path);
-        return Err(
-            "TikTok returned an invalid video stream (media fragment or HTML error page)."
-                .to_string(),
-        );
+    if is_valid(&head) {
+        return Ok(());
     }
-    Ok(())
+    let _ = fs::remove_file(path);
+    Err(invalid_message.to_string())
+}
+
+pub(super) fn validate_or_remove_video_input(path: &Path, allow_webm: bool) -> Result<(), String> {
+    validate_file_header_or_remove(
+        path,
+        |head| is_valid_download_video_header(head, allow_webm),
+        "TikTok returned an invalid video stream (media fragment or HTML error page).",
+    )
 }
 
 pub(super) fn validate_or_remove_mp3(path: &Path) -> Result<(), String> {
-    let head = read_file_head(path, 64)
-        .inspect_err(|_| {
-            let _ = fs::remove_file(path);
-        })
-        .map_err(|error| error.to_string())?;
-    if !is_valid_mp3_header(&head) {
-        let _ = fs::remove_file(path);
-        return Err("Âm thanh trích xuất không phải luồng MP3 hợp lệ.".to_string());
-    }
-    Ok(())
+    validate_file_header_or_remove(
+        path,
+        is_valid_mp3_header,
+        "Âm thanh trích xuất không phải luồng MP3 hợp lệ.",
+    )
 }
 
 pub(super) fn validate_or_remove_mp4(path: &Path) -> Result<(), String> {
@@ -241,16 +247,11 @@ pub(super) fn validate_or_remove_mp4(path: &Path) -> Result<(), String> {
 }
 
 pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {
-    let head = read_file_head(path, 64).inspect_err(|_| {
-        let _ = fs::remove_file(path);
-    })?;
-    if !is_valid_image_header(&head) {
-        let _ = fs::remove_file(path);
-        return Err(
-            "TikTok returned a non-image response (expired link or HTML error page).".to_string(),
-        );
-    }
-    Ok(())
+    validate_file_header_or_remove(
+        path,
+        is_valid_image_header,
+        "TikTok returned a non-image response (expired link or HTML error page).",
+    )
 }
 
 pub(super) fn collect_item_fallback_candidates(
