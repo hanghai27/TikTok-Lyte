@@ -189,7 +189,7 @@ pub fn curl_download_file(
         let stderr = String::from_utf8_lossy(&output.stderr);
         if stderr.contains("403") {
             return Err(
-                "TikTok/CDN returned HTTP 403 Forbidden for this media URL. The signed URL may have expired or the CDN may be refusing this request; inspect the post again and retry. If it still fails, TikTok is not allowing this media stream to be downloaded."
+                "TikTok/CDN từ chối URL media (HTTP 403). Liên kết ký số có thể đã hết hạn. Hãy phân tích lại bài đăng để lấy URL mới rồi thử tải lại; nếu vẫn lỗi, TikTok/CDN hiện không cho phép tải luồng media này."
                     .to_string(),
             );
         }
