@@ -242,10 +242,7 @@ fn validate_file_header_or_remove(
     Err(message.to_string())
 }
 
-pub(super) fn validate_or_remove_video_input(
-    path: &Path,
-    _allow_webm: bool,
-) -> Result<(), String> {
+pub(super) fn validate_or_remove_video_input(path: &Path, _allow_webm: bool) -> Result<(), String> {
     validate_file_header_or_remove(
         path,
         |head| is_valid_download_video_header(head, false),
@@ -265,10 +262,7 @@ pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {
     )
 }
 
-pub(super) fn collect_item_fallback_candidates(
-    item: &MediaItem,
-    primary_url: &str,
-) -> Vec<String> {
+pub(super) fn collect_item_fallback_candidates(item: &MediaItem, primary_url: &str) -> Vec<String> {
     let mut urls = Vec::new();
     for format in &item.formats {
         if format.video_url != primary_url && !urls.contains(&format.video_url) {
