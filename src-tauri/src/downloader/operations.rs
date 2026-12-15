@@ -138,6 +138,10 @@ pub async fn download_post_selection(
         });
     }
 
+    if !mode.eq_ignore_ascii_case("single") && !mode.eq_ignore_ascii_case("bundle") {
+        return Err("Chế độ tải xuống không được hỗ trợ.".to_string());
+    }
+
     if final_post.items.is_empty() {
         return Err(
             "Không tìm thấy video hoặc hình ảnh có thể tải xuống trong bài đăng này.".to_string(),
