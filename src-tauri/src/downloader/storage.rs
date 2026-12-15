@@ -519,19 +519,12 @@ pub(super) fn fetch_audio_only_to_path(
                 last_error = Some(error);
                 continue;
             }
-            let head = match read_file_head(&temp_audio, 64) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    let _ = fs::remove_file(&temp_audio);
-                    last_error = Some(error.to_string());
-                    continue;
-                }
-            };
-            if !is_valid_mp3_header(&head) {
-                let _ = fs::remove_file(&temp_audio);
-                last_error = Some(
-                    "TikTok returned an invalid MP3 stream or an HTML error page.".to_string(),
-                );
+            if let Err(error) = validate_file_header_or_remove(
+                &temp_audio,
+                is_valid_mp3_header,
+                "TikTok returned an invalid MP3 stream or an HTML error page.",
+            ) {
+                last_error = Some(error);
                 continue;
             }
             replace_file_atomically(&temp_audio, target_path)?;
