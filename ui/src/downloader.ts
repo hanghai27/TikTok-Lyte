@@ -70,7 +70,21 @@
   let queuedContext: TikTokLyteDownloaderContext | null = null;
 
   function getErrorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    if (typeof error === "string") return error;
+    if (error instanceof Error) return error.message;
+    if (error && typeof error === "object") {
+      const record = error as Record<string, unknown>;
+      const details = ["message", "error", "stderr", "details"]
+        .map(key => record[key])
+        .filter((value): value is string => typeof value === "string" && value.length > 0);
+      if (details.length) return [...new Set(details)].join("\n");
+      try {
+        return JSON.stringify(error, null, 2);
+      } catch {
+        return String(error);
+      }
+    }
+    return String(error);
   }
 
   interface TikTokLyteDownloaderProgress {
