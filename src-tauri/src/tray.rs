@@ -418,7 +418,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   var h2 = el('h2', 'font-size:1.8rem;font-weight:800;margin-bottom:0.25rem;' +
     'background:linear-gradient(135deg,#00F2FE,#FF007F);' +
     '-webkit-background-clip:text;-webkit-text-fill-color:transparent;');
-  h2.textContent = 'TikTok-Lyte Desktop';
+  h2.textContent = 'TikTok-Lyte trên máy tính';
   card.appendChild(h2);
 
   var sub = el('p', 'color:#00F2FE;font-size:0.88rem;font-weight:bold;margin-bottom:0.2rem;');
