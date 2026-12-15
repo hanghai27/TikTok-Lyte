@@ -60,8 +60,11 @@ ui/
     tools.ts             TikTok-page probe, item cache and React-fiber extraction
     global.d.ts          Typed contracts for browser globals and the Tauri bridge
     downloader.ts        Native downloader page and UI workflow
+  assets/brand.svg       Shared app mark used by the local windows
+  css/                   Splash and Settings window styles
 src-tauri/
   src/lib.rs             Window lifecycle, navigation policy and IPC registration
+  icons/                 PNG and ICO app icons
   src/downloader.rs      Stable public facade and re-exports for downloader operations
   src/downloader/
     models.rs            Shared downloader data types

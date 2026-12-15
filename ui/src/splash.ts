@@ -8,6 +8,7 @@ import { getAllWebviews, getCurrentWebview, Webview } from "@tauri-apps/api/webv
 
 const SIDEBAR_WIDTH = 48;
 const SIDEBAR_LABEL = "native-sidebar";
+const brandLogo = new URL("../assets/brand.svg", import.meta.url).href;
 const isSidebarDocument = new URLSearchParams(window.location.search).get("__native_sidebar") === "1";
 
 function renderNativeSidebar(): void {
@@ -17,7 +18,7 @@ function renderNativeSidebar(): void {
   const style = document.createElement("style");
   style.textContent = `
     *{box-sizing:border-box} body{display:flex;flex-direction:column;align-items:center;border-right:1px solid rgba(255,255,255,.07);background:linear-gradient(180deg,#111522 0%,#0b0d14 52%,#10101a 100%)}
-    .brand{width:34px;height:34px;margin:11px 0 22px;border-radius:11px;display:grid;place-items:center;font-size:17px;font-weight:900;color:#fff;background:linear-gradient(145deg,#00d9ee,#8b5cf6 58%,#ff287d);box-shadow:0 5px 20px #00d9ee26}
+    .brand{width:34px;height:34px;margin:11px 0 22px;object-fit:contain;filter:drop-shadow(0 5px 12px #00d9ee26)}
     .nav{display:flex;flex-direction:column;align-items:center;gap:9px;width:100%}.divider{width:24px;height:1px;background:#ffffff17;margin:12px 0}
     button{position:relative;width:36px;height:36px;border:1px solid transparent;border-radius:11px;background:transparent;color:#9da5b8;display:grid;place-items:center;font-size:17px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}
     button:hover{background:#ffffff10;border-color:#ffffff12;color:#fff;transform:translateY(-1px)}button.active{color:#fff;background:linear-gradient(135deg,#00d9ee22,#ff287d20);border-color:#00d9ee55;box-shadow:inset 0 0 16px #00d9ee0b}
@@ -28,7 +29,7 @@ function renderNativeSidebar(): void {
   `;
   document.head.append(style);
   document.body.innerHTML = `
-    <div class="brand" title="TikTok-Lyte">TL</div>
+    <img class="brand" src="${brandLogo}" alt="" title="TikTok-Lyte">
     <nav class="nav" aria-label="TikTok navigation">
       <button class="active" data-nav="for_you" aria-label="For You"><span>⌂</span><i class="tip">For You</i></button>
       <button data-nav="following" aria-label="Following"><span>◎</span><i class="tip">Following</i></button>

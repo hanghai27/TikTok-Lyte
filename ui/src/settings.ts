@@ -26,6 +26,11 @@ const form = document.getElementById("form") as HTMLElement;
 const status = document.getElementById("status") as HTMLElement;
 let patch: Partial<Settings> = {};
 
+function showStatus(message: string, state: "info" | "success" | "error" = "info"): void {
+  status.textContent = message;
+  status.dataset.state = state;
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -45,7 +50,11 @@ function row(label: string, control: HTMLElement): HTMLElement {
 
 function field(label: string, input: HTMLElement, hint?: string): HTMLElement {
   const wrap = el("div", "field");
-  wrap.append(el("label", "field-label", label), input);
+  const id = `setting-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  input.id = id;
+  const labelElement = el("label", "field-label", label);
+  labelElement.htmlFor = id;
+  wrap.append(labelElement, input);
   if (hint) wrap.append(el("div", "field-hint", hint));
   return wrap;
 }
@@ -79,7 +88,7 @@ function actionButton(label: string, run: (btn: HTMLButtonElement) => Promise<vo
     btn.disabled = true;
     void run(btn)
       .catch((error: unknown) => {
-        status.textContent = `Action failed: ${error instanceof Error ? error.message : String(error)}`;
+        showStatus(`Action failed: ${error instanceof Error ? error.message : String(error)}`, "error");
       })
       .finally(() => {
         btn.disabled = false;
@@ -100,7 +109,7 @@ async function main(): Promise<void> {
   try {
     settings = await invoke<Settings>("settings_get");
   } catch (error) {
-    status.textContent = `Failed to load settings: ${String(error)}`;
+    showStatus(`Failed to load settings: ${String(error)}`, "error");
     return;
   }
 
@@ -149,13 +158,13 @@ async function main(): Promise<void> {
 
   form.append(
     actionButton("Sync now", async () => {
-      status.textContent = "Saving & syncing...";
+      showStatus("Saving and syncing...");
       try {
         await savePatch();
         const r = await invoke<CheckResult>("sync_check", { manual: true });
-        status.textContent = r.message || r.state;
+        showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
       } catch (e) {
-        status.textContent = `Sync failed: ${String(e)}`;
+        showStatus(`Sync failed: ${String(e)}`, "error");
       }
     })
   );
@@ -173,13 +182,13 @@ async function main(): Promise<void> {
 
   form.append(
     actionButton("Check for updates", async () => {
-      status.textContent = "Saving & checking...";
+      showStatus("Saving and checking for updates...");
       try {
         await savePatch();
         const r = await invoke<CheckResult>("update_check");
-        status.textContent = r.message || r.state;
+        showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
       } catch (e) {
-        status.textContent = `Check failed: ${String(e)}`;
+        showStatus(`Check failed: ${String(e)}`, "error");
       }
     })
   );
@@ -196,13 +205,16 @@ if (saveBtn) {
     }
     const btn = saveBtn as HTMLButtonElement;
     btn.disabled = true;
-    status.textContent = "Saving...";
+    showStatus("Saving changes...");
     void savePatch()
       .then(() => {
-        status.textContent = "Saved.";
+        showStatus("Settings saved.", "success");
       })
       .catch((error: unknown) => {
-        status.textContent = `Save failed: ${error instanceof Error ? error.message : String(error)}`;
+        showStatus(
+          `Save failed: ${error instanceof Error ? error.message : String(error)}`,
+          "error"
+        );
       })
       .finally(() => {
         btn.disabled = false;
@@ -211,5 +223,8 @@ if (saveBtn) {
 }
 
 void main().catch((error: unknown) => {
-  status.textContent = `Settings failed to initialize: ${error instanceof Error ? error.message : String(error)}`;
+  showStatus(
+    `Settings failed to initialize: ${error instanceof Error ? error.message : String(error)}`,
+    "error"
+  );
 });

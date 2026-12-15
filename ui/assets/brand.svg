@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="frame" x1="20" y1="12" x2="106" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#35E7E1"/>
+      <stop offset=".52" stop-color="#8B7CFF"/>
+      <stop offset="1" stop-color="#FF4F8B"/>
+    </linearGradient>
+    <linearGradient id="glyph" x1="39" y1="31" x2="91" y2="99" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8FEFF"/>
+      <stop offset="1" stop-color="#A9B6D7"/>
+    </linearGradient>
+    <filter id="glow" x="14" y="12" width="100" height="104" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="31" fill="#42DDE1" fill-opacity=".12" filter="url(#glow)"/>
+  <rect x="10" y="10" width="108" height="108" rx="30" fill="#111522" stroke="url(#frame)" stroke-width="3"/>
+  <path d="M47 34c0-3.8 4.2-6 7.4-3.8l35 24.3a4.6 4.6 0 0 1 0 7.6l-35 24.3c-3.2 2.2-7.4 0-7.4-3.8V34Z" fill="url(#glyph)"/>
+  <path d="M64 82v22m-10-10 10 10 10-10" stroke="url(#frame)" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+</svg>

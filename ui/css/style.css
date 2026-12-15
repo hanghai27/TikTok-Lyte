@@ -53,6 +53,7 @@ html, body {
   width: 108px;
   height: 108px;
   z-index: 2;
+  object-fit: contain;
   animation: floatIcon 3s ease-in-out infinite alternate;
 }
 
