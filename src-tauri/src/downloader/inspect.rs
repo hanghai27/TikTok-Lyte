@@ -55,7 +55,7 @@ fn xml_tag_end(source: &str, from: usize) -> Option<(usize, bool)> {
     None
 }
 
-fn extract_tag_inner<'a>(source: &'a str, tag: &str) -> Option<String> {
+fn extract_tag_inner(source: &str, tag: &str) -> Option<String> {
     let lower = source.to_ascii_lowercase();
     let open = format!("<{}", tag.to_ascii_lowercase());
     let start = lower.find(&open)?;
