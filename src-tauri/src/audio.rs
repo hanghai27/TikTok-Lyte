@@ -347,8 +347,7 @@ pub fn register_app_sessions_with_mute(start_muted: bool) -> AudioSessionKeepAli
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
         {
             visit_active_render_managers(&enumerator, |manager| {
-                if let Ok(ctrl) = manager.GetAudioSessionControl(Some(&TIKTOK_NOW_AUDIO_GROUP), 0)
-                {
+                if let Ok(ctrl) = manager.GetAudioSessionControl(Some(&TIKTOK_NOW_AUDIO_GROUP), 0) {
                     brand_audio_session(&ctrl);
                     if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
                         let _ = vol.SetMute(start_muted, std::ptr::null());
