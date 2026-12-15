@@ -306,8 +306,7 @@ pub(super) fn fetch_media_to_path(
     if media_type.eq_ignore_ascii_case("video") {
         let ffmpeg = find_ffmpeg_binary();
         if url.contains(".m3u8") {
-            let ff = ffmpeg
-                .ok_or_else(|| "Cần có FFmpeg để tải luồng video HLS.".to_string())?;
+            let ff = ffmpeg.ok_or_else(|| "Cần có FFmpeg để tải luồng video HLS.".to_string())?;
             download_hls_to_mp4_ffmpeg(&ff, url, target_path)?;
             validate_or_remove_mp4(target_path)?;
             return Ok((target_path.to_path_buf(), None));
@@ -552,7 +551,9 @@ pub(super) fn fetch_audio_only_to_path(
     }
 
     let Some(v_url) = video_url.map(str::trim).filter(|s| is_safe_http_url(s)) else {
-        return Err("Không tìm thấy nguồn âm thanh hoặc video có thể tải để trích xuất MP3.".to_string());
+        return Err(
+            "Không tìm thấy nguồn âm thanh hoặc video có thể tải để trích xuất MP3.".to_string(),
+        );
     };
     let temp_v = unique_temp_media_path("audio-vid", "bin");
     if v_url.contains(".m3u8") {
