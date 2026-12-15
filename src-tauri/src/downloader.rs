@@ -67,7 +67,11 @@ pub fn looks_like_html_error(bytes: &[u8]) -> bool {
 }
 
 pub fn is_valid_mp4_header(bytes: &[u8]) -> bool {
-    bytes.len() >= 8 && matches!(&bytes[4..8], b"ftyp" | b"styp" | b"wide" | b"free" | b"moov")
+    bytes.len() >= 8
+        && matches!(
+            &bytes[4..8],
+            b"ftyp" | b"styp" | b"wide" | b"free" | b"moov"
+        )
 }
 
 pub fn is_valid_m4a_header(bytes: &[u8]) -> bool {
