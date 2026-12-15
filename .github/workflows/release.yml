@@ -359,7 +359,8 @@ jobs:
             | :--- | :--- | :--- |
             | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-setup.exe` | Standard installer (Desktop + Start Menu) |
             | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64.msi` | MSI installer package |
-            | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe` | Bare executable — FFmpeg must be beside it or on PATH |\n            | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.zip` | Portable bundle with `resources/ffmpeg.exe` |
+            | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe` | Bare executable — FFmpeg must be beside it or on PATH |
+            | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.zip` | Portable bundle with `resources/ffmpeg.exe` |
             | 🍎 **macOS** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_macos-universal` | Universal (Intel + Apple Silicon) |
             | 🐧 **Linux** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64` | x86_64 (GTK3 + WebKit2GTK 4.1) |
 
@@ -377,7 +378,8 @@ jobs:
           files: |
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-setup.exe
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64.msi
-            dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe\n            dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.zip
+            dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe
+            dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.zip
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_macos-universal
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64
             dist/checksums.txt
