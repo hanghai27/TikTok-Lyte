@@ -9,7 +9,6 @@
   "permissions": [
     "core:default",
     "allow-open-external-url",
-    "allow-jump-to-external",
     "allow-settings-get",
     "allow-settings-set",
     "allow-open-settings",
