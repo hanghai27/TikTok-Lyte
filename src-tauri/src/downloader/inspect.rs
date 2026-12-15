@@ -1072,7 +1072,7 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
         .or_else(|| {
             json_str(&val, &["author_url"])
                 .and_then(|u| u.rsplit('/').find(|s| !s.is_empty()))
-                .map(normalize_tiktok_username)
+                .map(|s| s.trim_start_matches('@'))
         })
         .map(|username| normalize_tiktok_username(&username))
         .unwrap_or_default();
