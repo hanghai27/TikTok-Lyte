@@ -8,7 +8,7 @@ use tauri::{
 /// unfocused (the user clicked the tray expecting the app to come forward).
 /// Only hide when it is visible AND focused (a true toggle).
 ///
-/// v2.1.0 UX fix: restoring NO LONGER resizes and re-centers the window.
+/// v2.1.0 UX fix: restoring NO LBẬTGER resizes and re-centers the window.
 /// The old code forced 1250×900 + `center()` on every restore, silently
 /// destroying a window the user had moved or resized.
 fn restore_window(main: &tauri::WebviewWindow) {
@@ -71,38 +71,38 @@ fn sync_menu_state(
     if let Some(main) = app.get_webview_window("main") {
         let pinned = main.is_always_on_top().unwrap_or(false);
         let _ = always_top.set_text(if pinned {
-            "📌 Pinned Always-On-Top (click to unpin)"
+            "📌 Đang ghim trên cùng (nhấn để bỏ ghim)"
         } else {
-            "📌 Pin Always-On-Top"
+            "📌 Ghim cửa sổ trên cùng"
         });
     }
     use tauri_plugin_autostart::ManagerExt;
     let enabled = app.autolaunch().is_enabled().unwrap_or(false);
     let _ = autostart.set_text(if enabled {
-        "🚀 Launch on Startup: ON"
+        "🚀 Khởi chạy cùng Windows: BẬT"
     } else {
-        "🚀 Launch on Startup: OFF"
+        "🚀 Khởi chạy cùng Windows: TẮT"
     });
 }
 
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // ── Primary Window Controls ──
-    let show_hide = MenuItemBuilder::with_id("show_hide", "Show / Hide TikTok-Lyte").build(app)?;
-    let always_top = MenuItemBuilder::with_id("always_top", "📌 Pin Always-On-Top").build(app)?;
-    let reload_feed = MenuItemBuilder::with_id("reload_feed", "🔄 Refresh Feed (R)").build(app)?;
+    let show_hide = MenuItemBuilder::with_id("show_hide", "Hiện / Ẩn TikTok-Lyte").build(app)?;
+    let always_top = MenuItemBuilder::with_id("always_top", "📌 Ghim cửa sổ trên cùng").build(app)?;
+    let reload_feed = MenuItemBuilder::with_id("reload_feed", "🔄 Làm mới bảng tin (R)").build(app)?;
     let sep0 = tauri::menu::PredefinedMenuItem::separator(app)?;
 
-    // ── TikTok Feeds Submenu ──
-    let for_you = MenuItemBuilder::with_id("for_you", "🔥 For You Feed").build(app)?;
-    let following = MenuItemBuilder::with_id("following", "👥 Following Feed").build(app)?;
-    let friends = MenuItemBuilder::with_id("friends", "🤝 Friends Feed").build(app)?;
-    let explore = MenuItemBuilder::with_id("explore", "🔍 Explore / Search").build(app)?;
-    let live = MenuItemBuilder::with_id("live", "🔴 Live Stream Feed").build(app)?;
-    // v2.1.0: TikTok's Direct Messages page is now a first-class destination.
-    let messages = MenuItemBuilder::with_id("messages", "💬 Direct Messages").build(app)?;
-    let upload = MenuItemBuilder::with_id("upload", "➕ Upload Video").build(app)?;
+    // ── Bảng tin TikTok Submenu ──
+    let for_you = MenuItemBuilder::with_id("for_you", "🔥 Bảng tin Dành cho bạn").build(app)?;
+    let following = MenuItemBuilder::with_id("following", "👥 Bảng tin Đang follow").build(app)?;
+    let friends = MenuItemBuilder::with_id("friends", "🤝 Bảng tin Bạn bè").build(app)?;
+    let explore = MenuItemBuilder::with_id("explore", "🔍 Khám phá / Tìm kiếm").build(app)?;
+    let live = MenuItemBuilder::with_id("live", "🔴 Phát trực tiếp").build(app)?;
+    // v2.1.0: TikTok's Tin nhắn trực tiếp page is now a first-class destination.
+    let messages = MenuItemBuilder::with_id("messages", "💬 Tin nhắn trực tiếp").build(app)?;
+    let upload = MenuItemBuilder::with_id("upload", "➕ Tải video lên").build(app)?;
 
-    let feeds_submenu = SubmenuBuilder::new(app, "🎵 TikTok Feeds")
+    let feeds_submenu = SubmenuBuilder::new(app, "🎵 Bảng tin TikTok")
         .item(&for_you)
         .item(&following)
         .item(&friends)
@@ -112,27 +112,27 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .item(&upload)
         .build()?;
 
-    // ── Playback Controls Submenu ──
+    // ── Điều khiển phát Submenu ──
     let toggle_play =
-        MenuItemBuilder::with_id("toggle_play", "⏯️ Play / Pause (Space)").build(app)?;
+        MenuItemBuilder::with_id("toggle_play", "⏯️ Phát / Tạm dừng (Space)").build(app)?;
     let next_video =
-        MenuItemBuilder::with_id("next_video", "⬇️ Next Video (J / Down)").build(app)?;
+        MenuItemBuilder::with_id("next_video", "⬇️ Video tiếp theo (J / Mũi tên xuống)").build(app)?;
     let prev_video =
-        MenuItemBuilder::with_id("prev_video", "⬆️ Previous Video (K / Up)").build(app)?;
-    let seek_back = MenuItemBuilder::with_id("seek_back", "⏪ Rewind 5s (Left)").build(app)?;
+        MenuItemBuilder::with_id("prev_video", "⬆️ Video trước đó (K / Mũi tên lên)").build(app)?;
+    let seek_back = MenuItemBuilder::with_id("seek_back", "⏪ Tua lùi 5 giây (Mũi tên trái)").build(app)?;
     let seek_forward =
-        MenuItemBuilder::with_id("seek_forward", "⏩ Fast-Forward 5s (Right)").build(app)?;
-    let toggle_mute = MenuItemBuilder::with_id("toggle_mute", "🔇 Mute / Unmute (M)").build(app)?;
+        MenuItemBuilder::with_id("seek_forward", "⏩ Tua nhanh 5 giây (Mũi tên phải)").build(app)?;
+    let toggle_mute = MenuItemBuilder::with_id("toggle_mute", "🔇 Tắt / Bật tiếng (M)").build(app)?;
     let toggle_autoscroll =
-        MenuItemBuilder::with_id("toggle_autoscroll", "📜 Toggle Auto-Scroll (A)").build(app)?;
+        MenuItemBuilder::with_id("toggle_autoscroll", "📜 Bật / Tắt tự động cuộn (A)").build(app)?;
     let toggle_pip =
-        MenuItemBuilder::with_id("toggle_pip", "🖼️ Picture-in-Picture (P)").build(app)?;
+        MenuItemBuilder::with_id("toggle_pip", "🖼️ Hình trong hình (P)").build(app)?;
 
-    let speed_10 = MenuItemBuilder::with_id("speed_10", "⚡ 1.0x Normal Speed").build(app)?;
-    let speed_15 = MenuItemBuilder::with_id("speed_15", "⚡ 1.5x Speed").build(app)?;
-    let speed_20 = MenuItemBuilder::with_id("speed_20", "⚡ 2.0x Speed").build(app)?;
+    let speed_10 = MenuItemBuilder::with_id("speed_10", "⚡ Tốc độ bình thường 1.0x").build(app)?;
+    let speed_15 = MenuItemBuilder::with_id("speed_15", "⚡ Tốc độ 1.5x").build(app)?;
+    let speed_20 = MenuItemBuilder::with_id("speed_20", "⚡ Tốc độ 2.0x").build(app)?;
 
-    let playback_submenu = SubmenuBuilder::new(app, "⏯️ Playback Controls")
+    let playback_submenu = SubmenuBuilder::new(app, "⏯️ Điều khiển phát")
         .item(&toggle_play)
         .item(&next_video)
         .item(&prev_video)
@@ -148,15 +148,15 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     // ── App Settings & About ──
     let open_downloader =
-        MenuItemBuilder::with_id("open_downloader", "⬇️ Media Downloader").build(app)?;
-    let copy_url = MenuItemBuilder::with_id("copy_url", "📋 Copy Current Video Link").build(app)?;
+        MenuItemBuilder::with_id("open_downloader", "⬇️ Trình tải nội dung").build(app)?;
+    let copy_url = MenuItemBuilder::with_id("copy_url", "📋 Sao chép liên kết video hiện tại").build(app)?;
     let capture_frame =
-        MenuItemBuilder::with_id("capture_frame", "📸 Capture Video Frame (S)").build(app)?;
-    let autostart = MenuItemBuilder::with_id("autostart", "🚀 Launch on Startup").build(app)?;
-    let clear_cache = MenuItemBuilder::with_id("clear_cache", "🧹 Clear Web Cache").build(app)?;
-    let about = MenuItemBuilder::with_id("about", "ℹ️ About TikTok-Lyte").build(app)?;
+        MenuItemBuilder::with_id("capture_frame", "📸 Chụp khung hình video (S)").build(app)?;
+    let autostart = MenuItemBuilder::with_id("autostart", "🚀 Khởi chạy cùng hệ thống").build(app)?;
+    let clear_cache = MenuItemBuilder::with_id("clear_cache", "🧹 Xóa bộ nhớ đệm web").build(app)?;
+    let about = MenuItemBuilder::with_id("about", "ℹ️ Thông tin TikTok-Lyte").build(app)?;
     let sep1 = tauri::menu::PredefinedMenuItem::separator(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "❌ Quit TikTok-Lyte").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "❌ Thoát TikTok-Lyte").build(app)?;
 
     let menu = MenuBuilder::new(app)
         .item(&show_hide)
@@ -195,13 +195,13 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     // v2.1.0 UX: previously a silent toggle — now the menu label
                     // and an in-page toast both report the new state.
                     let _ = always_top_for_events.set_text(if !current {
-                        "📌 Pinned Always-On-Top (click to unpin)"
+                        "📌 Đang ghim trên cùng (nhấn để bỏ ghim)"
                     } else {
-                        "📌 Pin Always-On-Top"
+                        "📌 Ghim cửa sổ trên cùng"
                     });
                     let _ = main.eval(format!(
-                        "if (window.showToast) window.showToast('📌 Always-On-Top: {}');",
-                        if !current { "ON" } else { "OFF" }
+                        "if (window.showToast) window.showToast('📌 Ghim trên cùng: {}');",
+                        if !current { "BẬT" } else { "TẮT" }
                     ));
                 }
             }
@@ -287,7 +287,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     eval_feed_helper(
                         &main,
                         &format!(
-                            "if (window.showToast) window.showToast('⚡ Playback speed: {rate}x');"
+                            "if (window.showToast) window.showToast('⚡ Tốc độ phát: {rate}x');"
                         ),
                     );
                 }
@@ -328,21 +328,21 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 let now_enabled = !was_enabled;
                 let _ = autostart_for_events.set_text(if now_enabled {
-                    "🚀 Launch on Startup: ON"
+                    "🚀 Khởi chạy cùng Windows: BẬT"
                 } else {
-                    "🚀 Launch on Startup: OFF"
+                    "🚀 Khởi chạy cùng Windows: TẮT"
                 });
                 if let Some(main) = app.get_webview_window("main") {
                     let _ = main.eval(format!(
-                        "if (window.showToast) window.showToast('🚀 Launch on Startup: {}');",
-                        if now_enabled { "ON" } else { "OFF" }
+                        "if (window.showToast) window.showToast('🚀 Khởi chạy cùng hệ thống: {}');",
+                        if now_enabled { "BẬT" } else { "TẮT" }
                     ));
                 }
             }
             "clear_cache" => {
                 if let Some(main) = app.get_webview_window("main") {
                     // v2.1.0: also clears Cache Storage + service workers — the
-                    // old one-liner left them behind, so "Clear Web Cache" often
+                    // old one-liner left them behind, so "Xóa bộ nhớ đệm web" often
                     // changed nothing. All three namespaces, then reload.
                     let _ = main.eval(
                         "(function(){ try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} \
@@ -426,7 +426,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   card.appendChild(sub);
 
   var ver = el('p', 'color:#8e8ea0;font-size:0.78rem;margin-bottom:1.2rem;');
-  ver.textContent = 'v{VERSION} • Powered by Rust & Tauri v2';
+  ver.textContent = 'v{VERSIBẬT} • Powered by Rust & Tauri v2';
   card.appendChild(ver);
 
   // Author
@@ -449,7 +449,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   card.appendChild(author);
 
   // Got It button
-  var gotit = btn('Got It!',
+  var gotit = btn('Đã hiểu!',
     'background:linear-gradient(135deg,#00F2FE,#FF007F);color:#000;font-weight:bold;' +
     'border:none;padding:0.7rem 2.4rem;border-radius:12px;cursor:pointer;' +
     'font-size:0.92rem;box-shadow:0 4px 15px rgba(0,242,254,0.3);');
@@ -459,7 +459,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   document.body.appendChild(overlay);
 }})();
                     "##,
-                        VERSION = env!("CARGO_PKG_VERSION"),
+                        VERSIBẬT = env!("CARGO_PKG_VERSIBẬT"),
                     );
                     let _ = main.eval(&about_js);
                 }
