@@ -326,6 +326,7 @@ fn mux_missing_video_audio(
 /// Save a standalone TikTok music stream directly when it is already M4A.
 /// Other supported audio containers are remuxed to M4A with stream copy. If
 /// music.playUrl is unavailable or fails, extract AAC from the selected MP4.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_audio_only_to_path(
     video_url: Option<&str>,
     dash_audio_url: Option<&str>,
@@ -339,7 +340,7 @@ pub(super) fn fetch_audio_only_to_path(
     let mut direct_errors = Vec::new();
     let mut tried_urls = Vec::new();
     for url in [music_url, dash_audio_url].into_iter().flatten() {
-        if !is_tiktok_media_url(url) || tried_urls.iter().any(|seen| seen == url) {
+        if !is_tiktok_media_url(url) || tried_urls.contains(&url) {
             continue;
         }
         tried_urls.push(url);
@@ -387,7 +388,7 @@ pub(super) fn fetch_audio_only_to_path(
     let video_url = video_url
         .filter(|url| is_tiktok_media_url(url))
         .ok_or_else(|| {
-                let detail = if direct_errors.is_empty() {
+            let detail = if direct_errors.is_empty() {
                 String::new()
             } else {
                 format!(" Chi tiết nguồn audio: {}", direct_errors.join(" | "))
