@@ -5,7 +5,7 @@
 //   - adblock (JSON feed scrub + sponsored-card sweep + cosmetic CSS),
 //     gated by the `adblock` setting
 //   - single floating HUD download button (bottom-right) -> native downloader
-//   - Ctrl+, (settings) and Ctrl+Shift+D (download) shortcuts
+//   - Ctrl+Shift+D (download) shortcut
 //
 // NOTE: the downloader/probe engine lives in frontend/tiktok-tools.js
 // and is reached via window.__tiktoklyteTools.
@@ -87,28 +87,16 @@ if (!window.__tiktoklyteInjectEntryInstalled) {
     // cosmetic only
   }
 
-  // Single shortcut listener: Ctrl/Cmd+, -> settings, Ctrl/Cmd+Shift+D -> download.
+  // Ctrl/Cmd+Shift+D opens the native downloader.
   document.addEventListener(
     "keydown",
     (event) => {
-      if (event.repeat || event.altKey) return;
+      if (event.repeat || event.altKey || isEditableTarget(event.target)) return;
       const mod = isMac() ? event.metaKey : event.ctrlKey;
-      if (!mod) return;
+      if (!mod || !event.shiftKey || event.key.toLowerCase() !== "d") return;
 
-      // Settings uses the same native popup-window flow as Downloader.
-      // Match the physical comma key so Ctrl+, works regardless of keyboard layout.
-      if (!event.shiftKey && (event.code === "Comma" || event.key === ",")) {
-        event.preventDefault();
-        event.stopPropagation();
-        void invoke("open_settings").catch(() => {});
-        return;
-      }
-
-      if (isEditableTarget(event.target)) return;
-      if (event.shiftKey && event.key.toLowerCase() === "d") {
-        event.preventDefault();
-        void activateDownload();
-      }
+      event.preventDefault();
+      void activateDownload();
     },
     true
   );
