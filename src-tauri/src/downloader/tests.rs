@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn mp4_header_accepts_fragmented_mp4_boxes_but_audio_is_not_a_video_stream() {
+    assert!(is_valid_mp4_header(b"\0\0\0\x18stypmsdh"));
+    assert!(is_valid_download_video_header(b"\0\0\0\x18stypmsdh"));
+    assert!(!is_valid_download_video_header(b"\0\0\0\x18ftypM4A "));
+}
+
+#[test]
 fn parses_dash_video_and_audio_tracks_and_prefers_h264() {
     let manifest = r#"<MPD><Period>
       <AdaptationSet mimeType="video/mp4">
