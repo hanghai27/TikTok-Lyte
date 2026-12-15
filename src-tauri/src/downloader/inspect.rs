@@ -142,7 +142,8 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
             let bandwidth = read_xml_attr(rep_head, "bandwidth")
-                .and_then(|v| v.parse().ok()).unwrap_or(0);
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             let Some(raw_url) = extract_tag_inner(rep, "BaseURL") else {
                 continue;
             };
