@@ -1,47 +1,59 @@
 use super::*;
 
-/// Locate an installed or app-adjacent FFmpeg executable. No shell plugin is
-/// required: the native Rust backend launches this process directly.
+/// Locate FFmpeg in the executable folder, Tauri resources, then PATH.
+fn ffmpeg_names() -> &'static [&'static str] {
+    if cfg!(windows) { &["ffmpeg.exe", "ffmpeg"] } else { &["ffmpeg"] }
+}
+
+fn executable_adjacent_ffmpeg_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in ffmpeg_names() {
+                candidates.push(dir.join(name));
+            }
+            candidates.push(dir.join("resources").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }));
+        }
+    }
+    candidates
+}
+
+fn ffmpeg_from_path() -> Option<PathBuf> {
+    let paths = env::var_os("PATH")?;
+    for dir in env::split_paths(&paths) {
+        for name in ffmpeg_names() {
+            let candidate = dir.join(name);
+            if candidate.is_file() { return Some(candidate); }
+        }
+    }
+    None
+}
+
 pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) { &["ffmpeg.exe", "ffmpeg"] } else { &["ffmpeg"] };
+    if let Some(candidate) = executable_adjacent_ffmpeg_candidates().into_iter().find(|path| path.is_file()) {
+        return Some(candidate);
+    }
     if let Ok(resource_dir) = app.path().resource_dir() {
-        for name in names {
+        for name in ffmpeg_names() {
             let candidate = resource_dir.join(name);
             if candidate.is_file() { return Some(candidate); }
         }
     }
-    find_ffmpeg_binary()
+    ffmpeg_from_path().or_else(find_ffmpeg_binary_fallbacks)
 }
 
 pub fn find_ffmpeg_binary() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["ffmpeg.exe", "ffmpeg"]
-    } else {
-        &["ffmpeg"]
-    };
-    if let Some(paths) = env::var_os("PATH") {
-        for dir in env::split_paths(&paths) {
-            for name in names {
-                let candidate = dir.join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
+    executable_adjacent_ffmpeg_candidates()
+        .into_iter()
+        .find(|path| path.is_file())
+        .or_else(ffmpeg_from_path)
+        .or_else(find_ffmpeg_binary_fallbacks)
+}
 
+fn find_ffmpeg_binary_fallbacks() -> Option<PathBuf> {
     let mut candidates = Vec::new();
-    if let Ok(exe) = env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for name in names {
-                candidates.push(dir.join(name));
-            }
-            #[cfg(windows)]
-            candidates.push(dir.join("resources").join("ffmpeg.exe"));
-        }
-    }
     let tools = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools");
-    for name in names {
+    for name in ffmpeg_names() {
         candidates.push(tools.join(name));
     }
     #[cfg(windows)]
