@@ -133,8 +133,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let toggle_autoscroll =
         MenuItemBuilder::with_id("toggle_autoscroll", "📜 Bật / Tắt tự động cuộn (A)")
             .build(app)?;
-    let toggle_pip =
-        MenuItemBuilder::with_id("toggle_pip", "🖼️ Hình trong hình (P)").build(app)?;
+    let toggle_pip = MenuItemBuilder::with_id("toggle_pip", "🖼️ Hình trong hình (P)").build(app)?;
 
     let speed_10 = MenuItemBuilder::with_id("speed_10", "⚡ Tốc độ bình thường 1.0x").build(app)?;
     let speed_15 = MenuItemBuilder::with_id("speed_15", "⚡ Tốc độ 1.5x").build(app)?;
