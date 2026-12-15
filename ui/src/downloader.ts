@@ -25,6 +25,7 @@
   const copyCaptionBtn = requiredElement<HTMLButtonElement>("copy-caption-btn");
   const saveCaptionBtn = requiredElement<HTMLButtonElement>("save-caption-btn");
   const downloadSelectedBtn = requiredElement<HTMLButtonElement>("download-selected-btn");
+  const downloadAudioBtn = requiredElement<HTMLButtonElement>("download-audio-btn");
   const downloadSelectedLabel = requiredElement<HTMLSpanElement>("download-selected-label");
   const downloadBundleBtn = requiredElement<HTMLButtonElement>("download-bundle-btn");
   const downloadBundleLabel = requiredElement<HTMLSpanElement>("download-bundle-label");
@@ -242,6 +243,16 @@
     if (prevSlideBtn) prevSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx <= 0;
     if (nextSlideBtn) nextSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx >= items.length - 1;
     downloadSelectedBtn.disabled = busy || !hasPost;
+    const canDownloadAudio = Boolean(
+      hasAnyVideo && (currentPost?.musicUrl || currentPost?.ffmpegAvailable)
+    );
+    downloadAudioBtn.hidden = !hasAnyVideo;
+    downloadAudioBtn.disabled = busy || !canDownloadAudio;
+    downloadAudioBtn.title = currentPost?.musicUrl
+      ? "Tải trực tiếp music.playUrl hoặc remux sang M4A không mã hóa lại"
+      : currentPost?.ffmpegAvailable
+        ? "Trích xuất AAC từ MP4 bằng FFmpeg -vn -c:a copy"
+        : "Cần FFmpeg để trích xuất M4A từ MP4";
     downloadBundleBtn.disabled = busy || !hasPost;
     if (actionsGrid) {
       if (!hasAnyVideo) actionsGrid.setAttribute("data-image-only", "1");
@@ -589,8 +600,12 @@
       updateUrlControls();
     }
     renderMetaChips(post);
-    engineBadge.textContent = "MP4 trực tiếp";
-    engineBadge.setAttribute("data-ready", "progressive");
+    engineBadge.textContent = post.ffmpegAvailable
+      ? "MP4 · FFmpeg M4A"
+      : post.musicUrl
+        ? "MP4 · M4A trực tiếp"
+        : "MP4 trực tiếp";
+    engineBadge.setAttribute("data-ready", post.ffmpegAvailable ? "ffmpeg" : "progressive");
     captionInput.value = post.caption || "";
 
     slideSelect.replaceChildren();
@@ -919,7 +934,7 @@
     }
   });
 
-  async function runDownload(mode: "single" | "bundle") {
+  async function runDownload(mode: "single" | "audio" | "bundle") {
     if (busy || !currentPost) return;
     const itemIndex = currentSlideIndex();
     const formatId = formatSelect.value || null;
@@ -928,6 +943,8 @@
     if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
       setStatus(`Đang lưu toàn bộ bài đăng (0/${currentPost.items.length} mục)...`);
+    } else if (mode === "audio") {
+      setStatus("Đang lưu âm thanh M4A (ưu tiên music.playUrl, dự phòng FFmpeg stream copy)...");
     } else {
       setStatus("Đang tải nội dung đã chọn vào Tải xuống/TikTok-Lyte...");
     }
@@ -965,6 +982,7 @@
   }
 
   downloadSelectedBtn.addEventListener("click", () => runDownload("single"));
+  downloadAudioBtn.addEventListener("click", () => runDownload("audio"));
   downloadBundleBtn.addEventListener("click", () => runDownload("bundle"));
 
   const tauriEvent = window.__TAURI__?.event;
