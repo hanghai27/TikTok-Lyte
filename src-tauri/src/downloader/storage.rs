@@ -325,6 +325,7 @@ fn mux_missing_video_audio(
 /// music.playUrl is unavailable or fails, extract AAC from the selected MP4.
 pub(super) fn fetch_audio_only_to_path(
     video_url: Option<&str>,
+    dash_audio_url: Option<&str>,
     music_url: Option<&str>,
     referer: &str,
     ua: &str,
@@ -333,7 +334,12 @@ pub(super) fn fetch_audio_only_to_path(
     ffmpeg_override: Option<&Path>,
 ) -> Result<(), String> {
     let mut direct_errors = Vec::new();
-    if let Some(url) = music_url.filter(|url| is_tiktok_media_url(url)) {
+    let mut tried_urls = Vec::new();
+    for url in [music_url, dash_audio_url].into_iter().flatten() {
+        if !is_tiktok_media_url(url) || tried_urls.iter().any(|seen| seen == url) {
+            continue;
+        }
+        tried_urls.push(url);
         let temp_audio = unique_temp_media_path_near(target_path, "music-source", "audio");
         match curl_download_file(url, referer, ua, cookie_header, &temp_audio) {
             Ok(()) => {
@@ -352,25 +358,28 @@ pub(super) fn fetch_audio_only_to_path(
                                     let _ = fs::remove_file(&temp_audio);
                                     return Ok(());
                                 }
-                                direct_errors.push("FFmpeg đã chạy nhưng đầu ra không phải M4A hợp lệ.".to_string());
+                                direct_errors.push("FFmpeg chạy xong nhưng đầu ra không phải M4A hợp lệ.".to_string());
                             }
                             Err(error) => direct_errors.push(error),
                         }
                     } else {
-                        direct_errors.push("Không tìm thấy FFmpeg để chuyển luồng audio sang M4A.".to_string());
+                        direct_errors.push("Không tìm thấy FFmpeg để đóng gói luồng audio thành M4A.".to_string());
                     }
                 } else {
-                    direct_errors.push("music.playUrl trả về dữ liệu không phải audio/M4A hợp lệ.".to_string());
+                    direct_errors.push(format!("Nguồn audio {url} trả về dữ liệu không hợp lệ."));
                 }
             }
-            Err(error) => direct_errors.push(format!("Không tải được music.playUrl: {error}")),
+            Err(error) => direct_errors.push(format!("Không tải được nguồn audio {url}: {error}")),
         }
         let _ = fs::remove_file(&temp_audio);
     }
 
     let video_url = video_url
         .filter(|url| is_tiktok_media_url(url))
-        .ok_or_else(|| "Không có music.playUrl hợp lệ hoặc luồng MP4 để trích xuất.".to_string())?;
+         .ok_or_else(|| {
+            let detail = if direct_errors.is_empty() { String::new() } else { format!(" Chi tiết nguồn audio: {}", direct_errors.join(" | ")) };
+            format!("Không có music.playUrl hoặc luồng MP4 hợp lệ để trích xuất.{detail}")
+        })?;
     let ffmpeg = ffmpeg_override.map(Path::to_path_buf).or_else(find_ffmpeg_binary).ok_or_else(|| {
         let detail = if direct_errors.is_empty() { String::new() } else { format!(" Lỗi music.playUrl: {}", direct_errors.join(" | ")) };
         format!("Không tìm thấy FFmpeg để trích xuất M4A.{detail}")
