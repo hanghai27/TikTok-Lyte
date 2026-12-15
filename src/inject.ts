@@ -14,11 +14,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { installAdblock } from "./adblock";
 import { activateDownload, installDownloadButton } from "./download-button";
 
-declare global {
-  interface Window {
-    __tiktoklyteInjectEntryInstalled?: boolean;
-  }
-}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
