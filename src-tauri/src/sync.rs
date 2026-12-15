@@ -61,13 +61,24 @@ fn settings_map(app: &AppHandle) -> serde_json::Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// Merge `patch` into the settings map and persist it (quiet — no side effects).
-fn settings_patch(app: &AppHandle, patch: serde_json::Map<String, Value>) {
-    if let Ok(mut map) = app.state::<SettingsState>().0.lock() {
-        for (k, v) in patch {
-            map.insert(k, v);
-        }
-        let _ = crate::settings::save_settings(app, &map);
+/// Persist a settings update before publishing it to the in-memory state.
+fn settings_patch(app: &AppHandle, patch: serde_json::Map<String, Value>) -> Result<(), String> {
+    let settings = app.state::<SettingsState>();
+    let mut map = settings.0.lock().map_err(|_| "settings lock poisoned")?;
+    let mut next = map.clone();
+    next.extend(patch);
+    crate::settings::save_settings(app, &next)?;
+    *map = next;
+    Ok(())
+}
+
+fn try_acquire_sync_slot(busy: &Mutex<bool>) -> bool {
+    let mut busy = busy.lock().unwrap_or_else(|error| error.into_inner());
+    if *busy {
+        false
+    } else {
+        *busy = true;
+        true
     }
 }
 
@@ -123,10 +134,9 @@ pub async fn sync_check(app: AppHandle, manual: bool) -> Result<Value, String> {
 
     {
         let state = app.state::<SyncState>();
-        if state.busy.lock().map(|b| *b).unwrap_or(false) {
+        if !try_acquire_sync_slot(&state.busy) {
             return Ok(json!({ "state": "busy", "message": "Sync already running." }));
         }
-        *state.busy.lock().unwrap_or_else(|e| e.into_inner()) = true;
     }
     let _busy_guard = BusyGuard(app.clone());
 
@@ -170,11 +180,11 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
         return json!({ "state": "error", "message": format!("Manifest HTTP {}", response.status()) });
     }
 
-    if let Some(tag) = response.headers().get("etag").and_then(|v| v.to_str().ok()) {
-        if let Ok(mut e) = state.etag.lock() {
-            *e = Some(tag.to_string());
-        }
-    }
+    let response_etag = response
+        .headers()
+        .get("etag")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
 
     let body = match response.text().await {
         Ok(t) => t,
@@ -184,7 +194,15 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
         Ok(m) => m,
         Err(e) => return json!({ "state": "error", "message": format!("Bad manifest: {e}") }),
     };
-    apply_manifest(app, manifest).await
+    let result = apply_manifest(app, manifest).await;
+    if result.get("state").and_then(Value::as_str) != Some("error") {
+        if let Some(tag) = response_etag {
+            if let Ok(mut etag) = state.etag.lock() {
+                *etag = Some(tag);
+            }
+        }
+    }
+    result
 }
 
 async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
@@ -207,12 +225,14 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
 
     let mut patch = serde_json::Map::new();
     patch.insert("syncEpoch".into(), json!(epoch));
-    settings_patch(app, patch);
-
-    if manifest.purge_service_workers.unwrap_or(false) {
-        reload_tabs(app);
+    if let Err(error) = settings_patch(app, patch) {
+        return json!({
+            "state": "error",
+            "message": format!("Failed to save sync state: {error}")
+        });
     }
-    if manifest.reload.unwrap_or(true) {
+
+    if manifest.purge_service_workers.unwrap_or(false) || manifest.reload.unwrap_or(true) {
         reload_tabs(app);
     }
 
@@ -309,5 +329,35 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
             "current": env!("CARGO_PKG_VERSION"),
             "message": format!("Up to date (v{}).", env!("CARGO_PKG_VERSION")),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    #[test]
+    fn sync_slot_is_acquired_by_only_one_concurrent_caller() {
+        let busy = Arc::new(Mutex::new(false));
+        let barrier = Arc::new(Barrier::new(12));
+        let workers = (0..12)
+            .map(|_| {
+                let busy = Arc::clone(&busy);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    try_acquire_sync_slot(&busy)
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let acquired = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("sync worker"))
+            .filter(|acquired| *acquired)
+            .count();
+        assert_eq!(acquired, 1);
     }
 }

@@ -1,17 +1,18 @@
 use super::*;
 
+/// Strip CR/LF/NUL — required before values are embedded in headers or curl config.
+fn strip_ctl_chars(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
+        .collect()
+}
+
 pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
     let mut seen = HashSet::new();
     let mut cookie_parts = Vec::new();
     for (k, v) in pairs {
-        let name: String = k
-            .chars()
-            .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
-            .collect();
-        let val: String = v
-            .chars()
-            .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
-            .collect();
+        let name = strip_ctl_chars(k);
+        let val = strip_ctl_chars(v);
         if name.is_empty() || val.is_empty() || !seen.insert(name.clone()) {
             continue;
         }
@@ -35,11 +36,8 @@ pub fn tiktok_auth_cookies(app: &AppHandle, main_window_label: &str) -> Option<S
 }
 
 pub(super) fn escape_curl_config_header(header_name: &str, value: &str) -> Option<String> {
-    let clean: String = value
-        .chars()
-        .filter(|&c| c != '\r' && c != '\n' && c != '\0')
-        .collect();
-    let trimmed = clean.trim();
+    let trimmed = strip_ctl_chars(value);
+    let trimmed = trimmed.trim();
     if trimmed.is_empty() {
         return None;
     }

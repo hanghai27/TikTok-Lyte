@@ -1149,7 +1149,7 @@ fn settings_data_directory<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Resu
     Ok(dir)
 }
 
-fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -1160,24 +1160,45 @@ fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<
         return Ok(());
     }
 
-    let profile = settings_data_directory(app)?;
-    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("TikTok-Lyte — Settings")
-        .inner_size(460.0, 560.0)
-        .min_inner_size(400.0, 400.0)
-        .resizable(true)
-        .center()
-        .visible(true)
-        .background_color(Color(18, 18, 18, 255))
-        .data_directory(profile)
-        .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
-        .build()?;
+    let profile = settings_data_directory(app).map_err(|e| e.to_string())?;
+    // Match the downloader window lifecycle: build hidden on Windows, verify
+    // the native window exists, then show + focus.
+    let settings_visible_now = cfg!(target_os = "linux");
+    let _built_settings_win = WebviewWindowBuilder::new(
+        app,
+        "settings",
+        WebviewUrl::App("settings.html".into()),
+    )
+    .title("TikTok-Lyte — Settings")
+    .inner_size(460.0, 560.0)
+    .min_inner_size(400.0, 400.0)
+    .resizable(true)
+    .center()
+    .visible(settings_visible_now)
+    .background_color(Color(18, 18, 18, 255))
+    .data_directory(profile)
+    .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
+    .build()
+    .map_err(|e| format!("Failed to build Settings window: {e}"))?;
+
+    let Some(settings_win) = app.get_webview_window("settings") else {
+        return Err("Settings window failed to initialize (missing after build).".to_string());
+    };
+    #[cfg(windows)]
+    settings_win.hwnd().map_err(|e| {
+        format!("Settings window has no native HWND after build: {e}")
+    })?;
+
+    if !settings_visible_now {
+        let _ = settings_win.show();
+        let _ = settings_win.set_focus();
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
-    open_settings_window(&app).map_err(|e| e.to_string())
+async fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
+    open_settings_window(&app)
 }
 
 #[tauri::command]

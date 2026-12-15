@@ -46,6 +46,9 @@ fn spawn_curl_child(
         // Authenticated page inspection fails closed on redirects; unauthenticated
         // CDN/media requests retain the normal redirect behavior.
         if should_disable_redirects_for_auth(url, cookie_header) {
+            // curl_command() already passed "--max-redirs 5"; curl honors the
+            // LAST occurrence of a repeated flag, so this "0" wins and
+            // authenticated requests fail closed on redirects.
             cmd.args(["--max-redirs", "0"]);
         }
         cmd.args(["--config", "-"])

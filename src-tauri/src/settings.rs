@@ -1,7 +1,10 @@
 use serde_json::{json, Map, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
+
+static SETTINGS_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// In-memory settings store backed by `<app_config_dir>/settings.json`.
 #[derive(Default)]
@@ -108,19 +111,28 @@ fn sanitize_value(key: &str, value: &Value) -> Option<Value> {
 }
 
 pub fn save_settings(app: &AppHandle, map: &Map<String, Value>) -> Result<(), String> {
-    let path = settings_path(app);
+    save_settings_to_path(&settings_path(app), map)
+}
+
+fn save_settings_to_path(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let text =
         serde_json::to_string_pretty(&Value::Object(map.clone())).map_err(|e| e.to_string())?;
-    // Atomic write: serialize to a sibling temp file then rename over the
-    // target so a crash mid-write cannot leave a truncated settings.json.
-    let tmp = path.with_extension("json.tmp");
+    let temp_name = format!(
+        ".settings-{}-{}.tmp",
+        std::process::id(),
+        SETTINGS_TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    );
+    let tmp = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join(temp_name);
     std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
+    crate::downloader::replace_file_atomically(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
-        e.to_string()
     })
 }
 
@@ -159,15 +171,50 @@ pub fn settings_set(
         .ok_or("settings_set expects an object patch")?;
     {
         let mut map = state.0.lock().map_err(|_| "settings lock poisoned")?;
+        let mut next = map.clone();
         for (k, v) in patch_map {
             if !WRITABLE_KEYS.contains(&k.as_str()) {
                 continue;
             }
             if let Some(clean) = sanitize_value(k, v) {
-                map.insert(k.clone(), clean);
+                next.insert(k.clone(), clean);
             }
         }
-        save_settings(&app, &map)?;
+        save_settings(&app, &next)?;
+        *map = next;
     }
     Ok(settings_get(state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn settings_file_can_be_replaced_repeatedly() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("tiktok-lyte-settings-{unique}"));
+        let path = dir.join("settings.json");
+
+        let first = json!({ "alwaysOnTop": false })
+            .as_object()
+            .cloned()
+            .expect("settings object");
+        let second = json!({ "alwaysOnTop": true })
+            .as_object()
+            .cloned()
+            .expect("settings object");
+
+        save_settings_to_path(&path, &first).expect("initial settings write");
+        save_settings_to_path(&path, &second).expect("replace existing settings");
+
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).expect("read settings"))
+            .expect("parse settings");
+        assert_eq!(saved["alwaysOnTop"], true);
+        std::fs::remove_dir_all(dir).expect("remove test settings directory");
+    }
 }

@@ -699,7 +699,7 @@ fn parse_ttnow_seed(
         .map(str::to_string)
         .unwrap_or_else(|| canonical_post_url(&username, &video_id, is_photo));
 
-    Some(InspectedPost {
+    let mut post = InspectedPost::with_metadata(
         video_id,
         username,
         display_name,
@@ -709,9 +709,10 @@ fn parse_ttnow_seed(
         music_title,
         music_author,
         music_url,
-        ffmpeg_available: has_ffmpeg,
-        items,
-    })
+    );
+    post.ffmpeg_available = has_ffmpeg;
+    post.items = items;
+    Some(post)
 }
 
 fn node_is_tiktok_item(val: &Value) -> bool {
@@ -790,7 +791,7 @@ fn build_post_from_node(
     let is_photo = items.iter().all(|i| i.kind == "image");
     let post_url = canonical_post_url(&username, &video_id, is_photo);
 
-    Some(InspectedPost {
+    let mut post = InspectedPost::with_metadata(
         video_id,
         username,
         display_name,
@@ -800,9 +801,10 @@ fn build_post_from_node(
         music_title,
         music_author,
         music_url,
-        ffmpeg_available: has_ffmpeg,
-        items,
-    })
+    );
+    post.ffmpeg_available = has_ffmpeg;
+    post.items = items;
+    Some(post)
 }
 
 fn scan_value_for_post(
@@ -1044,19 +1046,20 @@ pub fn extract_post_from_html_with_user(
     let is_photo = items.iter().all(|i| i.kind == "image");
     let post_url = canonical_post_url(&username, &video_id, is_photo);
 
-    Some(InspectedPost {
+    let mut post = InspectedPost::with_metadata(
         video_id,
         username,
-        display_name: String::new(),
+        String::new(),
         post_url,
-        created_at: String::new(),
+        String::new(),
         caption,
-        music_title: None,
-        music_author: None,
-        music_url: None,
-        ffmpeg_available: has_ffmpeg,
-        items,
-    })
+        None,
+        None,
+        None,
+    );
+    post.ffmpeg_available = has_ffmpeg;
+    post.items = items;
+    Some(post)
 }
 
 pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<InspectedPost> {
@@ -1080,19 +1083,19 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
         return None;
     }
     let post_url = canonical_post_url(&username, &video_id, false);
-    Some(InspectedPost {
+    let mut post = InspectedPost::with_metadata(
         video_id,
         username,
         display_name,
         post_url,
-        created_at: String::new(),
+        String::new(),
         caption,
-        music_title: None,
-        music_author: None,
-        music_url: None,
-        ffmpeg_available: find_ffmpeg_binary().is_some(),
-        items: Vec::new(),
-    })
+        None,
+        None,
+        None,
+    );
+    post.ffmpeg_available = find_ffmpeg_binary().is_some();
+    Some(post)
 }
 
 fn post_richness_score(post: &InspectedPost) -> (usize, usize, u64, usize) {
@@ -1161,9 +1164,15 @@ pub fn pick_richer_inspected_post(
     http_post: InspectedPost,
     seed_post: InspectedPost,
 ) -> InspectedPost {
-    let same_id = http_post.video_id.is_empty()
-        || seed_post.video_id.is_empty()
-        || http_post.video_id == seed_post.video_id;
+    // Merge only when both sides agree on the post identity. Exactly one empty
+    // video_id means the IDs cannot be reconciled, so merging could splice
+    // metadata from two different posts — return the HTTP result instead.
+    // Both empty is allowed: the seed is scraped from the very page being
+    // inspected, so it cannot belong to a different post.
+    let same_id = (http_post.video_id.is_empty() && seed_post.video_id.is_empty())
+        || (!http_post.video_id.is_empty()
+            && !seed_post.video_id.is_empty()
+            && http_post.video_id == seed_post.video_id);
     let seed_has_formats = seed_post.items.iter().any(|item| !item.formats.is_empty());
     if !same_id || !seed_has_formats {
         return http_post;

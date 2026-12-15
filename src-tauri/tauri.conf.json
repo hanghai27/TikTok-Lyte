@@ -17,6 +17,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
     "publisher": "5evenTeam",
     "resources": ["../tools/ffmpeg.exe"],
     "shortDescription": "TikTok-Lyte Desktop Application",

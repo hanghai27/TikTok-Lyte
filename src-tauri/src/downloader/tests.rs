@@ -557,3 +557,178 @@ fn muxes_video_only_mp4_with_music_url_fallback() {
         let _ = fs::remove_file(p);
     }
 }
+
+// ---------------------------------------------------------------------------
+// allocate_unique_file_path — unique-name suffix + timestamp fallback
+// ---------------------------------------------------------------------------
+
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn new(tag: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env::temp_dir().join(format!(
+            "ttlyte-alloc-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("create temp test dir");
+        Self(dir)
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn allocate_unique_file_path_suffixes_and_overwrite_flag() {
+    let guard = TempDirGuard::new("suffix");
+    let dir = &guard.0;
+
+    // Free name → base path, nothing exists yet.
+    let p = storage::allocate_unique_file_path(dir, "clip", "mp4", false)
+        .expect("allocate free name");
+    assert_eq!(p.file_name().unwrap(), "clip.mp4");
+    assert!(!p.exists());
+
+    // Occupied base → -2 suffix.
+    fs::write(dir.join("clip.mp4"), b"x").unwrap();
+    let p = storage::allocate_unique_file_path(dir, "clip", "mp4", false)
+        .expect("allocate -2 suffix");
+    assert_eq!(p.file_name().unwrap(), "clip-2.mp4");
+    assert!(!p.exists());
+
+    // allow_overwrite intentionally returns the existing base path.
+    let p = storage::allocate_unique_file_path(dir, "clip", "mp4", true)
+        .expect("allocate overwrite");
+    assert_eq!(p.file_name().unwrap(), "clip.mp4");
+    assert!(p.exists());
+}
+
+#[test]
+fn allocate_unique_file_path_timestamp_fallback_after_numeric_exhaustion() {
+    let guard = TempDirGuard::new("ts-fallback");
+    let dir = &guard.0;
+    let ts = 1_700_000_000_000u64;
+    fs::write(dir.join("full.mp4"), b"x").unwrap();
+    for n in 2..1000u32 {
+        fs::write(dir.join(format!("full-{n}.mp4")), b"x").unwrap();
+    }
+    let p = storage::allocate_unique_file_path_with_ts(dir, "full", "mp4", false, ts)
+        .expect("timestamp fallback");
+    assert_eq!(
+        p.file_name().unwrap().to_string_lossy(),
+        format!("full-{ts}.mp4")
+    );
+    assert!(!p.exists());
+}
+
+#[test]
+fn allocate_unique_file_path_errors_when_every_candidate_exists() {
+    let guard = TempDirGuard::new("exhausted");
+    let dir = &guard.0;
+    let ts = 1_700_000_000_000u64;
+    fs::write(dir.join("full.mp4"), b"x").unwrap();
+    for n in 2..1000u32 {
+        fs::write(dir.join(format!("full-{n}.mp4")), b"x").unwrap();
+    }
+    for k in 0..1000u32 {
+        let suffix = if k == 0 {
+            format!("{ts}")
+        } else {
+            format!("{ts}-{k}")
+        };
+        fs::write(dir.join(format!("full-{suffix}.mp4")), b"x").unwrap();
+    }
+    let res =
+        storage::allocate_unique_file_path_with_ts(dir, "full", "mp4", false, ts);
+    assert!(res.is_err());
+}
+
+// ---------------------------------------------------------------------------
+// pick_richer_inspected_post — video_id identity gate before merging
+// ---------------------------------------------------------------------------
+
+fn inspected_post_stub(video_id: &str) -> InspectedPost {
+    InspectedPost::with_metadata(
+        video_id.to_string(),
+        "http_user".to_string(),
+        "Http User".to_string(),
+        "https://www.tiktok.com/".to_string(),
+        String::new(),
+        String::new(),
+        None,
+        None,
+        None,
+    )
+}
+
+fn media_item_stub() -> MediaItem {
+    MediaItem {
+        index: 0,
+        kind: "video".to_string(),
+        thumbnail_url: None,
+        formats: vec![MediaFormat {
+            id: "v0".to_string(),
+            label: "720p".to_string(),
+            width: 720,
+            height: 1280,
+            bandwidth: 1_000_000,
+            codecs: String::new(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/v/clip.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        }],
+    }
+}
+
+#[test]
+fn pick_richer_inspected_post_rejects_merge_when_exactly_one_id_empty() {
+    // HTTP side has an ID, seed does not → cannot prove same post → no merge.
+    let http = inspected_post_stub("111");
+    let mut seed = inspected_post_stub("");
+    seed.username = "seed_user".to_string();
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http.clone(), seed);
+    assert_eq!(picked.video_id, "111");
+    assert_eq!(picked.username, "http_user");
+    assert!(picked.items.is_empty());
+
+    // Symmetric: HTTP side empty, seed has an ID → still no merge.
+    let http = inspected_post_stub("");
+    let mut seed = inspected_post_stub("222");
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http.clone(), seed);
+    assert!(picked.video_id.is_empty());
+    assert!(picked.items.is_empty());
+}
+
+#[test]
+fn pick_richer_inspected_post_rejects_merge_when_ids_differ() {
+    let http = inspected_post_stub("111");
+    let mut seed = inspected_post_stub("222");
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http.clone(), seed);
+    assert_eq!(picked.video_id, "111");
+    assert!(picked.items.is_empty());
+}
+
+#[test]
+fn pick_richer_inspected_post_merges_when_both_ids_empty() {
+    // Seed is scraped from the same page being inspected, so two empty IDs
+    // still allow the merge (richer seed supplies the media items).
+    let http = inspected_post_stub("");
+    let mut seed = inspected_post_stub("");
+    seed.username = "seed_user".to_string();
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http, seed);
+    assert_eq!(picked.items.len(), 1);
+    assert_eq!(picked.username, "seed_user");
+}

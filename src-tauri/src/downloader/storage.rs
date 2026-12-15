@@ -101,6 +101,67 @@ pub fn open_downloads_folder(app: &AppHandle) -> Result<(), String> {
     open::that(&dir).map_err(|e| e.to_string())
 }
 
+/// Pick a non-existing `stem.ext` path inside `dir`, suffixing `-2`, `-3`, …
+/// until a free name is found. When every numeric suffix up to 999 is taken,
+/// falls back to a millisecond-timestamp suffix so the result never points at
+/// an existing file (unless `allow_overwrite` is set, which intentionally
+/// returns the base path even when it exists).
+pub(super) fn allocate_unique_file_path(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    allow_overwrite: bool,
+) -> Result<PathBuf, String> {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    allocate_unique_file_path_with_ts(dir, stem, ext, allow_overwrite, ts)
+}
+
+pub(super) fn allocate_unique_file_path_with_ts(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    allow_overwrite: bool,
+    ts: u64,
+) -> Result<PathBuf, String> {
+    let clean_ext = ext.trim_start_matches('.');
+    let mut candidate = dir.join(format!("{stem}.{clean_ext}"));
+    if allow_overwrite || !candidate.exists() {
+        return Ok(candidate);
+    }
+    let mut n = 2u32;
+    while candidate.exists() && n < 1000 {
+        candidate = dir.join(format!("{stem}-{n}.{clean_ext}"));
+        n += 1;
+    }
+    if !candidate.exists() {
+        return Ok(candidate);
+    }
+    // All -2..-999 suffixes are taken: fall back to a timestamp suffix and
+    // keep probing so we never hand back a path that already exists.
+    let mut k = 0u32;
+    loop {
+        let suffix = if k == 0 {
+            format!("{ts}")
+        } else {
+            format!("{ts}-{k}")
+        };
+        candidate = dir.join(format!("{stem}-{suffix}.{clean_ext}"));
+        if !candidate.exists() || k >= 999 {
+            break;
+        }
+        k += 1;
+    }
+    if candidate.exists() {
+        return Err(format!(
+            "Could not allocate a unique file name for {stem}.{clean_ext}."
+        ));
+    }
+    Ok(candidate)
+}
+
 pub(super) fn target_path_in_downloads(
     app: &AppHandle,
     ext: &str,
@@ -126,16 +187,7 @@ pub(super) fn target_path_in_downloads(
                 .unwrap_or(0);
             format!("TikTok-Lyte-{ts}")
         });
-    let clean_ext = ext.trim_start_matches('.');
-    let mut candidate = dir.join(format!("{stem}.{clean_ext}"));
-    if !allow_overwrite && candidate.exists() {
-        let mut n = 2u32;
-        while candidate.exists() && n < 1000 {
-            candidate = dir.join(format!("{stem}-{n}.{clean_ext}"));
-            n += 1;
-        }
-    }
-    Ok(candidate)
+    allocate_unique_file_path(&dir, &stem, ext, allow_overwrite)
 }
 
 pub(super) fn validate_or_remove_video_input(path: &Path, allow_webm: bool) -> Result<(), String> {
@@ -477,6 +529,10 @@ pub(super) fn fetch_audio_only_to_path(
         });
     };
 
+    // Intentional: with FFmpeg present every candidate (including a direct
+    // MP3) is transcoded to a uniform 192k MP3 — the UI advertises
+    // "Convert and save audio as MP3 (192 kbps)". The no-FFmpeg branch above
+    // is the only path that preserves TikTok's original MP3 stream.
     for candidate in [audio_url, music_url].into_iter().flatten() {
         let clean = candidate.trim();
         if !is_tiktok_media_url(clean) {

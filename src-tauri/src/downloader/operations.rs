@@ -1,5 +1,50 @@
 use super::*;
 
+/// Pick the format for an item: explicit `format_id` first, then the first
+/// non-GIF format when `prefer_non_gif`, finally `formats.first()`.
+/// `format_id = None` + `prefer_non_gif = true` reproduces the bundle's
+/// "any non-GIF format" selection for items the user did not pick.
+fn pick_item_format<'a>(
+    item: &'a MediaItem,
+    format_id: Option<&str>,
+    prefer_non_gif: bool,
+) -> Option<&'a MediaFormat> {
+    format_id
+        .and_then(|id| item.formats.iter().find(|f| f.id == id))
+        .or_else(|| {
+            if prefer_non_gif {
+                item.formats.iter().find(|f| f.ext != "gif")
+            } else {
+                None
+            }
+        })
+        .or_else(|| item.formats.first())
+}
+
+/// Slide-aware file stem for one media item of a post.
+fn item_file_stem(post: &InspectedPost, item: &MediaItem) -> String {
+    let base = build_source_filename_stem(&post.username, &post.created_at, &post.video_id);
+    item_slide_stem(&base, item.index, post.items.len())
+}
+
+/// `(effective_kind, target_ext)`: a GIF format always exports `.gif`, video
+/// items save as `.mp4`, everything else keeps the format's own extension.
+fn media_kind_and_ext(item: &MediaItem, fmt: &MediaFormat) -> (String, String) {
+    let kind = if fmt.ext == "gif" {
+        "gif".to_string()
+    } else {
+        item.kind.clone()
+    };
+    let ext = if kind == "gif" {
+        "gif".to_string()
+    } else if kind == "video" {
+        "mp4".to_string()
+    } else {
+        fmt.ext.clone()
+    };
+    (kind, ext)
+}
+
 /// Save raw bytes (video/image/text/json) into `Downloads/TikTok-Lyte/` with atomic write and byte validation.
 async fn save_media_bytes(
     app: &AppHandle,
@@ -159,13 +204,7 @@ pub async fn download_post_selection(
             .items
             .get(item_index)
             .or_else(|| final_post.items.first());
-        let chosen_opt = item_opt.and_then(|item| {
-            format_id
-                .as_deref()
-                .and_then(|id| item.formats.iter().find(|f| f.id == id))
-                .or_else(|| item.formats.iter().find(|f| f.ext != "gif"))
-                .or_else(|| item.formats.first())
-        });
+        let chosen_opt = item_opt.and_then(|item| pick_item_format(item, format_id.as_deref(), true));
         let video_url = item_opt
             .filter(|i| i.kind == "video")
             .and_then(|_| chosen_opt.map(|c| c.video_url.clone()));
@@ -236,18 +275,9 @@ pub async fn download_post_selection(
         if item.kind != "video" && item.kind != "gif" {
             return Err("Animated GIF export is only available for video items.".to_string());
         }
-        let chosen = format_id
-            .as_deref()
-            .and_then(|id| item.formats.iter().find(|f| f.id == id))
-            .or_else(|| item.formats.iter().find(|f| f.ext != "gif"))
-            .or_else(|| item.formats.first())
+        let chosen = pick_item_format(item, format_id.as_deref(), true)
             .ok_or_else(|| "No downloadable video format available for GIF export.".to_string())?;
-        let base_stem = build_source_filename_stem(
-            &final_post.username,
-            &final_post.created_at,
-            &final_post.video_id,
-        );
-        let stem = item_slide_stem(&base_stem, item.index, final_post.items.len());
+        let stem = item_file_stem(&final_post, item);
         let target_path = target_path_in_downloads(app, "gif", None, Some(&stem), false)?;
         let video_url = chosen.video_url.clone();
         let fallback_candidates = collect_item_fallback_candidates(item, &video_url);
@@ -283,31 +313,12 @@ pub async fn download_post_selection(
             .get(item_index)
             .or_else(|| final_post.items.first())
             .ok_or_else(|| "Selected media item not found.".to_string())?;
-        let chosen = format_id
-            .as_deref()
-            .and_then(|id| item.formats.iter().find(|f| f.id == id))
-            .or_else(|| item.formats.first())
+        let chosen = pick_item_format(item, format_id.as_deref(), false)
             .ok_or_else(|| "No downloadable format available for this item.".to_string())?;
 
-        let base_stem = build_source_filename_stem(
-            &final_post.username,
-            &final_post.created_at,
-            &final_post.video_id,
-        );
-        let stem = item_slide_stem(&base_stem, item.index, final_post.items.len());
-        let effective_kind = if chosen.ext == "gif" {
-            "gif".to_string()
-        } else {
-            item.kind.clone()
-        };
-        let target_ext = if effective_kind == "gif" {
-            "gif"
-        } else if effective_kind == "video" {
-            "mp4"
-        } else {
-            &chosen.ext
-        };
-        let target_path = target_path_in_downloads(app, target_ext, None, Some(&stem), false)?;
+        let stem = item_file_stem(&final_post, item);
+        let (effective_kind, target_ext) = media_kind_and_ext(item, chosen);
+        let target_path = target_path_in_downloads(app, &target_ext, None, Some(&stem), false)?;
         let video_url = chosen.video_url.clone();
         let audio_url = chosen.audio_url.clone();
         let fallback_audio = select_fallback_audio(
@@ -316,7 +327,7 @@ pub async fn download_post_selection(
             final_post.music_url.as_deref(),
         );
         let fallback_candidates = collect_item_fallback_candidates(item, &video_url);
-        let ext_owned = target_ext.to_string();
+        let ext_owned = target_ext;
         let (final_path, warning) = tokio::task::spawn_blocking(move || {
             fetch_media_with_fallbacks(
                 &video_url,
@@ -365,36 +376,25 @@ pub async fn download_post_selection(
         }
     };
 
+    // completed_items đếm cả item skip để progress đạt 100% (bug #1).
+    let mut completed_items = 0usize;
     for (idx, item) in final_post.items.iter().enumerate() {
+        // The user-picked item honors `format_id` (same rule as `single`);
+        // every other item takes the first non-GIF format.
         let chosen = if idx == item_index {
-            format_id
-                .as_deref()
-                .and_then(|id| item.formats.iter().find(|f| f.id == id))
-                .or_else(|| item.formats.first())
+            pick_item_format(item, format_id.as_deref(), false)
         } else {
-            item.formats
-                .iter()
-                .find(|f| f.ext != "gif")
-                .or_else(|| item.formats.first())
+            pick_item_format(item, None, true)
         };
         let Some(fmt) = chosen else {
+            completed_items += 1;
+            emit_progress(completed_items);
             continue;
         };
         let stem = item_slide_stem(&post_stem, idx, item_count);
-        let effective_kind = if fmt.ext == "gif" {
-            "gif".to_string()
-        } else {
-            item.kind.clone()
-        };
-        let target_ext = if effective_kind == "gif" {
-            "gif"
-        } else if effective_kind == "video" {
-            "mp4"
-        } else {
-            &fmt.ext
-        };
+        let (effective_kind, target_ext) = media_kind_and_ext(item, fmt);
         let target_path =
-            target_path_in_downloads(app, target_ext, Some(&subfolder), Some(&stem), false)?;
+            target_path_in_downloads(app, &target_ext, Some(&subfolder), Some(&stem), false)?;
         let v_url = fmt.video_url.clone();
         let a_url = fmt.audio_url.clone();
         let fb_audio = select_fallback_audio(
@@ -403,7 +403,7 @@ pub async fn download_post_selection(
             final_post.music_url.as_deref(),
         );
         let fallback_candidates = collect_item_fallback_candidates(item, &v_url);
-        let ext_owned = target_ext.to_string();
+        let ext_owned = target_ext;
         let ref_clone = referer.clone();
         let ua_clone = ua.clone();
         let cookie_clone = cookie_header.clone();
@@ -411,7 +411,8 @@ pub async fn download_post_selection(
         while join_set.len() >= 6 {
             if let Some(joined) = join_set.join_next().await {
                 indexed_results.push(joined.map_err(|e| e.to_string())?);
-                emit_progress(indexed_results.len());
+                completed_items += 1;
+                emit_progress(completed_items);
             }
         }
 
@@ -434,7 +435,8 @@ pub async fn download_post_selection(
 
     while let Some(joined) = join_set.join_next().await {
         indexed_results.push(joined.map_err(|e| e.to_string())?);
-        emit_progress(indexed_results.len());
+        completed_items += 1;
+        emit_progress(completed_items);
     }
 
     indexed_results.sort_by_key(|(idx, _)| *idx);

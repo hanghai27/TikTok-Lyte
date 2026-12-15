@@ -50,6 +50,37 @@ pub struct InspectedPost {
     pub items: Vec<MediaItem>,
 }
 
+impl InspectedPost {
+    /// Post with caller-supplied metadata; extractors fill `items` and
+    /// `ffmpeg_available` afterwards.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn with_metadata(
+        video_id: String,
+        username: String,
+        display_name: String,
+        post_url: String,
+        created_at: String,
+        caption: String,
+        music_title: Option<String>,
+        music_author: Option<String>,
+        music_url: Option<String>,
+    ) -> Self {
+        Self {
+            video_id,
+            username,
+            display_name,
+            post_url,
+            created_at,
+            caption,
+            music_title,
+            music_author,
+            music_url,
+            ffmpeg_available: false,
+            items: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadOutcome {
