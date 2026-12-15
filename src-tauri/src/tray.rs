@@ -88,6 +88,7 @@ fn sync_menu_state(
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // ── Primary Window Controls ──
     let show_hide = MenuItemBuilder::with_id("show_hide", "Hiện / Ẩn TikTok-Lyte").build(app)?;
+    let open_settings = MenuItemBuilder::with_id("open_settings", "⚙️ Cài đặt TikTok-Lyte").build(app)?;
     let always_top =
         MenuItemBuilder::with_id("always_top", "📌 Ghim cửa sổ trên cùng").build(app)?;
     let reload_feed =
@@ -170,6 +171,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let menu = MenuBuilder::new(app)
         .item(&show_hide)
+        .item(&open_settings)
         .item(&always_top)
         .item(&reload_feed)
         .item(&sep0)
@@ -190,7 +192,12 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let always_top_for_events = always_top.clone();
     let autostart_for_events = autostart.clone();
+    let tray_icon = app
+        .default_window_icon()
+        .cloned()
+        .ok_or("Default application icon is missing from Tauri bundle configuration")?;
     let _tray = TrayIconBuilder::new()
+        .icon(tray_icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip("TikTok-Lyte trên máy tính")
@@ -198,8 +205,18 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "show_hide" => {
                 toggle_main_window(app);
             }
+            "open_settings" => {
+                if let Err(error) = crate::open_settings_window(app) {
+                    if let Some(main) = app.get_webview_window("main") {
+                        restore_window(&main);
+                        let message = error.replace('\\', "\\\\").replace('\'', "\\\\'");
+                        let _ = main.eval(format!("if (window.showToast) window.showToast('Không thể mở Cài đặt: {message}');"));
+                    }
+                }
+            }
             "always_top" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let current = main.is_always_on_top().unwrap_or(false);
                     let _ = main.set_always_on_top(!current);
                     // v2.1.0 UX: previously a silent toggle — now the menu label
@@ -217,6 +234,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
             "reload_feed" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let _ = main.eval("window.location.reload();");
                 }
             }
@@ -235,11 +253,13 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             // ── Playback (inert on the Messages page — guarded per-call) ──
             "toggle_play" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(&main, "if (window.togglePlayPause) window.togglePlayPause();");
                 }
             }
             "next_video" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(
                         &main,
                         "if (window.scrollFeedBy) window.scrollFeedBy(window.innerHeight * 0.85); else window.scrollBy({ top: window.innerHeight * 0.85, behavior: 'smooth' });",
@@ -248,6 +268,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
             "prev_video" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(
                         &main,
                         "if (window.scrollFeedBy) window.scrollFeedBy(-window.innerHeight * 0.85); else window.scrollBy({ top: -window.innerHeight * 0.85, behavior: 'smooth' });",
@@ -256,31 +277,37 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
             "seek_back" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(&main, "if (window.seekBy) window.seekBy(-5);");
                 }
             }
             "seek_forward" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(&main, "if (window.seekBy) window.seekBy(5);");
                 }
             }
             "toggle_mute" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(&main, "if (window.toggleMute) window.toggleMute();");
                 }
             }
             "toggle_autoscroll" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(&main, "if (window.toggleAutoScroll) window.toggleAutoScroll();");
                 }
             }
             "toggle_pip" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     eval_feed_helper(&main, "if (window.togglePip) window.togglePip();");
                 }
             }
             "speed_10" | "speed_15" | "speed_20" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let rate = match event.id.as_ref() {
                         "speed_15" => "1.5",
                         "speed_20" => "2.0",
@@ -303,6 +330,9 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "open_downloader" => {
+                if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
+                }
                 let current_post_url = app
                     .get_webview_window("main")
                     .and_then(|m| m.url().ok())
@@ -319,11 +349,13 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
             "copy_url" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let _ = main.eval("if (window.copyCurrentUrl) window.copyCurrentUrl();");
                 }
             }
             "capture_frame" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let _ = main.eval("if (window.captureFrame) window.captureFrame();");
                 }
             }
@@ -343,6 +375,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     "🚀 Khởi chạy cùng Windows: TẮT"
                 });
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let _ = main.eval(format!(
                         "if (window.showToast) window.showToast('🚀 Khởi chạy cùng hệ thống: {}');",
                         if now_enabled { "BẬT" } else { "TẮT" }
@@ -351,6 +384,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
             "clear_cache" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     // v2.1.0: also clears Cache Storage + service workers — the
                     // old one-liner left them behind, so "Xóa bộ nhớ đệm web" often
                     // changed nothing. All three namespaces, then reload.
