@@ -25,18 +25,16 @@ fn restore_window(main: &tauri::WebviewWindow) {
     let _ = main.eval("if (window.__resumeIfNeeded) window.__resumeIfNeeded();");
 }
 
-/// Tray Show/Hide rule: a minimized window is still "visible" per Win32, so
-/// restore whenever it is minimized, hidden, or merely unfocused (the user
-/// clicked the tray expecting the app to come to the front). Only hide when it
-/// is visible AND focused (a true toggle, pausing playback first).
+/// The tray menu itself takes focus away from the main window on Windows.
+/// Do not use is_focused() here: that made "Ẩn" behave like "Hiện" every time.
+/// A visible, non-minimized window is hidden; a hidden/minimized window is restored.
 fn toggle_main_window(app: &tauri::AppHandle) {
     let Some(main) = app.get_webview_window("main") else {
         return;
     };
     let minimized = main.is_minimized().unwrap_or(false);
     let visible = main.is_visible().unwrap_or(false);
-    let focused = main.is_focused().unwrap_or(false);
-    if minimized || !visible || !focused {
+    if minimized || !visible {
         restore_window(&main);
     } else {
         hide_window(&main);
@@ -50,14 +48,48 @@ fn hide_window(main: &tauri::WebviewWindow) {
     crate::wake_watchdog();
 }
 
-/// Evaluate a full JS statement on the page unless we are on the Messages/DM
-/// view, so DM-page users never get stray feed actions (v2.1.0: playback
-/// items are inert there). Wrapped in an IIFE — WebView2's ExecuteScript
-/// rejects top-level `return`.
-fn eval_feed_helper(main: &tauri::WebviewWindow, statement: &str) {
-    let _ = main.eval(format!(
-        "(function(){{ if (window.__tiktoklyte_is_dm && window.__tiktoklyte_is_dm()) return; {statement} }})()"
-    ));
+/// Invoke a helper exported by ui/src/tools.ts. Tray menus can be clicked while
+/// TikTok is still initializing, so retry briefly rather than silently doing
+/// nothing; every terminal failure is surfaced through the in-page toast.
+fn eval_page_helper(
+    main: &tauri::WebviewWindow,
+    helper: &str,
+    statement: &str,
+    allow_messages_page: bool,
+) {
+    let helper_name = serde_json::to_string(helper).unwrap_or_else(|_| "\"unknown\"".to_string());
+    let message_guard = if allow_messages_page {
+        String::new()
+    } else {
+        "if (typeof window.__tiktoklyte_is_dm === 'function' && window.__tiktoklyte_is_dm()) { notify('Thao tác này không khả dụng trong mục Tin nhắn'); return; }".to_string()
+    };
+    let script = format!(
+        r#"(function() {{
+            function notify(message) {{
+                if (typeof window.showToast === 'function') window.showToast(message);
+                else console.warn('[TikTok-Lyte] ' + message);
+            }}
+            var attempts = 0;
+            function run() {{
+                if (typeof window[{helper_name}] !== 'function') {{
+                    if (attempts++ < 20) {{
+                        window.setTimeout(run, 150);
+                        return;
+                    }}
+                    notify('Tính năng chưa sẵn sàng. Hãy chờ TikTok tải xong rồi thử lại.');
+                    return;
+                }}
+                {message_guard}
+                try {{
+                    {statement}
+                }} catch (error) {{
+                    notify('Thao tác thất bại: ' + String(error));
+                }}
+            }}
+            run();
+        }})();"#
+    );
+    let _ = main.eval(script);
 }
 
 /// Keep the always-on-top and autostart menu labels truthful.
@@ -257,55 +289,59 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "toggle_play" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(&main, "if (window.togglePlayPause) window.togglePlayPause();");
+                    eval_page_helper(&main, "togglePlayPause", "window.togglePlayPause();", false);
                 }
             }
             "next_video" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(
+                    eval_page_helper(
                         &main,
-                        "if (window.scrollFeedBy) window.scrollFeedBy(window.innerHeight * 0.85); else window.scrollBy({ top: window.innerHeight * 0.85, behavior: 'smooth' });",
+                        "scrollFeedBy",
+                        "window.scrollFeedBy(window.innerHeight * 0.85);",
+                        false,
                     );
                 }
             }
             "prev_video" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(
+                    eval_page_helper(
                         &main,
-                        "if (window.scrollFeedBy) window.scrollFeedBy(-window.innerHeight * 0.85); else window.scrollBy({ top: -window.innerHeight * 0.85, behavior: 'smooth' });",
+                        "scrollFeedBy",
+                        "window.scrollFeedBy(-window.innerHeight * 0.85);",
+                        false,
                     );
                 }
             }
             "seek_back" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(&main, "if (window.seekBy) window.seekBy(-5);");
+                    eval_page_helper(&main, "seekBy", "window.seekBy(-5);", false);
                 }
             }
             "seek_forward" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(&main, "if (window.seekBy) window.seekBy(5);");
+                    eval_page_helper(&main, "seekBy", "window.seekBy(5);", false);
                 }
             }
             "toggle_mute" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(&main, "if (window.toggleMute) window.toggleMute();");
+                    eval_page_helper(&main, "toggleMute", "window.toggleMute();", false);
                 }
             }
             "toggle_autoscroll" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(&main, "if (window.toggleAutoScroll) window.toggleAutoScroll();");
+                    eval_page_helper(&main, "toggleAutoScroll", "window.toggleAutoScroll();", false);
                 }
             }
             "toggle_pip" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    eval_feed_helper(&main, "if (window.togglePip) window.togglePip();");
+                    eval_page_helper(&main, "togglePip", "window.togglePip();", false);
                 }
             }
             "speed_10" | "speed_15" | "speed_20" => {
@@ -316,19 +352,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                         "speed_20" => "2.0",
                         _ => "1.0",
                     };
-                    eval_feed_helper(
+                    eval_page_helper(
                         &main,
-                        &format!(
-                            "var vids = document.querySelectorAll('video'); vids.forEach(function(v){{ v.playbackRate = {rate}; }});"
-                        ),
-                    );
-                    // The toast is feed-only too — a DM-page user would otherwise
-                    // get a speed confirmation for an action that never happened.
-                    eval_feed_helper(
-                        &main,
-                        &format!(
-                            "if (window.showToast) window.showToast('⚡ Tốc độ phát: {rate}x');"
-                        ),
+                        "setPlaybackRate",
+                        &format!("window.setPlaybackRate({rate});"),
+                        false,
                     );
                 }
             }
@@ -353,13 +381,23 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "copy_url" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    let _ = main.eval("if (window.copyCurrentUrl) window.copyCurrentUrl();");
+                    eval_page_helper(
+                        &main,
+                        "copyCurrentUrl",
+                        "window.copyCurrentUrl();",
+                        true,
+                    );
                 }
             }
             "capture_frame" => {
                 if let Some(main) = app.get_webview_window("main") {
                     restore_window(&main);
-                    let _ = main.eval("if (window.captureFrame) window.captureFrame();");
+                    eval_page_helper(
+                        &main,
+                        "captureFrame",
+                        "window.captureFrame();",
+                        true,
+                    );
                 }
             }
             "autostart" => {
