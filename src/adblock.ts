@@ -1,4 +1,4 @@
-// Ad & tracker filtering, ported from the legacy Electron build
+// Sponsored-content filtering, ported from the legacy Electron build
 // (src/main/adblock.js + src/preload/adblock.js).
 //
 // Tauri page-world ad filtering is intentionally DOM/CSS-only.
@@ -9,8 +9,6 @@
 
 const LABEL_WORDS =
   /^(?:sponsored|promoted|advertisement|ad|paid partnership|sponsored post|promoted post)$/i;
-
-const stats = { cards: 0 };
 
 const CARD_SELECTOR = [
   '[data-e2e="recommend-list-item-container"]',
@@ -75,11 +73,10 @@ function sweepAdCards(): number {
     if (labelled && hideCard(card)) removed += 1;
   }
 
-  stats.cards += Math.min(removed, 500);
   return removed;
 }
 
-// Cosmetic rules hide ad containers even when the JSON scrub missed them.
+// Cosmetic rules hide clearly identified ad containers.
 const ADBLOCK_CSS = `
 [data-e2e="ad-banner"],
 [data-e2e="ad-card"],
