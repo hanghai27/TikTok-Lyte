@@ -233,7 +233,7 @@ fn validate_file_header_or_remove(path: &Path, valid: impl FnOnce(&[u8]) -> bool
     Err(message.to_string())
 }
 pub(super) fn validate_or_remove_video_input(path: &Path, _allow_webm: bool) -> Result<(), String> {
-    validate_file_header_or_remove(path, is_valid_download_video_header, "TikTok returned an invalid MP4 stream or HTML error page.")
+    validate_file_header_or_remove(path, |head| is_valid_download_video_header(head, false), "TikTok returned an invalid MP4 stream or HTML error page.")
 }
 pub(super) fn validate_or_remove_mp4(path: &Path) -> Result<(), String> { validate_or_remove_video_input(path, false) }
 pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {

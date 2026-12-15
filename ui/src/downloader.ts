@@ -254,7 +254,7 @@
     const hasPost = Boolean(currentPost && Array.isArray(items) && items.length);
     const slideIdx = currentSlideIndex();
     const hasAnyVideo = hasPost && items.some(item => item.kind === "video");
-    const isImageOnlyPost = Boolean(hasPost && !items.some(item => item.kind === "video" || false));
+    const isImageOnlyPost = Boolean(hasPost && !items.some(item => item.kind === "video"));
 
     slideSelect.disabled = busy || !hasPost;
     formatSelect.disabled = busy || !hasPost;
@@ -473,7 +473,7 @@
       num.className = "slide-strip__num";
       num.textContent = String(idx + 1);
       btn.appendChild(num);
-      if (item.kind === "video" || false) {
+      if (item.kind === "video") {
         const badge = document.createElement("span");
         badge.className = "slide-strip__video";
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -525,7 +525,7 @@
   function formatReadyStatus(post: TikTokLyteInspectedPost, slideIndex: number) {
     const items = post?.items || [];
     const total = items.length;
-    const videoCount = items.filter(i => i.kind === "video" || false).length;
+    const videoCount = items.filter(i => i.kind === "video").length;
     const itemNum = slideIndex + 1;
     if (videoCount === 0 && total > 1) {
       return `Đã sẵn sàng: tìm thấy ${total} ảnh trong bộ ảnh. Đang xem ảnh ${itemNum}.`;
