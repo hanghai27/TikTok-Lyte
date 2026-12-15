@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn parses_dash_video_and_audio_tracks_and_prefers_h264() {
+    let manifest = r#"<MPD><Period>
+      <AdaptationSet mimeType="video/mp4">
+        <Representation id="hevc" codecs="hvc1.1.6.L93.B0" width="2160" height="3840" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc.mp4</BaseURL></Representation>
+        <Representation id="avc" codecs="avc1.640028" width="1080" height="1920" bandwidth="2500000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc.mp4</BaseURL></Representation>
+      </AdaptationSet>
+      <AdaptationSet mimeType="audio/mp4">
+        <Representation id="aac" codecs="mp4a.40.2" bandwidth="128000"><BaseURL>https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a</BaseURL></Representation>
+      </AdaptationSet>
+    </Period></MPD>"#;
+
+    let (videos, audios) = parse_dash_manifest(manifest);
+    assert_eq!(videos.len(), 2);
+    assert_eq!(videos[0].codecs, "avc1.640028");
+    assert!(videos.iter().all(|track| !track.is_audio));
+    assert_eq!(audios.len(), 1);
+    assert!(audios[0].is_audio);
+    assert_eq!(audios[0].codecs, "mp4a.40.2");
+}
+
+#[test]
 fn validates_standalone_audio_headers_without_accepting_html() {
     assert!(is_valid_m4a_header(b"\0\0\0\x18ftypM4A "));
     assert!(is_valid_audio_header(b"ID3\x04\0\0"));
