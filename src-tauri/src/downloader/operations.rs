@@ -138,7 +138,10 @@ pub async fn download_post_selection(
         });
     }
 
-    if !mode.eq_ignore_ascii_case("single") && !mode.eq_ignore_ascii_case("audio") && !mode.eq_ignore_ascii_case("bundle") {
+    if !mode.eq_ignore_ascii_case("single")
+        && !mode.eq_ignore_ascii_case("audio")
+        && !mode.eq_ignore_ascii_case("bundle")
+    {
         return Err("Chế độ tải xuống không được hỗ trợ.".to_string());
     }
 
