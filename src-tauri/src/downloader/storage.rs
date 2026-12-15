@@ -12,27 +12,30 @@ pub fn is_direct_mp3_url(raw: &str) -> bool {
             .ends_with(".mp3")
 }
 
-pub fn unique_temp_media_path(tag: &str, ext: &str) -> PathBuf {
+/// Build a collision-resistant temporary path in the supplied directory.
+/// The near-target variant uses a hidden filename so atomic renames stay on the
+/// same filesystem without exposing intermediate files in normal directory views.
+fn unique_temp_media_path_in(dir: PathBuf, tag: &str, ext: &str, hidden: bool) -> PathBuf {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
+        .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    env::temp_dir().join(format!("ttnow-{tag}-{ts}-{seq}.{ext}"))
+    let sequence = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let prefix = if hidden { ".ttnow" } else { "ttnow" };
+    dir.join(format!("{prefix}-{tag}-{ts}-{sequence}.{ext}"))
+}
+
+pub fn unique_temp_media_path(tag: &str, ext: &str) -> PathBuf {
+    unique_temp_media_path_in(env::temp_dir(), tag, ext, false)
 }
 
 pub fn unique_temp_media_path_near(target: &Path, tag: &str, ext: &str) -> PathBuf {
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = target
         .parent()
-        .filter(|p| !p.as_os_str().is_empty())
+        .filter(|parent| !parent.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(env::temp_dir);
-    dir.join(format!(".ttnow-{tag}-{ts}-{seq}.{ext}"))
+    unique_temp_media_path_in(dir, tag, ext, true)
 }
 
 pub fn replace_file_atomically(temp_path: &Path, target_path: &Path) -> Result<(), String> {
