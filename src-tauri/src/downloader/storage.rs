@@ -378,6 +378,7 @@ pub(super) fn fetch_media_to_path(
     url: &str,
     media_type: &str,
     _target_ext: &str,
+    fallback_audio_url: Option<&str>,
     referer: &str,
     ua: &str,
     cookie_header: Option<&str>,
