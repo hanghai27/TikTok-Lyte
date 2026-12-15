@@ -36,8 +36,8 @@ pub use inspect::*;
 mod storage;
 pub use storage::*;
 use storage::{
-    collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_with_fallbacks, media_extension,
-    target_path_in_downloads, validate_or_remove_mp4,
+    collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_with_fallbacks,
+    media_extension, target_path_in_downloads, validate_or_remove_mp4,
 };
 mod transport;
 pub use transport::*;
@@ -75,7 +75,9 @@ pub fn is_valid_m4a_header(bytes: &[u8]) -> bool {
 }
 
 pub fn is_valid_audio_header(bytes: &[u8]) -> bool {
-    if looks_like_html_error(bytes) { return false; }
+    if looks_like_html_error(bytes) {
+        return false;
+    }
     is_valid_m4a_header(bytes)
         || bytes.starts_with(b"ID3")
         || (bytes.len() >= 2 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0)
