@@ -29,12 +29,10 @@ pub(super) fn should_disable_redirects_for_auth(url: &str, cookie_header: Option
     is_tiktok_app_host(url) && cookie_header.is_some_and(|cookie| !cookie.trim().is_empty())
 }
 
-/// TikTok has two kinds of /aweme/v1/play mirrors:
-/// - URLs marked with tk=tt_chain_token are session-bound and require the
-///   token from the WebView that produced the URL.
-/// - Mirrors without that marker are unbound and must NOT receive the token.
-/// Treat this endpoint separately even when its host is www.tiktok.com or
-/// api16-*.tiktokv.com; the normal app-host rule is too broad for media URLs.
+/// TikTok /aweme/v1/play mirrors can be session-bound or unbound. A URL with
+/// tk=tt_chain_token requires the token from the WebView that produced it;
+/// without that marker the mirror must not receive the token. This endpoint
+/// needs special handling even on www.tiktok.com or api16-*.tiktokv.com hosts.
 fn is_tiktok_play_mirror_url(url: &str) -> bool {
     let Ok(parsed) = Url::parse(url) else {
         return false;
@@ -482,6 +480,7 @@ fn inspect_via_http_cascade(
     Err("TikTok không trả về nội dung có thể phát từ các điểm cuối HTTP.".to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn probe_post_via_tiktok_window(
     app: &AppHandle,
     probe_state: &DownloaderProbeState,
