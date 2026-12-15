@@ -21,6 +21,13 @@ fn pick_item_format<'a>(
         .or_else(|| item.formats.first())
 }
 
+/// Return the requested item, falling back to the first item when the index is stale.
+fn selected_item(post: &InspectedPost, item_index: usize) -> Option<&MediaItem> {
+    post.items
+        .get(item_index)
+        .or_else(|| post.items.first())
+}
+
 /// Slide-aware file stem for one media item of a post.
 fn item_file_stem(post: &InspectedPost, item: &MediaItem) -> String {
     let base = build_source_filename_stem(&post.username, &post.created_at, &post.video_id);
@@ -192,10 +199,7 @@ pub async fn download_post_selection(
     let ua = DEFAULT_UA.to_string();
 
     if mode.eq_ignore_ascii_case("audio") {
-        let item_opt = final_post
-            .items
-            .get(item_index)
-            .or_else(|| final_post.items.first());
+        let item_opt = selected_item(&final_post, item_index);
         let chosen_opt =
             item_opt.and_then(|item| pick_item_format(item, format_id.as_deref(), true));
         let video_url = item_opt
@@ -260,10 +264,7 @@ pub async fn download_post_selection(
     }
 
     if mode.eq_ignore_ascii_case("gif") {
-        let item = final_post
-            .items
-            .get(item_index)
-            .or_else(|| final_post.items.first())
+        let item = selected_item(&final_post, item_index)
             .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
         if item.kind != "video" && item.kind != "gif" {
             return Err("Chỉ có thể xuất GIF động từ nội dung video.".to_string());
@@ -301,10 +302,7 @@ pub async fn download_post_selection(
     }
 
     if mode.eq_ignore_ascii_case("single") {
-        let item = final_post
-            .items
-            .get(item_index)
-            .or_else(|| final_post.items.first())
+        let item = selected_item(&final_post, item_index)
             .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
         let chosen = pick_item_format(item, format_id.as_deref(), false)
             .ok_or_else(|| "Không có định dạng tải xuống phù hợp cho mục này.".to_string())?;
