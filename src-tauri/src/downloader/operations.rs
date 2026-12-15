@@ -204,7 +204,8 @@ pub async fn download_post_selection(
             .items
             .get(item_index)
             .or_else(|| final_post.items.first());
-        let chosen_opt = item_opt.and_then(|item| pick_item_format(item, format_id.as_deref(), true));
+        let chosen_opt =
+            item_opt.and_then(|item| pick_item_format(item, format_id.as_deref(), true));
         let video_url = item_opt
             .filter(|i| i.kind == "video")
             .and_then(|_| chosen_opt.map(|c| c.video_url.clone()));
