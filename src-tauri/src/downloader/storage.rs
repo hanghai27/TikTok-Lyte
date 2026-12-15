@@ -294,7 +294,9 @@ fn mux_missing_video_audio(
     ffmpeg_override: Option<&Path>,
 ) -> Option<String> {
     let music_url = music_url.filter(|url| is_tiktok_media_url(url))?;
-    let ffmpeg = ffmpeg_override.map(Path::to_path_buf).or_else(find_ffmpeg_binary)?;
+    let Some(ffmpeg) = ffmpeg_override.map(Path::to_path_buf).or_else(find_ffmpeg_binary) else {
+        return Some("Không tìm thấy FFmpeg để ghép DASH audio vào MP4; video track được giữ riêng.".to_string());
+    };
     if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
         return None;
     }
@@ -344,10 +346,17 @@ pub(super) fn fetch_audio_only_to_path(
         match curl_download_file(url, referer, ua, cookie_header, &temp_audio) {
             Ok(()) => {
                 let head = read_file_head(&temp_audio, 64).unwrap_or_default();
-                if is_valid_m4a_header(&head)
-                    && replace_file_atomically(&temp_audio, target_path).is_ok()
-                {
-                    return Ok(());
+                if is_valid_m4a_header(&head) {
+                    let is_audio_only = ffmpeg_override
+                        .map(Path::to_path_buf)
+                        .or_else(find_ffmpeg_binary)
+                        .is_none_or(|ffmpeg| {
+                            ffmpeg_has_audio_stream(&ffmpeg, &temp_audio)
+                                && !ffmpeg_has_video_stream(&ffmpeg, &temp_audio)
+                        });
+                    if is_audio_only && replace_file_atomically(&temp_audio, target_path).is_ok() {
+                        return Ok(());
+                    }
                 }
                 if is_valid_audio_header(&head) {
                     if let Some(ffmpeg) = ffmpeg_override.map(Path::to_path_buf).or_else(find_ffmpeg_binary) {
@@ -388,7 +397,8 @@ pub(super) fn fetch_audio_only_to_path(
     let download_result = curl_download_file(video_url, referer, ua, cookie_header, &temp_video);
     if let Err(error) = download_result {
         let _ = fs::remove_file(&temp_video);
-        return Err(error);
+        let detail = if direct_errors.is_empty() { String::new() } else { format!(" Lỗi nguồn audio: {}", direct_errors.join(" | ")) };
+        return Err(format!("{error}{detail}"));
     }
     let validation = validate_or_remove_mp4(&temp_video, Some(&ffmpeg));
     if let Err(error) = validation {
