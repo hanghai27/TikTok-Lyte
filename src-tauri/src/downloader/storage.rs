@@ -225,15 +225,13 @@ pub(super) fn target_path_in_downloads(
 }
 
 /// Validate a temporary media file and remove it whenever reading or validation fails.
-
 fn validate_file_header_or_remove(
     path: &Path,
     valid: impl FnOnce(&[u8]) -> bool,
     message: &str,
 ) -> Result<(), String> {
-    let head = read_file_head(path, 64).map_err(|error| {
+    let head = read_file_head(path, 64).inspect_err(|_| {
         let _ = fs::remove_file(path);
-        error
     })?;
     if valid(&head) {
         return Ok(());

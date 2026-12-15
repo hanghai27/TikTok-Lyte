@@ -88,16 +88,6 @@ fn tag_blocks<'a>(source: &'a str, tag: &str) -> Vec<&'a str> {
     blocks
 }
 
-fn extract_tag_inner(block: &str, tag: &str) -> Option<String> {
-    let lower = block.to_ascii_lowercase();
-    let open = format!("<{}", tag.to_ascii_lowercase());
-    let close = format!("</{}>", tag.to_ascii_lowercase());
-    let start = lower.find(&open)?;
-    let gt = xml_tag_end(block, start)?.0;
-    let end = lower[gt..].find(&close)? + gt;
-    Some(block[gt..end].trim().to_string())
-}
-
 pub fn video_codec_rank(codecs: &str) -> u8 {
     let c = codecs.trim().to_ascii_lowercase();
     if c.is_empty() {
@@ -252,7 +242,7 @@ fn normalize_tiktok_codec(raw: &str, is_bytevc1: bool) -> String {
     }
 }
 
-fn sort_and_annotate_video_formats(formats: &mut Vec<MediaFormat>, _legacy_flag: bool) {
+fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _legacy_flag: bool) {
     formats.sort_by(|a, b| {
         let area_a = (a.width as u64) * (a.height as u64);
         let area_b = (b.width as u64) * (b.height as u64);
@@ -914,7 +904,7 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
         return None;
     }
     let post_url = canonical_post_url(&username, &video_id, false);
-    let mut post = InspectedPost::with_metadata(
+    let post = InspectedPost::with_metadata(
         video_id,
         username,
         display_name,

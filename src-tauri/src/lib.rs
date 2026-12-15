@@ -1095,6 +1095,7 @@ async fn save_caption_file(
     downloader::save_caption_file(&app, post, custom_caption, subfolder, file_stem).await
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn download_post_selection(
     app: AppHandle,
