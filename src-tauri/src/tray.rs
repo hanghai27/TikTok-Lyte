@@ -130,7 +130,8 @@ fn sync_menu_state(
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // ── Primary Window Controls ──
     let show_hide = MenuItemBuilder::with_id("show_hide", "Hiện / Ẩn TikTok-Lyte").build(app)?;
-    let open_settings = MenuItemBuilder::with_id("open_settings", "⚙️ Cài đặt TikTok-Lyte").build(app)?;
+    let open_settings =
+        MenuItemBuilder::with_id("open_settings", "⚙️ Cài đặt TikTok-Lyte").build(app)?;
     let always_top =
         MenuItemBuilder::with_id("always_top", "📌 Ghim cửa sổ trên cùng").build(app)?;
     let reload_feed =
@@ -234,10 +235,9 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let always_top_for_events = always_top.clone();
     let autostart_for_events = autostart.clone();
-    let tray_icon = app
-        .default_window_icon()
-        .cloned()
-        .ok_or_else(|| std::io::Error::other("Default application icon is missing from Tauri bundle configuration"))?;
+    let tray_icon = app.default_window_icon().cloned().ok_or_else(|| {
+        std::io::Error::other("Default application icon is missing from Tauri bundle configuration")
+    })?;
     let _tray = TrayIconBuilder::new()
         .icon(tray_icon)
         .menu(&menu)
