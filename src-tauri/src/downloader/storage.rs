@@ -333,15 +333,15 @@ pub(super) fn fetch_audio_only_to_path(
                     return Ok(());
                 }
             } else if is_valid_audio_header(&head) {
-                if let Some(ffmpeg) = find_ffmpeg_binary() {
-                    if extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path).is_ok() {
-                        let head = read_file_head(target_path, 64).unwrap_or_default();
-                        if is_valid_m4a_header(&head) {
-                            let _ = fs::remove_file(&temp_audio);
-                            return Ok(());
-                        }
-                        let _ = fs::remove_file(target_path);
+                if find_ffmpeg_binary().is_some_and(|ffmpeg| {
+                    extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path).is_ok()
+                }) {
+                    let head = read_file_head(target_path, 64).unwrap_or_default();
+                    if is_valid_m4a_header(&head) {
+                        let _ = fs::remove_file(&temp_audio);
+                        return Ok(());
                     }
+                    let _ = fs::remove_file(target_path);
                 }
             }
         }
