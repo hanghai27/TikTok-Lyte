@@ -177,8 +177,13 @@ pub fn curl_download_file(
     .args(["--header", "Accept: */*", "--output"])
     .arg(target_path)
     .arg(url);
-    let output = run_curl_download(&mut cmd, url, cookie_header, target_path)
-        .map_err(|error| format!("Không thể khởi chạy {curl}: {error}"))?;
+    let output = match run_curl_download(&mut cmd, url, cookie_header, target_path) {
+        Ok(output) => output,
+        Err(error) => {
+            let _ = fs::remove_file(target_path);
+            return Err(format!("Không thể chạy {curl}: {error}"));
+        }
+    };
     if !output.status.success() {
         let _ = fs::remove_file(target_path);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -194,12 +199,24 @@ pub fn curl_download_file(
             stderr.trim()
         ));
     }
-    let metadata = fs::metadata(target_path).map_err(|error| error.to_string())?;
+    let metadata = match fs::metadata(target_path) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            let _ = fs::remove_file(target_path);
+            return Err(error.to_string());
+        }
+    };
     if metadata.len() == 0 {
         let _ = fs::remove_file(target_path);
         return Err("Tệp nội dung tải xuống bị trống.".to_string());
     }
-    let head = read_file_head(target_path, 64).unwrap_or_default();
+    let head = match read_file_head(target_path, 64) {
+        Ok(head) => head,
+        Err(error) => {
+            let _ = fs::remove_file(target_path);
+            return Err(error.to_string());
+        }
+    };
     if looks_like_html_error(&head) {
         let _ = fs::remove_file(target_path);
         return Err("TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string());
