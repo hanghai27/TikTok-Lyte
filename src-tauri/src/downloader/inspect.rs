@@ -352,7 +352,7 @@ fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _legacy_flag: bo
     }
 }
 
-pub(super) fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<MediaItem> {
+pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<MediaItem> {
     let vid = node.get("video")?;
     let base_w = json_u64(vid, &["width", "Width"]) as u32;
     let base_h = json_u64(vid, &["height", "Height"]) as u32;
