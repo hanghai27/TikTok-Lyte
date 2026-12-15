@@ -1180,7 +1180,12 @@
       // Fetch text with a hard deadline — the Rust probe budget is 15s and
       // sequential fetches must share ONE budget instead of each getting its
       // own timeout (worst case used to be 7+6=13s plus invoke latency).
-      function fetchTextWithTimeout(url: string, ms: number, deadline: number): Promise<string> {
+      function fetchTextWithTimeout(
+        url: string,
+        ms: number,
+        deadline: number,
+        forceRefresh: boolean = false
+      ): Promise<string> {
         return new Promise(function (resolve) {
           var remaining = deadline ? (deadline - Date.now()) : ms;
           if (remaining <= 200) { resolve(''); return; }
@@ -1197,10 +1202,19 @@
             try { if (ctrl) ctrl.abort(); } catch (_) {}
             finish('');
           }, ms);
-          window.fetch(url, {
+          var requestInit: RequestInit = {
             credentials: 'include',
             signal: ctrl ? ctrl.signal : undefined
-          }).then(function (res) {
+          };
+          if (forceRefresh) {
+            // Avoid a stale signed URL from the WebView HTTP cache.
+            requestInit.cache = 'no-store';
+            requestInit.headers = {
+              'Cache-Control': 'no-cache',
+              'Pragma': 'no-cache'
+            };
+          }
+          window.fetch(url, requestInit).then(function (res) {
             return res && res.ok ? res.text() : '';
           }).then(finish).catch(function () { finish(''); });
         });
@@ -1208,46 +1222,67 @@
 
       // Try a same-origin JSON endpoint, ingest it into the item cache, and
       // return whichever payload looks useful (cached aweme or raw body).
-      async function probeApiEndpoint(url: string, id: string, deadline: number): Promise<string> {
-        var txt = await fetchTextWithTimeout(url, 5000, deadline);
+      async function probeApiEndpoint(
+        url: string,
+        id: string,
+        deadline: number,
+        forceRefresh: boolean = false
+      ): Promise<string> {
+        var txt = await fetchTextWithTimeout(url, 5000, deadline, forceRefresh);
         if (!txt) return '';
         try { ingestTikTokJsonText(txt); } catch (_) {}
+        // During a forced refresh, never return an older cache entry.
+        if (forceRefresh) return payloadLooksUseful(txt) ? txt : '';
         var cached = id ? getCachedTikTokItem(id) : '';
         if (payloadLooksUseful(cached)) return cached;
         return payloadLooksUseful(txt) ? txt : '';
       }
 
-      async function probePostForDownloader(requestId: string, targetUrl: string): Promise<boolean> {
+      async function probePostForDownloader(
+        requestId: string,
+        targetUrl: string,
+        forceRefresh: boolean = false
+      ): Promise<boolean> {
         if (!requestId || !getInvoke()) return false;
         var id = videoIdFromUrl(targetUrl);
         var canFetch = typeof window.fetch === 'function';
         // Stay under the 15s Rust-side probe budget with margin for invoke.
         var deadline = Date.now() + 13000;
-        var payloadJson = getCachedTikTokItem(id) || extractFromRehydration(id) || '';
+        var payloadJson = forceRefresh
+          ? ''
+          : (getCachedTikTokItem(id) || extractFromRehydration(id) || '');
 
-        // Same-origin JSON endpoints, tried in order. The legacy share route
-        // sometimes answers unsigned where /api/item/detail is bot-walled.
+        // Same-origin API endpoints are the only acceptable source for a
+        // forced refresh; cached React/re-hydration payloads may contain the
+        // exact expired signature that triggered this retry.
         if (id && canFetch) {
           var endpoints = [
             'https://www.tiktok.com/api/item/detail/?itemId=',
             'https://www.tiktok.com/node/share/item/detail/?itemId='
           ];
           for (var ei = 0; !payloadJson && ei < endpoints.length; ei++) {
-            payloadJson = await probeApiEndpoint(endpoints[ei] + encodeURIComponent(id), id, deadline);
+            payloadJson = await probeApiEndpoint(
+              endpoints[ei] + encodeURIComponent(id),
+              id,
+              deadline,
+              forceRefresh
+            );
           }
         }
-        // React fiber / DOM seed: richest in-page source, run before the
-        // generic page fetch so a valid aweme is never masked by shell HTML.
-        if (!payloadJson) {
+        if (!payloadJson && !forceRefresh) {
           payloadJson = probeFiberPayload(id, targetUrl) || '';
         }
-        // HTML fallbacks: the post page itself, then the embed page — the
-        // lightest same-origin document that still embeds the full aweme JSON.
+        // HTML fallbacks also use no-store headers on a forced refresh.
         var pages: Array<[string, number]> = [];
         if (/^https?:\/\//i.test(targetUrl || '')) pages.push([targetUrl, 5000]);
         if (id) pages.push(['https://www.tiktok.com/embed/v2/' + encodeURIComponent(id), 4000]);
         for (var pi = 0; canFetch && !payloadJson && pi < pages.length; pi++) {
-          var html = await fetchTextWithTimeout(pages[pi][0], pages[pi][1], deadline);
+          var html = await fetchTextWithTimeout(
+            pages[pi][0],
+            pages[pi][1],
+            deadline,
+            forceRefresh
+          );
           if (payloadLooksUseful(html)) payloadJson = html;
         }
         try {
