@@ -271,6 +271,47 @@ fn oembed_and_merge_inspected_post_combine_sparse_http_and_rich_seed() {
 }
 
 #[test]
+fn media_cookie_is_attached_only_to_session_bound_tiktok_media_urls() {
+    let token = Some("tt_chain_token=browser-session-token");
+
+    // A direct CDN media URL is session-bound when the browser token exists.
+    assert!(should_attach_media_cookie(
+        "https://p16-sign-va.tiktokcdn.com/video.mp4?x-expires=123",
+        token
+    ));
+
+    // Both web and app API play mirrors explicitly mark session binding in the URL.
+    assert!(should_attach_media_cookie(
+        "https://www.tiktok.com/aweme/v1/play/?video_id=abc&tk=tt_chain_token",
+        token
+    ));
+    assert!(should_attach_media_cookie(
+        "https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/play/?video_id=abc&tk=tt_chain_token",
+        token
+    ));
+
+    // Unbound mirrors must be requested without cookies, even on TikTok-owned hosts.
+    assert!(!should_attach_media_cookie(
+        "https://www.tiktok.com/aweme/v1/play/?video_id=abc",
+        token
+    ));
+    assert!(!should_attach_media_cookie(
+        "https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/play/?video_id=abc",
+        token
+    ));
+
+    // Ordinary TikTok application pages never receive the media cookie.
+    assert!(!should_attach_media_cookie(
+        "https://www.tiktok.com/@creator/video/123",
+        token
+    ));
+    assert!(!should_attach_media_cookie(
+        "https://p16-sign-va.tiktokcdn.com/video.mp4?x-expires=123",
+        None
+    ));
+}
+
+#[test]
 fn authenticated_tiktok_curl_requests_do_not_follow_redirects() {
     // Custom Cookie headers supplied through curl config are forwarded by curl
     // across redirects. Authenticated TikTok requests must therefore fail closed.
