@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -984,27 +984,27 @@
       <div class="brand">
         <img class="brand-mark" src="./assets/brand.svg" alt="">
         <div>
-          <h1 class="brand-title">TikTok-Lyte Downloader</h1>
-          <p class="subtitle">Save TikTok videos, photo carousels, GIFs, audio, and captions</p>
+          <h1 class="brand-title">Trình tải xuống TikTok-Lyte</h1>
+          <p class="subtitle">Lưu video, bộ ảnh, GIF, âm thanh và chú thích từ TikTok</p>
         </div>
       </div>
       <div class="topbar-right">
-        <span class="engine-status" id="engine-badge" data-ready="idle" title="FFmpeg audio extraction and GIF conversion status">MP4 Direct</span>
-        <button type="button" id="open-folder-btn" class="link-action" title="Open Downloads/TikTok-Lyte folder">
+        <span class="engine-status" id="engine-badge" data-ready="idle" title="Trạng thái trích xuất âm thanh và chuyển đổi GIF bằng FFmpeg">MP4 Direct</span>
+        <button type="button" id="open-folder-btn" class="link-action" title="Mở thư mục Tải xuống/TikTok-Lyte">
           Open Downloads <span aria-hidden="true">↗</span>
         </button>
       </div>
     </header>
 
-    <section class="url-strip" aria-label="Link input">
+    <section class="url-strip" aria-label="Nhập liên kết">
       <div class="label-row">
-        <label class="field-label" for="url-input">TikTok Post URL or Video ID</label>
-        <span class="field-hint" id="url-hint">Auto-inspects on open or paste (Ctrl+L)</span>
+        <label class="field-label" for="url-input">Liên kết bài đăng hoặc ID video TikTok</label>
+        <span class="field-hint" id="url-hint">Tự động phân tích khi mở hoặc dán liên kết (Ctrl+L)</span>
       </div>
       <div class="row">
         <div class="input-wrap">
           <input type="text" id="url-input" placeholder="https://www.tiktok.com/@user/video/..." autocomplete="off" spellcheck="false">
-          <button type="button" id="clear-url-btn" class="clear-input-btn" aria-label="Clear link" title="Clear link" hidden>
+          <button type="button" id="clear-url-btn" class="clear-input-btn" aria-label="Xóa liên kết" title="Xóa liên kết" hidden>
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <path d="M18 6 6 18M6 6l12 12"/>
             </svg>
@@ -1017,16 +1017,16 @@
           </svg>
           Paste
         </button>
-        <button type="button" id="inspect-btn" class="primary">Inspect Link</button>
+        <button type="button" id="inspect-btn" class="primary">Phân tích liên kết</button>
       </div>
     </section>
 
-    <section class="workbench-body" id="post-section" aria-label="Formats and post caption">
+    <section class="workbench-body" id="post-section" aria-label="Định dạng và chú thích bài đăng">
       <div class="meta-bar">
         <div class="meta-cells" id="post-summary">
-          <span>Waiting for a link. Open Downloader from the feed or paste a TikTok post URL.</span>
+          <span>Đang chờ liên kết. Hãy mở Trình tải xuống từ bảng tin hoặc dán liên kết bài đăng TikTok.</span>
         </div>
-        <span id="destination-note">Saves to Downloads/TikTok-Lyte</span>
+        <span id="destination-note">Lưu vào Tải xuống/TikTok-Lyte</span>
       </div>
 
       <div class="split-grid">
@@ -1037,24 +1037,24 @@
                 <rect width="18" height="14" x="3" y="5" rx="2"/>
                 <path d="m10 9 5 3-5 3z"/>
               </svg>
-              <span id="preview-empty-text">Preview loads automatically on inspection</span>
+              <span id="preview-empty-text">Bản xem trước sẽ tự động tải khi phân tích</span>
             </div>
             <span class="preview-tag" id="preview-tag" hidden>MP4</span>
-            <div class="preview-zoom-bar" id="preview-zoom-bar" role="group" aria-label="Preview zoom" hidden>
-              <button type="button" class="preview-zoom-btn" id="preview-zoom-out-btn" aria-label="Zoom out preview" title="Zoom out (-)">-</button>
-              <input type="range" class="preview-zoom-slider" id="preview-zoom-slider" min="100" max="400" step="5" value="100" aria-label="Image zoom level">
+            <div class="preview-zoom-bar" id="preview-zoom-bar" role="group" aria-label="Thu phóng bản xem trước" hidden>
+              <button type="button" class="preview-zoom-btn" id="preview-zoom-out-btn" aria-label="Thu nhỏ bản xem trước" title="Zoom out (-)">-</button>
+              <input type="range" class="preview-zoom-slider" id="preview-zoom-slider" min="100" max="400" step="5" value="100" aria-label="Mức thu phóng ảnh">
               <span class="preview-zoom-label" id="preview-zoom-label">100%</span>
-              <button type="button" class="preview-zoom-btn" id="preview-zoom-in-btn" aria-label="Zoom in preview" title="Zoom in (+)">+</button>
-              <button type="button" class="preview-zoom-btn" id="preview-zoom-reset-btn" aria-label="Reset zoom to fit" title="Reset zoom (0 or F)">Fit</button>
+              <button type="button" class="preview-zoom-btn" id="preview-zoom-in-btn" aria-label="Phóng to bản xem trước" title="Zoom in (+)">+</button>
+              <button type="button" class="preview-zoom-btn" id="preview-zoom-reset-btn" aria-label="Đặt lại mức thu phóng vừa khung" title="Đặt lại thu phóng (0 hoặc F)">Fit</button>
             </div>
           </div>
 
-          <div class="slide-strip" id="slide-strip" role="group" aria-label="Carousel media items" hidden></div>
+          <div class="slide-strip" id="slide-strip" role="group" aria-label="Các mục trong bộ ảnh" hidden></div>
 
           <div>
-            <label class="field-label" for="slide-select">Media Item</label>
+            <label class="field-label" for="slide-select">Mục nội dung</label>
             <div class="slide-picker-row">
-              <button type="button" id="prev-slide-btn" class="slide-step-btn" aria-label="Previous item" title="Previous item" disabled>
+              <button type="button" id="prev-slide-btn" class="slide-step-btn" aria-label="Mục trước" title="Mục trước" disabled>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="m15 18-6-6 6-6"/>
                 </svg>
@@ -1065,7 +1065,7 @@
                   <path d="m6 9 6 6 6-6"/>
                 </svg>
               </div>
-              <button type="button" id="next-slide-btn" class="slide-step-btn" aria-label="Next item" title="Next item" disabled>
+              <button type="button" id="next-slide-btn" class="slide-step-btn" aria-label="Mục tiếp theo" title="Mục tiếp theo" disabled>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="m9 18 6-6-6-6"/>
                 </svg>
@@ -1074,7 +1074,7 @@
           </div>
 
           <div>
-            <label class="field-label" for="format-select">Quality and Format</label>
+            <label class="field-label" for="format-select">Chất lượng và định dạng</label>
             <div class="select-wrap">
               <select id="format-select" disabled></select>
               <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1083,17 +1083,17 @@
             </div>
           </div>
 
-          <div class="spec-box" aria-label="Output specification">
+          <div class="spec-box" aria-label="Thông tin tệp đầu ra">
             <div class="spec-line">
               <div class="spec-head">
-                <span>Output file name</span>
-                <button type="button" id="copy-stem-btn" class="spec-copy-btn" disabled>Copy</button>
+                <span>Tên tệp đầu ra</span>
+                <button type="button" id="copy-stem-btn" class="spec-copy-btn" disabled>Sao chép</button>
               </div>
               <span class="spec-value" id="output-name-preview">username-YYYYMMDD-videoId.mp4</span>
             </div>
             <div class="spec-line">
-              <span>Selected stream</span>
-              <span class="spec-value" id="audio-spec-preview">Original resolution</span>
+              <span>Luồng đã chọn</span>
+              <span class="spec-value" id="audio-spec-preview">Độ phân giải gốc</span>
             </div>
           </div>
         </div>
@@ -1101,42 +1101,42 @@
         <div class="caption-col">
           <div class="caption-header">
             <div class="caption-title-group">
-              <label class="field-label" for="caption-input">Post Caption (.txt)</label>
+              <label class="field-label" for="caption-input">Chú thích bài đăng (.txt)</label>
               <span class="field-hint" id="caption-count">0 chars</span>
             </div>
             <div class="row">
-              <button type="button" id="copy-caption-btn" class="compact-btn" disabled>Copy Text</button>
-              <button type="button" id="save-caption-btn" class="compact-btn" title="Save caption (.txt) to Downloads/TikTok-Lyte" disabled>Save (.txt)</button>
+              <button type="button" id="copy-caption-btn" class="compact-btn" disabled>Sao chép văn bản</button>
+              <button type="button" id="save-caption-btn" class="compact-btn" title="Save caption (.txt) to Downloads/TikTok-Lyte" disabled>Lưu (.txt)</button>
             </div>
           </div>
 
-          <textarea id="caption-input" placeholder="Inspected post caption appears here. You can edit it before saving."></textarea>
+          <textarea id="caption-input" placeholder="Chú thích bài đăng sau khi phân tích sẽ hiển thị tại đây. Bạn có thể chỉnh sửa trước khi lưu."></textarea>
 
           <div class="actions-grid">
             <button type="button" id="download-selected-btn" class="primary download-video-btn" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>
               </svg>
-              <span id="download-selected-label">Download Video (.mp4)</span>
+              <span id="download-selected-label">Tải video (.mp4)</span>
             </button>
-            <button type="button" id="download-audio-btn" class="download-music-btn" title="Extract 192 kbps stereo AAC (.m4a)" disabled>
+            <button type="button" id="download-audio-btn" class="download-music-btn" title="Trích xuất âm thanh AAC stereo 192 kbps (.m4a)" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M9 18V5l12-2v13"/>
                 <circle cx="6" cy="18" r="3"/>
                 <circle cx="18" cy="16" r="3"/>
               </svg>
-              <span id="download-audio-label">Download Music (.m4a)</span>
+              <span id="download-audio-label">Tải nhạc (.m4a)</span>
             </button>
-            <button type="button" id="download-bundle-btn" title="Save all items, caption.txt, and metadata.json into one folder" disabled>
+            <button type="button" id="download-bundle-btn" title="Lưu tất cả nội dung, caption.txt và metadata.json vào cùng một thư mục" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
                 <path d="m3.3 7 8.7 5 8.7-5"/>
                 <path d="M12 22V12"/>
               </svg>
-              <span id="download-bundle-label">Save Full Post</span>
+              <span id="download-bundle-label">Lưu toàn bộ bài đăng</span>
             </button>
           </div>
-          <p class="actions-note" id="actions-note">Save Full Post exports all post media alongside caption.txt and metadata.json into one folder.</p>
+          <p class="actions-note" id="actions-note">Lưu toàn bộ bài đăng exports all post media alongside caption.txt and metadata.json into one folder.</p>
         </div>
       </div>
     </section>
@@ -1146,8 +1146,8 @@
         <div class="progress-fill" id="progress-fill"></div>
       </div>
       <div class="status-row">
-        <div class="status-box" id="status-box" role="status" aria-live="polite">Ready.</div>
-        <button type="button" id="status-open-btn" class="compact-btn status-open-btn" hidden>Open Folder</button>
+        <div class="status-box" id="status-box" role="status" aria-live="polite">Sẵn sàng.</div>
+        <button type="button" id="status-open-btn" class="compact-btn status-open-btn" hidden>Mở thư mục</button>
       </div>
     </footer>
   </main>
