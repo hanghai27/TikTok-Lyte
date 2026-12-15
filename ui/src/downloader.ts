@@ -115,7 +115,7 @@
     "amemv.com"
   ];
 
-  function isDirectMp3MusicUrl(raw: string | null | undefined): boolean {
+  function isDirectAudioUrl(raw: string | null | undefined): boolean {
     if (!raw) return false;
     try {
       const url = new URL(raw);
@@ -124,7 +124,7 @@
       );
       return url.protocol === "https:"
         && trustedHost
-        && url.pathname.toLowerCase().endsWith(".mp3");
+        && /\\.(mp3|m4a)$/i.test(url.pathname);
     } catch {
       return false;
     }
@@ -302,9 +302,9 @@
       const hasAudioSource = hasAnyVideo
         || Boolean(currentPost?.musicUrl)
         || items.some(item => item.formats.some(format => Boolean(format.audioUrl)));
-      const directMp3 = isDirectMp3MusicUrl(currentPost?.musicUrl)
+      const directAudio = isDirectAudioUrl(currentPost?.musicUrl)
         || items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)));
-      const canDownloadAudio = Boolean(currentPost?.ffmpegAvailable || directMp3);
+      const canDownloadAudio = Boolean(currentPost?.ffmpegAvailable || directAudio);
       // Keep the action visible for every inspected post so users can see
       // why audio export is unavailable instead of silently losing the button.
       downloadAudioBtn.hidden = !currentPost;
@@ -313,9 +313,9 @@
       downloadAudioBtn.title = !hasAudioSource
         ? "Không tìm thấy nguồn âm thanh trong bài đăng TikTok này"
         : !canDownloadAudio
-          ? "Hãy cài FFmpeg hoặc chọn bài đăng có bản nhạc MP3 trực tiếp"
-          : directMp3 && !currentPost?.ffmpegAvailable
-            ? "Lưu bản nhạc MP3 gốc từ TikTok mà không cần FFmpeg"
+          ? "Cần FFmpeg để trích xuất từ video; luồng MP3/M4A trực tiếp không cần FFmpeg"
+          : directAudio && !currentPost?.ffmpegAvailable
+            ? "Lưu luồng âm thanh MP3/M4A gốc từ TikTok mà không cần FFmpeg"
             : "Chuyển đổi và lưu âm thanh thành MP3 (192 kbps) bằng FFmpeg";
     }
     if (isImageOnlyPost) {
@@ -1004,13 +1004,13 @@
     activeDownloadMode = mode;
     setBusy(true, "download");
     if (mode === "audio") {
-      const directMp3 = !currentPost.ffmpegAvailable && (
+      const directAudio = !currentPost.ffmpegAvailable && (
         isDirectMp3MusicUrl(currentPost.musicUrl)
         || currentPost.items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)))
       );
-      setStatus(directMp3
-        ? "Đang tải bản nhạc MP3 gốc vào Tải xuống/TikTok-Lyte..."
-        : "Đang chuyển đổi và lưu âm thanh thành MP3 (192 kbps) vào Tải xuống/TikTok-Lyte...");
+      setStatus(directAudio
+        ? "Đang tải luồng âm thanh gốc (MP3/M4A) vào Tải xuống/TikTok-Lyte..."
+        : "Đang trích xuất âm thanh và lưu MP3 (192 kbps) vào Tải xuống/TikTok-Lyte...");
     } else if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
       setStatus(`Đang lưu toàn bộ bài đăng (0/${currentPost.items.length} mục)...`);
