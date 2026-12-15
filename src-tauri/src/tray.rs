@@ -209,8 +209,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 if let Err(error) = crate::open_settings_window(app) {
                     if let Some(main) = app.get_webview_window("main") {
                         restore_window(&main);
-                        let message = error.replace('\\', "\\\\").replace('\'', "\\\\'");
-                        let _ = main.eval(format!("if (window.showToast) window.showToast('Không thể mở Cài đặt: {message}');"));
+                        let message = serde_json::to_string(&format!("Không thể mở Cài đặt: {error}"))
+                            .unwrap_or_else(|_| "\"Không thể mở Cài đặt\"".to_string());
+                        let _ = main.eval(format!(
+                            "if (window.showToast) window.showToast({message});"
+                        ));
                     }
                 }
             }
