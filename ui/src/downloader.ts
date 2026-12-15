@@ -320,7 +320,7 @@
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
-        setBundleButtonLabel(`Save All ${items.length} Images + Caption`);
+        setBundleButtonLabel(`Lưu tất cả ${items.length} ảnh và chú thích`);
         if (actionsNote) {
           actionsNote.textContent = `Lưu toàn bộ ${items.length} ảnh theo thứ tự cùng caption.txt và metadata.json vào một thư mục.`;
         }
@@ -331,7 +331,7 @@
         }
       }
     } else if (items.length > 1) {
-      setBundleButtonLabel(`Lưu toàn bộ bài đăng (${items.length} items)`);
+      setBundleButtonLabel(`Lưu toàn bộ bài đăng (${items.length} mục)`);
       if (actionsNote) {
         actionsNote.textContent = `Lưu toàn bộ ${items.length} mục nội dung cùng caption.txt và metadata.json vào một thư mục.`;
       }
@@ -598,13 +598,13 @@
     const fmt = selectedFormatForItem(item);
     const ext = fmt?.ext || (item.kind === "image" ? "jpg" : item.kind === "gif" ? "gif" : "mp4");
     if (totalSlides > 1) {
-      setPrimaryDownloadLabel(`Download Slide ${slideIndex + 1} (.${ext})`);
+      setPrimaryDownloadLabel(`Tải mục ${slideIndex + 1} (.${ext})`);
     } else if (ext === "gif" || item.kind === "gif") {
-      setPrimaryDownloadLabel(`Download GIF (.${ext})`);
+      setPrimaryDownloadLabel(`Tải GIF (.${ext})`);
     } else if (item.kind === "video") {
-      setPrimaryDownloadLabel(`Download Video (.${ext})`);
+      setPrimaryDownloadLabel(`Tải video (.${ext})`);
     } else {
-      setPrimaryDownloadLabel(`Download Image (.${ext})`);
+      setPrimaryDownloadLabel(`Tải ảnh (.${ext})`);
     }
   }
 
@@ -632,7 +632,7 @@
     syncSlideStrip(slideIndex);
     updatePreview(item, slideIndex);
     updateActionButtons();
-    if (!busy && currentPost && /^Ready:/i.test(statusBox.textContent || "")) {
+    if (!busy && currentPost && /^Đã sẵn sàng:/i.test(statusBox.textContent || "")) {
       setStatus(formatReadyStatus(currentPost, slideIndex), "ok");
     }
   }
@@ -643,7 +643,7 @@
     const chips = [
       post.username ? `@${post.username}` : "@tiktok",
       post.videoId ? `Post ${post.videoId}` : "Bài đăng TikTok",
-      `${total} ${total === 1 ? "item" : "items"}`
+      `${total} mục`
     ];
     chips.forEach(text => {
       const chip = document.createElement("span");
@@ -677,8 +677,8 @@
       opt.value = String(idx);
       const kindLabel = item.kind === "gif" ? "GIF" : item.kind === "video" ? "Video" : "Ảnh";
       opt.textContent = total > 1
-        ? `Slide ${idx + 1} / ${total} (${kindLabel})`
-        : `Slide 1 (${kindLabel})`;
+        ? `Mục ${idx + 1} / ${total} (${kindLabel})`
+        : `Mục 1 (${kindLabel})`;
       slideSelect.appendChild(opt);
     });
     renderSlideStrip(post.items);
@@ -961,7 +961,7 @@
     if (!text.trim()) return;
     try {
       await navigator.clipboard?.writeText?.(text);
-      setStatus("Đã sao chép post caption to clipboard.", "ok");
+      setStatus("Đã sao chép chú thích bài đăng vào bộ nhớ tạm.", "ok");
     } catch {
       setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
     }
@@ -1034,10 +1034,10 @@
       if (mode === "bundle") {
         setProgress(currentPost.items.length, currentPost.items.length);
         const dest = result.subfolder ? `Downloads/TikTok-Lyte/${result.subfolder}` : "Downloads/TikTok-Lyte";
-        const msg = `Saved ${result.savedPaths.length} file(s)${result.captionPath ? " + caption.txt" : ""} to ${dest}`;
+        const msg = `Đã lưu ${result.savedPaths.length} tệp${result.captionPath ? " + caption.txt" : ""} tại ${dest}`;
         setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
       } else {
-        const msg = `Saved ${result.savedPaths[0] || "file"}`;
+        const msg = `Đã lưu ${result.savedPaths[0] || "tệp"}`;
         setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
       }
     } catch (error) {
