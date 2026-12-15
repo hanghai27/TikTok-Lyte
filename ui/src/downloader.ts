@@ -1,11 +1,11 @@
-// Copyright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
+// Sao chépright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
 // TikTok-Lyte — High-performance desktop client for TikTok (https://github.com/benedictusrey/TikTok-Lyte)
 // Licensed under the MIT License.
 
 (() => {
   function requiredElement<T extends HTMLElement>(id: string): T {
     const element = document.getElementById(id);
-    if (!element) throw new Error(`Missing required downloader element: #${id}`);
+    if (!element) throw new Error(`Thiếu thành phần bắt buộc của trình tải xuống: #${id}`);
     return element as T;
   }
 
@@ -85,7 +85,7 @@
   function invoke<T = unknown>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const fn = window.__TAURI__?.core?.invoke;
     if (typeof fn !== "function") {
-      return Promise.reject(new Error("TikTok-Lyte native bridge is unavailable."));
+      return Promise.reject(new Error("Cầu nối gốc của TikTok-Lyte hiện không khả dụng."));
     }
     return fn<T>(command, args);
   }
@@ -171,11 +171,11 @@
     if (clearUrlBtn) clearUrlBtn.hidden = !val;
     if (urlHint) {
       if (!val) {
-        urlHint.textContent = `Auto-inspects on open or paste (${linkShortcutLabel})`;
+        urlHint.textContent = `Tự động phân tích khi mở hoặc dán liên kết (${linkShortcutLabel})`;
       } else if (isTikTokPostLink(val)) {
-        urlHint.textContent = "TikTok post link detected";
+        urlHint.textContent = "Đã nhận diện liên kết bài đăng TikTok";
       } else {
-        urlHint.textContent = "Enter a tiktok.com/@user/video/... or /photo/... URL";
+        urlHint.textContent = "Nhập liên kết tiktok.com/@user/video/... hoặc /photo/...";
       }
     }
   }
@@ -183,7 +183,7 @@
   function updateCaptionCounter() {
     if (!captionCount) return;
     const len = captionInput.value.length;
-    captionCount.textContent = `${len.toLocaleString()} char${len === 1 ? "" : "s"}`;
+    captionCount.textContent = `${len.toLocaleString()} ký tự`;
   }
 
   function formatOutputPattern(post: TikTokLyteInspectedPost | null, item: TikTokLyteMediaItem | null, slideIndex: number) {
@@ -247,7 +247,7 @@
         || (currentPost?.ffmpegAvailable ? "AAC 192 kbps \u00b7 MP4 / M4A" : "MP4 stream");
       audioSpecPreview.textContent = dims ? `${dims} (${meta})` : meta;
     } else {
-      audioSpecPreview.textContent = dims ? `${dims} Still image` : "Original resolution image";
+      audioSpecPreview.textContent = dims ? `${dims} Ảnh tĩnh` : "Ảnh ở độ phân giải gốc";
     }
     if (outputNamePreview) {
       outputNamePreview.textContent = formatOutputPattern(currentPost, item, currentSlideIndex());
@@ -260,7 +260,7 @@
     if (postSection) postSection.setAttribute("aria-busy", nextBusy ? "true" : "false");
     if (!nextBusy) setProgress(0, 0);
     inspectBtn.disabled = nextBusy;
-    inspectBtn.textContent = nextBusy && labelMode === "inspect" ? "Inspecting..." : "Inspect Link";
+    inspectBtn.textContent = nextBusy && labelMode === "inspect" ? "Đang phân tích..." : "Phân tích liên kết";
     updateActionButtons();
   }
 
@@ -309,7 +309,7 @@
       // why audio export is unavailable instead of silently losing the button.
       downloadAudioBtn.hidden = !currentPost;
       downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
-      downloadAudioLabel.textContent = "Download Music (.mp3)";
+      downloadAudioLabel.textContent = "Tải nhạc (.mp3)";
       downloadAudioBtn.title = !hasAudioSource
         ? "No audio source was found in this TikTok post"
         : !canDownloadAudio
@@ -322,23 +322,23 @@
       if (items.length > 1) {
         setBundleButtonLabel(`Save All ${items.length} Images + Caption`);
         if (actionsNote) {
-          actionsNote.textContent = `Save All ${items.length} Images exports every slide in order alongside caption.txt and metadata.json into one folder.`;
+          actionsNote.textContent = `Lưu toàn bộ ${items.length} ảnh theo thứ tự cùng caption.txt và metadata.json vào một thư mục.`;
         }
       } else {
         setBundleButtonLabel("Save Image + Caption");
         if (actionsNote) {
-          actionsNote.textContent = "Save Image + Caption exports the full-resolution image alongside caption.txt and metadata.json.";
+          actionsNote.textContent = "Lưu ảnh ở độ phân giải gốc cùng caption.txt và metadata.json.";
         }
       }
     } else if (items.length > 1) {
       setBundleButtonLabel(`Save Full Post (${items.length} items)`);
       if (actionsNote) {
-        actionsNote.textContent = `Save Full Post exports all ${items.length} items alongside caption.txt and metadata.json into one folder.`;
+        actionsNote.textContent = `Lưu toàn bộ ${items.length} mục nội dung cùng caption.txt và metadata.json vào một thư mục.`;
       }
     } else {
       setBundleButtonLabel("Save Full Post");
       if (actionsNote) {
-        actionsNote.textContent = "Save Full Post exports the media alongside caption.txt and metadata.json into one folder.";
+        actionsNote.textContent = "Lưu toàn bộ nội dung cùng caption.txt và metadata.json vào một thư mục.";
       }
     }
     if (slideStrip) {
@@ -511,7 +511,7 @@
       btn.setAttribute("data-slide-idx", String(idx));
       btn.setAttribute("aria-pressed", "false");
       btn.setAttribute("aria-label", `Select slide ${idx + 1}`);
-      btn.title = `Slide ${idx + 1} (${item.kind})`;
+      btn.title = `Trang ${idx + 1} (${item.kind})`;
       const thumbSrc = item.thumbnailUrl || (item.kind === "image" ? item.formats?.[0]?.videoUrl : "") || "";
       if (/^https?:\/\//i.test(thumbSrc)) {
         const img = document.createElement("img");
@@ -580,13 +580,13 @@
     const videoCount = items.filter(i => i.kind === "video" || i.kind === "gif").length;
     const itemNum = slideIndex + 1;
     if (videoCount === 0 && total > 1) {
-      return `Ready: ${total} carousel photos found. Viewing slide ${itemNum}.`;
+      return `Đã sẵn sàng: tìm thấy ${total} ảnh trong bộ ảnh. Đang xem ảnh ${itemNum}.`;
     }
     if (videoCount === 0) {
-      return "Ready: full-resolution photo detected.";
+      return "Đã sẵn sàng: phát hiện ảnh ở độ phân giải gốc.";
     }
     if (total > 1) {
-      return `Ready: ${total} media items detected. Viewing item ${itemNum}.`;
+      return `Đã sẵn sàng: phát hiện ${total} mục nội dung. Đang xem mục ${itemNum}.`;
     }
     return items[0].kind === "gif"
       ? "Ready: animated GIF detected."
@@ -614,7 +614,7 @@
     if (!item || !Array.isArray(item.formats) || !item.formats.length) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "No formats detected";
+      opt.textContent = "Không tìm thấy định dạng phù hợp";
       formatSelect.appendChild(opt);
       setPrimaryDownloadLabel("Download Selected");
       syncSlideStrip(slideIndex);
@@ -692,7 +692,7 @@
     if (busy) return;
     const targetUrl = String(rawUrl ?? urlInput.value ?? "").trim();
     if (!targetUrl && !seedPayloadJson) {
-      setStatus("Paste a TikTok post URL first.", "warn");
+      setStatus("Vui lòng dán liên kết bài đăng TikTok trước.", "warn");
       return;
     }
     if (currentPost && targetUrl !== currentPost.postUrl) {
@@ -706,7 +706,7 @@
       previewEmpty.hidden = false;
       setPreviewEmptyMessage("Inspecting post media and caption...", "loading");
     }
-    setStatus("Inspecting TikTok post formats, resolution variants, and caption...");
+    setStatus("Đang phân tích định dạng, các mức độ phân giải và chú thích của bài đăng TikTok...");
     try {
       const post = await invoke<TikTokLyteInspectedPost>("inspect_tiktok_post", {
         url: targetUrl,
@@ -780,7 +780,7 @@
       }
     } catch {}
     urlInput.focus();
-    setStatus(`Press ${pasteShortcutLabel} to paste link; inspection starts automatically.`);
+    setStatus(`Nhấn ${pasteShortcutLabel} để dán liên kết; quá trình phân tích sẽ tự động bắt đầu.`);
   });
 
   if (clearUrlBtn) {
@@ -948,10 +948,10 @@
       if (!stem) return;
       try {
         await navigator.clipboard?.writeText?.(stem);
-        copyStemBtn.textContent = "Copied";
-        window.setTimeout(() => { copyStemBtn.textContent = "Copy"; }, 1200);
+        copyStemBtn.textContent = "Đã sao chép";
+        window.setTimeout(() => { copyStemBtn.textContent = "Sao chép"; }, 1200);
       } catch {
-        setStatus("Could not write to clipboard.", "warn");
+        setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
       }
     });
   }
@@ -961,9 +961,9 @@
     if (!text.trim()) return;
     try {
       await navigator.clipboard?.writeText?.(text);
-      setStatus("Copied post caption to clipboard.", "ok");
+      setStatus("Đã sao chép post caption to clipboard.", "ok");
     } catch {
-      setStatus("Could not write to clipboard.", "warn");
+      setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
     }
   });
 
@@ -980,7 +980,7 @@
       items: []
     };
     setBusy(true, "save");
-    setStatus("Saving caption (.txt) to Downloads/TikTok-Lyte...");
+    setStatus("Đang lưu chú thích (.txt) vào Tải xuống/TikTok-Lyte...");
     try {
       const savedPath = await invoke("save_caption_file", {
         post: postPayload,
@@ -988,7 +988,7 @@
         subfolder: null,
         fileStem: null
       });
-      setStatus(`Saved caption to ${savedPath}`, "ok", true);
+      setStatus(`Đã lưu chú thích tại ${savedPath}`, "ok", true);
     } catch (error: unknown) {
       setStatus(getErrorMessage(error), "err");
     } finally {
@@ -1013,14 +1013,14 @@
         : "Converting and saving audio as MP3 (192 kbps) to Downloads/TikTok-Lyte...");
     } else if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
-      setStatus(`Saving full post (0/${currentPost.items.length} items)...`);
+      setStatus(`Đang lưu toàn bộ bài đăng (0/${currentPost.items.length} mục)...`);
     } else {
       const item = currentSlideItem();
       const fmt = selectedFormatForItem(item);
       if (fmt?.ext === "gif") {
-        setStatus("Converting video to animated GIF via FFmpeg...");
+        setStatus("Đang chuyển video thành GIF động bằng FFmpeg...");
       } else {
-        setStatus("Downloading selected media to Downloads/TikTok-Lyte...");
+        setStatus("Đang tải nội dung đã chọn vào Tải xuống/TikTok-Lyte...");
       }
     }
     try {
@@ -1035,10 +1035,10 @@
         setProgress(currentPost.items.length, currentPost.items.length);
         const dest = result.subfolder ? `Downloads/TikTok-Lyte/${result.subfolder}` : "Downloads/TikTok-Lyte";
         const msg = `Saved ${result.savedPaths.length} file(s)${result.captionPath ? " + caption.txt" : ""} to ${dest}`;
-        setStatus(result.warning ? `${msg}\nNote: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
+        setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
       } else {
         const msg = `Saved ${result.savedPaths[0] || "file"}`;
-        setStatus(result.warning ? `${msg}\nNote: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
+        setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
       }
     } catch (error) {
       setStatus(getErrorMessage(error), "err");
@@ -1080,7 +1080,7 @@
           const speedTxt = Number.isFinite(speed) && speed > 0
             ? ` \u2014 ${formatBytes(speed)}/s`
             : "";
-          setStatus(`Downloading\u2026 ${formatBytes(done)}${speedTxt}`);
+          setStatus(`Đang tải\u2026 ${formatBytes(done)}${speedTxt}`);
         }
         return;
       }
@@ -1091,7 +1091,7 @@
       const total = Number(payload.total);
       if (Number.isFinite(completed) && Number.isFinite(total) && total > 0) {
         setProgress(completed, total);
-        setStatus(`Saving full post (${completed}/${total} items)...`);
+        setStatus(`Đang lưu toàn bộ bài đăng (${completed}/${total} mục)...`);
       }
     }).then((unlisten: TikTokLyteUnlisten) => {
       if (progressPageUnloading) unlisten();
