@@ -36,9 +36,9 @@ cargo build --manifest-path src-tauri/Cargo.toml   # debug binary
 ```
 
 Requires Node 20+, Rust stable, and the Tauri v2 system prerequisites for your OS
-(WebView2 on Windows is preinstalled on Windows 10/11). FFmpeg must be available on `PATH`
-or beside the application for MP4 audio extraction / video-audio muxing; a standalone M4A
-`music.playUrl` can be saved directly when TikTok provides one.
+(WebView2 on Windows is preinstalled on Windows 10/11). Windows installers and the portable ZIP
+bundle FFmpeg; on macOS/Linux, install FFmpeg on `PATH`. A standalone M4A `music.playUrl` can
+be saved directly when TikTok provides one.
 
 ## Release
 
