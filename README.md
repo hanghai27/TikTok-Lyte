@@ -43,9 +43,11 @@ be saved directly when TikTok provides one.
 ## Release
 
 Releases are built by `.github/workflows/release.yml` on `v*.*.*` tags (or manual dispatch).
-The workflow produces a NSIS `-setup.exe`, an MSI, a portable `.exe`, and `checksums.txt`
-(SHA-256 for every artifact), then publishes them to GitHub Releases. FFmpeg is discovered from `PATH` or beside the app;
-it is not granted arbitrary shell access through a Tauri shell plugin.
+The workflow produces a NSIS `-setup.exe`, an MSI, a standalone portable `.exe`, a portable ZIP
+(with `resources/ffmpeg.exe`), and `checksums.txt` (SHA-256 for every artifact). Windows installers
+bundle FFmpeg; the bare portable `.exe` needs FFmpeg beside it or on `PATH`. macOS/Linux users
+install FFmpeg on `PATH`. FFmpeg is launched by the Rust backend, so no broad Tauri shell-plugin
+permission is required.
 
 Local packaging: `npm run tauri:build`.
 
