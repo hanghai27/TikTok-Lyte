@@ -99,6 +99,7 @@ pub fn extract_audio_aac_m4a_ffmpeg(
         "0:a:0".into(),
         "-c:a".into(),
         "copy".into(),
+        "-shortest".into(),
         "-movflags".into(),
         "+faststart".into(),
     ];
