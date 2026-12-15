@@ -1098,6 +1098,7 @@ async fn save_caption_file(
 #[tauri::command]
 async fn download_post_selection(
     app: AppHandle,
+    probe_state: tauri::State<'_, downloader::DownloaderProbeState>,
     post: downloader::InspectedPost,
     item_index: usize,
     format_id: Option<String>,
@@ -1105,17 +1106,60 @@ async fn download_post_selection(
     custom_caption: Option<String>,
 ) -> Result<downloader::DownloadOutcome, String> {
     let cookie_header = downloader::tiktok_auth_cookies(&app, MAIN_WINDOW_LABEL);
-    downloader::download_post_selection(
+    let post_url = post.post_url.clone();
+    let first_attempt = downloader::download_post_selection(
         &app,
         post,
         item_index,
-        format_id,
-        mode,
-        custom_caption,
-        cookie_header,
+        format_id.clone(),
+        mode.clone(),
+        custom_caption.clone(),
+        cookie_header.clone(),
         Some(DOWNLOADER_WINDOW_LABEL),
     )
-    .await
+    .await;
+
+    match first_attempt {
+        Ok(outcome) => Ok(outcome),
+        Err(first_error)
+            if first_error.contains("403")
+                || first_error.to_ascii_lowercase().contains("forbidden") =>
+        {
+            // TikTok media URLs are signed and short-lived. Re-inspect the
+            // canonical post once to obtain fresh CDN URLs before giving up.
+            let refreshed_post = downloader::inspect_tiktok_post_http(
+                &app,
+                &probe_state,
+                MAIN_WINDOW_LABEL,
+                post_url,
+                None,
+            )
+            .await
+            .map_err(|refresh_error| {
+                format!(
+                    "{first_error}\n\nKhông thể lấy URL CDN mới khi phân tích lại bài đăng: {refresh_error}"
+                )
+            })?;
+
+            downloader::download_post_selection(
+                &app,
+                refreshed_post,
+                item_index,
+                format_id,
+                mode,
+                custom_caption,
+                cookie_header,
+                Some(DOWNLOADER_WINDOW_LABEL),
+            )
+            .await
+            .map_err(|retry_error| {
+                format!(
+                    "Tải lại sau khi làm mới URL CDN vẫn thất bại. Lần đầu: {first_error}. Lần thử lại: {retry_error}"
+                )
+            })
+        }
+        Err(error) => Err(error),
+    }
 }
 
 // ---- TikTok-Lyte additions: settings, sync, updater ------------------------
