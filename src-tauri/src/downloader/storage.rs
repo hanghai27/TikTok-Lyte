@@ -58,32 +58,65 @@ pub fn replace_file_atomically(temp_path: &Path, target_path: &Path) -> Result<(
     if fs::rename(temp_path, target_path).is_ok() {
         return Ok(());
     }
+
+    let target_exists = match fs::symlink_metadata(target_path) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            return Err(format!(
+                "Không thể kiểm tra tệp đích trước khi thay thế: {error}"
+            ));
+        }
+    };
+
     let backup = unique_temp_media_path_near(target_path, "bak", "tmp");
-    let had_backup = target_path.exists() && fs::rename(target_path, &backup).is_ok();
-    let res = match fs::rename(temp_path, target_path) {
+    if target_exists {
+        fs::rename(target_path, &backup).map_err(|error| {
+            format!(
+                "Không thể sao lưu tệp đích; giữ nguyên tệp hiện tại và hủy thay thế: {error}"
+            )
+        })?;
+    }
+
+    let replace_result = match fs::rename(temp_path, target_path) {
         Ok(()) => Ok(()),
-        Err(rename_err) => match fs::copy(temp_path, target_path) {
+        Err(rename_error) => match fs::copy(temp_path, target_path) {
             Ok(_) => Ok(()),
-            Err(copy_err) => Err(format!(
-                "Failed to replace destination file ({rename_err}; {copy_err})"
+            Err(copy_error) => Err(format!(
+                "Không thể thay thế tệp đích ({rename_error}; {copy_error})"
             )),
         },
     };
+
     let _ = fs::remove_file(temp_path);
-    if res.is_ok() {
-        if had_backup {
-            let _ = fs::remove_file(&backup);
+    match replace_result {
+        Ok(()) => {
+            if target_exists {
+                let _ = fs::remove_file(&backup);
+            }
+            Ok(())
         }
-    } else {
-        // A failed copy may leave a partial destination. Remove it before
-        // restoring the backup (required on platforms where rename cannot
-        // replace an existing file).
-        let _ = fs::remove_file(target_path);
-        if had_backup {
-            let _ = fs::rename(&backup, target_path);
+        Err(replace_error) => {
+            // Remove only the partial replacement. The original is already
+            // preserved at the backup path whenever a destination existed.
+            let cleanup_error = fs::remove_file(target_path).err();
+            if target_exists {
+                match fs::rename(&backup, target_path) {
+                    Ok(()) => Err(replace_error),
+                    Err(restore_error) => Err(format!(
+                        "{replace_error}. Không thể khôi phục bản sao lưu tại {}: {restore_error}",
+                        backup.display()
+                    )),
+                }
+            } else if let Some(cleanup_error) = cleanup_error {
+                Err(format!(
+                    "{replace_error}. Không thể dọn tệp thay thế chưa hoàn chỉnh: {cleanup_error}"
+                ))
+            } else {
+                Err(replace_error)
+            }
         }
     }
-    res
 }
 
 pub(super) fn media_extension(media_type: &str) -> &'static str {
@@ -476,18 +509,15 @@ pub(super) fn fetch_media_with_fallbacks(
         .map(|ext| ext.to_string_lossy().into_owned())
         .filter(|ext| !ext.is_empty())
         .unwrap_or_else(|| "tmp".to_string());
-    let candidates = std::iter::once((
-        primary_url,
-        audio_url,
-        fallback_audio_url,
-    ))
-    .chain(fallback_candidates.iter().map(|(url, candidate_audio)| {
-        (
-            url.as_str(),
-            candidate_audio.as_deref(),
-            candidate_audio.as_deref().or(fallback_audio_url),
-        )
-    }));
+    let candidates = std::iter::once((primary_url, audio_url, fallback_audio_url)).chain(
+        fallback_candidates.iter().map(|(url, candidate_audio)| {
+            (
+                url.as_str(),
+                candidate_audio.as_deref(),
+                candidate_audio.as_deref().or(fallback_audio_url),
+            )
+        }),
+    );
 
     let mut first_error = None;
     for (url, candidate_audio, candidate_fallback_audio) in candidates {
