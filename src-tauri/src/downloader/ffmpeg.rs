@@ -16,10 +16,11 @@ fn executable_adjacent_ffmpeg_candidates() -> Vec<PathBuf> {
             for name in ffmpeg_names() {
                 candidates.push(dir.join(name));
             }
-            candidates.push(
-                dir.join("resources")
-                    .join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }),
-            );
+            candidates.push(dir.join("resources").join(if cfg!(windows) {
+                "ffmpeg.exe"
+            } else {
+                "ffmpeg"
+            }));
         }
     }
     candidates
@@ -48,7 +49,9 @@ pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(resource_dir) = app.path().resource_dir() {
         for name in ffmpeg_names() {
             let candidate = resource_dir.join(name);
-            if candidate.is_file() { return Some(candidate); }
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
     ffmpeg_from_path().or_else(find_ffmpeg_binary_fallbacks)
@@ -192,7 +195,17 @@ pub fn ffmpeg_has_aac_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
     command
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(input)
-        .args(["-map", "0:a:0", "-frames:a", "1", "-c:a", "copy", "-f", "adts", "-"])
+        .args([
+            "-map",
+            "0:a:0",
+            "-frames:a",
+            "1",
+            "-c:a",
+            "copy",
+            "-f",
+            "adts",
+            "-",
+        ])
         .output()
         .is_ok_and(|output| output.status.success())
 }
