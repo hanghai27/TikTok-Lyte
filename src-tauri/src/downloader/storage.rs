@@ -605,32 +605,40 @@ pub(super) fn fetch_audio_only_to_path(
         });
     };
 
-    // Intentional: with FFmpeg present every candidate (including a direct
-    // MP3) is transcoded to a uniform 192k MP3 — the UI advertises
-    // "Convert and save audio as MP3 (192 kbps)". The no-FFmpeg branch above
-    // is the only path that preserves TikTok's original MP3 stream.
+    // Try each distinct TikTok audio URL. Keep the last error instead of
+    // silently swallowing 403/expired-signature failures; a different music
+    // URL or the video's embedded audio may still work.
+    let mut last_audio_error: Option<String> = None;
+    let mut attempted_audio_urls = std::collections::HashSet::new();
     for candidate in [audio_url, music_url].into_iter().flatten() {
         let clean = candidate.trim();
-        if !is_tiktok_media_url(clean) {
+        if !is_tiktok_media_url(clean) || !attempted_audio_urls.insert(clean.to_string()) {
             continue;
         }
         let temp_a = unique_temp_media_path("audio-src", "bin");
-        if curl_download_file(clean, referer, ua, cookie_header, &temp_a).is_ok() {
-            let ext_res = extract_audio_mp3_ffmpeg(&ffmpeg, &temp_a, target_path);
-            let _ = fs::remove_file(&temp_a);
-            if ext_res.is_ok() {
-                validate_or_remove_mp3(target_path)?;
-                return Ok(());
+        match curl_download_file(clean, referer, ua, cookie_header, &temp_a) {
+            Ok(_) => {
+                let ext_res = extract_audio_mp3_ffmpeg(&ffmpeg, &temp_a, target_path);
+                let _ = fs::remove_file(&temp_a);
+                match ext_res {
+                    Ok(()) => {
+                        validate_or_remove_mp3(target_path)?;
+                        return Ok(());
+                    }
+                    Err(error) => last_audio_error = Some(error),
+                }
             }
-        } else {
-            let _ = fs::remove_file(&temp_a);
+            Err(error) => {
+                let _ = fs::remove_file(&temp_a);
+                last_audio_error = Some(error);
+            }
         }
     }
 
     let Some(v_url) = video_url.map(str::trim).filter(|s| is_safe_http_url(s)) else {
-        return Err(
-            "Không tìm thấy nguồn âm thanh hoặc video có thể tải để trích xuất MP3.".to_string(),
-        );
+        return Err(last_audio_error.unwrap_or_else(|| {
+            "Không tìm thấy nguồn âm thanh hoặc video có thể tải để trích xuất MP3.".to_string()
+        }));
     };
     let temp_v = unique_temp_media_path("audio-vid", "bin");
     let download_result = if v_url.contains(".m3u8") {
