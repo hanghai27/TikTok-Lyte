@@ -432,6 +432,7 @@ pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<Medi
             } else {
                 " (DASH)"
             };
+            let codec = normalize_tiktok_codec(&track.codecs);
             push_unique_format(
                 &mut formats,
                 MediaFormat {
@@ -440,13 +441,13 @@ pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<Medi
                         track.width,
                         track.height,
                         track.bandwidth,
-                        &track.codecs,
+                        &codec,
                         suffix,
                     ),
                     width: track.width,
                     height: track.height,
                     bandwidth: track.bandwidth,
-                    codecs: track.codecs,
+                    codecs: codec,
                     ext: "mp4".to_string(),
                     requires_mux: best_audio.is_some(),
                     video_url: track.url,
