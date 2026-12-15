@@ -469,38 +469,61 @@ pub(super) fn fetch_media_with_fallbacks(
     cookie_header: Option<&str>,
     target_path: &Path,
 ) -> Result<(PathBuf, Option<String>), String> {
-    let primary = fetch_media_to_path(
+    // Every candidate is downloaded to a sibling temporary path. The existing
+    // destination is replaced only after a candidate has completed successfully.
+    let temp_ext = target_path
+        .extension()
+        .map(|ext| ext.to_string_lossy().into_owned())
+        .filter(|ext| !ext.is_empty())
+        .unwrap_or_else(|| "tmp".to_string());
+    let candidates = std::iter::once((
         primary_url,
-        media_type,
-        target_ext,
         audio_url,
         fallback_audio_url,
-        referer,
-        ua,
-        cookie_header,
-        target_path,
-    );
-    if primary.is_ok() {
-        return primary;
-    }
-    for (alt_url, alt_audio) in fallback_candidates {
-        let _ = fs::remove_file(target_path);
-        let alt_fb_audio = alt_audio.as_deref().or(fallback_audio_url);
-        if let Ok(outcome) = fetch_media_to_path(
-            alt_url,
+    ))
+    .chain(fallback_candidates.iter().map(|(url, candidate_audio)| {
+        (
+            url.as_str(),
+            candidate_audio.as_deref(),
+            candidate_audio.as_deref().or(fallback_audio_url),
+        )
+    }));
+
+    let mut first_error = None;
+    for (url, candidate_audio, candidate_fallback_audio) in candidates {
+        let candidate_path = unique_temp_media_path_near(target_path, "candidate", &temp_ext);
+        match fetch_media_to_path(
+            url,
             media_type,
             target_ext,
-            alt_audio.as_deref(),
-            alt_fb_audio,
+            candidate_audio,
+            candidate_fallback_audio,
             referer,
             ua,
             cookie_header,
-            target_path,
+            &candidate_path,
         ) {
-            return Ok(outcome);
+            Ok((completed_path, warning)) => {
+                if let Err(error) = replace_file_atomically(&completed_path, target_path) {
+                    let _ = fs::remove_file(&completed_path);
+                    let _ = fs::remove_file(&candidate_path);
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                    continue;
+                }
+                return Ok((target_path.to_path_buf(), warning));
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&candidate_path);
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+            }
         }
     }
-    primary
+
+    Err(first_error.unwrap_or_else(|| "Không có nguồn tải xuống khả dụng.".to_string()))
 }
 
 pub(super) fn fetch_audio_only_to_path(
