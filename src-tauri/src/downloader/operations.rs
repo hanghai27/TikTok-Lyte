@@ -50,6 +50,7 @@ async fn save_media_bytes(
         allow_overwrite,
     )?;
 
+    let ffmpeg_path = find_ffmpeg_binary_with_app(app);
     tokio::task::spawn_blocking(move || -> Result<String, String> {
         if media_type.eq_ignore_ascii_case("video") {
             if !is_valid_download_video_header(&data) {
@@ -57,7 +58,7 @@ async fn save_media_bytes(
             }
             let temp_path = write_bytes_to_temp_near(&target_path, "vbytes", "mp4", &data)?;
             replace_file_atomically(&temp_path, &target_path)?;
-            validate_or_remove_mp4(&target_path)?;
+            validate_or_remove_mp4(&target_path, ffmpeg_path.as_deref())?;
             return Ok(target_path.to_string_lossy().into_owned());
         }
         if media_type.eq_ignore_ascii_case("image") {
@@ -175,7 +176,7 @@ pub async fn download_post_selection(
         let selected_format = item.and_then(|item| pick_item_format(item, format_id.as_deref()));
         let video_url = selected_format.map(|format| format.video_url.clone());
         let dash_audio_url = selected_format.and_then(|format| format.audio_url.clone());
-        let music_url = dash_audio_url.or_else(|| final_post.music_url.clone());
+        let music_url = final_post.music_url.clone();
         if video_url.is_none() && music_url.is_none() {
             return Err(
                 "Bài đăng không có music.playUrl hoặc luồng MP4 để trích xuất âm thanh."
@@ -196,6 +197,7 @@ pub async fn download_post_selection(
         tokio::task::spawn_blocking(move || {
             fetch_audio_only_to_path(
                 video_url.as_deref(),
+                dash_audio_url.as_deref(),
                 music_url.as_deref(),
                 &referer,
                 &ua,
