@@ -62,7 +62,7 @@ declare global {
 
   interface TiktokLyteTools {
     openDownloader?: (initialUrl: string | null, targetMedia: Element | null, stage: Element | null) => Promise<boolean> | boolean;
-    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
+    probePostForDownloader?: (requestId: string, targetUrl: string, forceRefresh?: boolean) => Promise<boolean>;
   }
 
   // All webview/page globals are declared in one interface to avoid
@@ -98,7 +98,7 @@ declare global {
     __tiktoklyteEngineStarted?: boolean;
     __tiktoklyte_is_dm: () => boolean;
     __tiktoklyteTools?: TiktokLyteTools;
-    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
+    probePostForDownloader?: (requestId: string, targetUrl: string, forceRefresh?: boolean) => Promise<boolean>;
     __tiktoklyteActiveVideo: () => HTMLVideoElement | null;
     __tiktoklyteStartupTick: () => void;
     __tiktoklyteEnsureForegroundAudio: () => string;
