@@ -64,6 +64,11 @@ jobs:
             librsvg2-dev \
             patchelf
 
+      - name: Prepare placeholder FFmpeg resource for compile-only checks
+        run: |
+          mkdir -p tools
+          touch tools/ffmpeg.exe
+
       - name: Download generated frontend assets
         uses: actions/download-artifact@v7
         with:
@@ -102,6 +107,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Prepare placeholder FFmpeg resource for compile-only checks
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path tools | Out-Null
+          Set-Content -Path tools/ffmpeg.exe -Value "" -NoNewline
 
       - name: Download generated frontend assets
         uses: actions/download-artifact@v7
