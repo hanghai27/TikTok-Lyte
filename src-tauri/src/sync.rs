@@ -192,7 +192,9 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
     };
     let manifest: Manifest = match serde_json::from_str(&body) {
         Ok(m) => m,
-        Err(e) => return json!({ "state": "error", "message": format!("Tệp manifest không hợp lệ: {e}") }),
+        Err(e) => {
+            return json!({ "state": "error", "message": format!("Tệp manifest không hợp lệ: {e}") })
+        }
     };
     let result = apply_manifest(app, manifest).await;
     if result.get("state").and_then(Value::as_str) != Some("error") {
