@@ -205,8 +205,7 @@ pub async fn download_post_selection(
             .and_then(|_| chosen_opt.map(|c| c.video_url.clone()));
         let ffmpeg_available = find_ffmpeg_binary().is_some();
         let music_url = final_post.music_url.clone();
-        // When FFmpeg is absent, prefer a direct MP3 from any inspected format
-        // before a non-MP3 DASH audio URL selected for video playback.
+        // When FFmpeg is absent, prefer a direct M4A URL from inspected formats.
         let direct_audio_candidate = if !ffmpeg_available {
             item_opt.and_then(|item| {
                 item.formats.iter().find_map(|format| {
@@ -231,8 +230,8 @@ pub async fn download_post_selection(
             audio_candidate.as_deref()
                 .filter(|url| direct_audio_extension(url).is_some())
                 .or_else(|| music_url.as_deref().filter(|url| direct_audio_extension(url).is_some()))
-                .and_then(direct_audio_extension).unwrap_or("mp3")
-        } else { "mp3" };
+                .and_then(direct_audio_extension).unwrap_or("m4a")
+        } else { "m4a" };
         let base_stem = build_source_filename_stem(
             &final_post.username,
             &final_post.created_at,
