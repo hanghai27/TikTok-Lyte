@@ -94,25 +94,6 @@
     return /https?:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/(?:@[^/\s]+\/(?:video|photo)\/\d+|t\/[A-Za-z0-9_-]+|[A-Za-z0-9_-]{6,})/i.test(clean);
   }
 
-  const TIKTOK_MEDIA_HOST_SUFFIXES = [
-    "tiktokcdn.com",
-    "tiktokcdn-us.com",
-    "tiktokcdn-eu.com",
-    "tiktokcdn-in.com",
-    "tiktokv.com",
-    "tiktokv.us",
-    "tiktokv.eu",
-    "muscdn.com",
-    "byteoversea.com",
-    "ibytedtos.com",
-    "ibyteimg.com",
-    "byteimg.com",
-    "ttwstatic.com",
-    "pstatp.com",
-    "snssdk.com",
-    "amemv.com"
-  ];
-
   function formatBytes(n: number) {
     if (!Number.isFinite(n) || n < 0) return "0 B";
     if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
