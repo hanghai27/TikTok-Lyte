@@ -303,20 +303,20 @@
         || Boolean(currentPost?.musicUrl)
         || items.some(item => item.formats.some(format => Boolean(format.audioUrl)));
       const directAudio = isDirectAudioUrl(currentPost?.musicUrl)
-        || items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)));
+        || items.some(item => item.formats.some(format => isDirectAudioUrl(format.audioUrl)));
       const canDownloadAudio = Boolean(currentPost?.ffmpegAvailable || directAudio);
       // Keep the action visible for every inspected post so users can see
       // why audio export is unavailable instead of silently losing the button.
       downloadAudioBtn.hidden = !currentPost;
       downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
-      downloadAudioLabel.textContent = "Tải nhạc (.mp3)";
+      downloadAudioLabel.textContent = "Tải nhạc (MP3/M4A)";
       downloadAudioBtn.title = !hasAudioSource
         ? "Không tìm thấy nguồn âm thanh trong bài đăng TikTok này"
         : !canDownloadAudio
           ? "Cần FFmpeg để trích xuất từ video; luồng MP3/M4A trực tiếp không cần FFmpeg"
           : directAudio && !currentPost?.ffmpegAvailable
             ? "Lưu luồng âm thanh MP3/M4A gốc từ TikTok mà không cần FFmpeg"
-            : "Chuyển đổi và lưu âm thanh thành MP3 (192 kbps) bằng FFmpeg";
+            : "Trích xuất âm thanh và lưu MP3 (192 kbps) bằng FFmpeg";
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
@@ -1005,8 +1005,8 @@
     setBusy(true, "download");
     if (mode === "audio") {
       const directAudio = !currentPost.ffmpegAvailable && (
-        isDirectMp3MusicUrl(currentPost.musicUrl)
-        || currentPost.items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)))
+        isDirectAudioUrl(currentPost.musicUrl)
+        || currentPost.items.some(item => item.formats.some(format => isDirectAudioUrl(format.audioUrl)))
       );
       setStatus(directAudio
         ? "Đang tải luồng âm thanh gốc (MP3/M4A) vào Tải xuống/TikTok-Lyte..."
