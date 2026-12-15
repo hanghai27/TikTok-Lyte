@@ -570,10 +570,8 @@ impl TempDirGuard {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = env::temp_dir().join(format!(
-            "ttlyte-alloc-{tag}-{}-{nanos}",
-            std::process::id()
-        ));
+        let dir =
+            env::temp_dir().join(format!("ttlyte-alloc-{tag}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).expect("create temp test dir");
         Self(dir)
     }
@@ -591,21 +589,21 @@ fn allocate_unique_file_path_suffixes_and_overwrite_flag() {
     let dir = &guard.0;
 
     // Free name → base path, nothing exists yet.
-    let p = storage::allocate_unique_file_path(dir, "clip", "mp4", false)
-        .expect("allocate free name");
+    let p =
+        storage::allocate_unique_file_path(dir, "clip", "mp4", false).expect("allocate free name");
     assert_eq!(p.file_name().unwrap(), "clip.mp4");
     assert!(!p.exists());
 
     // Occupied base → -2 suffix.
     fs::write(dir.join("clip.mp4"), b"x").unwrap();
-    let p = storage::allocate_unique_file_path(dir, "clip", "mp4", false)
-        .expect("allocate -2 suffix");
+    let p =
+        storage::allocate_unique_file_path(dir, "clip", "mp4", false).expect("allocate -2 suffix");
     assert_eq!(p.file_name().unwrap(), "clip-2.mp4");
     assert!(!p.exists());
 
     // allow_overwrite intentionally returns the existing base path.
-    let p = storage::allocate_unique_file_path(dir, "clip", "mp4", true)
-        .expect("allocate overwrite");
+    let p =
+        storage::allocate_unique_file_path(dir, "clip", "mp4", true).expect("allocate overwrite");
     assert_eq!(p.file_name().unwrap(), "clip.mp4");
     assert!(p.exists());
 }
@@ -645,8 +643,7 @@ fn allocate_unique_file_path_errors_when_every_candidate_exists() {
         };
         fs::write(dir.join(format!("full-{suffix}.mp4")), b"x").unwrap();
     }
-    let res =
-        storage::allocate_unique_file_path_with_ts(dir, "full", "mp4", false, ts);
+    let res = storage::allocate_unique_file_path_with_ts(dir, "full", "mp4", false, ts);
     assert!(res.is_err());
 }
 
