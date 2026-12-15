@@ -39,6 +39,14 @@ pub fn find_ffmpeg_binary() -> Option<PathBuf> {
         // dev-layout <repo>/tools/ffmpeg.exe.
         if let Ok(exe) = env::current_exe() {
             if let Some(dir) = exe.parent() {
+                // Tauri 2 places configured bundle resources beside the app
+                // executable under "resources/". Also keep the dev/portable
+                // layouts used by local builds and manually unpacked releases.
+                list.push(dir.join("resources").join("ffmpeg.exe"));
+                list.push(dir.join("resources").join("tools").join("ffmpeg.exe"));
+                list.push(dir.join("_up_").join("tools").join("ffmpeg.exe"));
+                list.push(dir.join("_up_").join("ffmpeg.exe"));
+                list.push(dir.join("tools").join("ffmpeg.exe"));
                 list.push(dir.join("ffmpeg.exe"));
                 list.push(dir.join("ffmpeg"));
             }
