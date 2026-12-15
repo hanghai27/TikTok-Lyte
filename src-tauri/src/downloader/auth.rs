@@ -21,9 +21,8 @@ pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
     (!cookie_parts.is_empty()).then(|| cookie_parts.join("; "))
 }
 
-/// TikTok CDN media links can be bound to the WebView session via
-/// `tt_chain_token`. Forward only this narrowly-scoped token to allowlisted
-/// TikTok media hosts; never send sessionid/sid_tt or the full app cookie jar.
+/// Forward only explicitly allowlisted TikTok media cookies to allowlisted CDN hosts.
+/// Never send sessionid/sid_tt or the full app cookie jar to media servers.
 pub(super) fn tiktok_media_cookie_header(raw: Option<&str>) -> Option<String> {
     let mut allowed = Vec::new();
     for part in raw?.split(';') {
@@ -68,7 +67,7 @@ mod media_cookie_tests {
     use super::*;
 
     #[test]
-    fn media_cookie_header_forwards_only_tiktok_chain_token() {
+    fn media_cookie_header_forwards_only_allowlisted_tiktok_cookies() {
         let raw = Some(
             "sessionid=private-session; tt_chain_token=media-token%3Aabc; sid_tt=private-sid; ttwid=device",
         );
@@ -87,11 +86,9 @@ mod media_cookie_tests {
     }
 
     #[test]
-    fn media_cookie_header_is_empty_without_chain_token() {
-        assert_eq!(
-            tiktok_media_cookie_header(Some("sessionid=private; ttwid=device")),
-            None
-        );
+    fn media_cookie_header_allows_ttwid_but_not_account_session_cookies() {
+        assert_eq!(tiktok_media_cookie_header(Some("sessionid=private; ttwid=device")).as_deref(), Some("ttwid=device"));
+        assert_eq!(tiktok_media_cookie_header(Some("sessionid=private; sid_tt=private")), None);
         assert_eq!(tiktok_media_cookie_header(None), None);
     }
 }

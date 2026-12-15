@@ -101,7 +101,7 @@ fn extracts_universal_rehydration_video_sorting_h264_and_music() {
               "music": {
                 "title": "Rainy Loop",
                 "authorName": "Lofi Artist",
-                "playUrl": "https://sf16-ies-music-va.tiktokcdn.com/obj/music/rain.m4a"
+                "playUrl": "https://sf16-ies-music-va.tiktokcdn.com/obj/music/rain-track"
               },
               "video": {
                 "width": 1080,
