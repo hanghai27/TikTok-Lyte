@@ -445,11 +445,11 @@
 
       window.toggleAutoScroll = function () {
         if (window.__tiktoklyte_is_dm()) {
-          showToast('Auto-Scroll is not available in Messages');
+          showToast('Không thể tự động cuộn trong mục Tin nhắn');
           return;
         }
         window.autoScrollEnabled = !window.autoScrollEnabled;
-        showToast(window.autoScrollEnabled ? 'Auto-Scroll: ENABLED' : 'Auto-Scroll: DISABLED');
+        showToast(window.autoScrollEnabled ? 'Tự động cuộn: BẬT' : 'Tự động cuộn: TẮT');
       };
 
       // ── 2. Desktop Styles, Double-Click Selection Fix & Stage Button CSS ──
@@ -582,7 +582,7 @@
       var activeVideo: HTMLVideoElement | null = null;
       var _intendedPlaying = false;
       var _resumeOnVisible = false;
-      var _wasMutedBeforeHide = false;
+      var _wasĐã tắt tiếngBeforeHide = false;
       var _mutedByHide = false;
       var _playingAudios: HTMLAudioElement[] = [];
       var _userTouchedAudio = false;
@@ -715,7 +715,7 @@
           if (!v) return 'no-video';
           if (_mutedByHide) {
             _programmaticAudio = true;
-            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
+            try { v.muted = _wasĐã tắt tiếngBeforeHide; } finally { _programmaticAudio = false; }
             _mutedByHide = false;
           }
           if (!_userTouchedAudio && v.dataset.ttnowUserAudio !== '1' && !v.paused && v.muted) {
@@ -1109,7 +1109,7 @@
         }
 
         if (!getInvoke()) {
-          showToast('TikTok-Lyte Downloader bridge unavailable');
+          showToast('Cầu nối Trình tải xuống TikTok-Lyte không khả dụng');
           return false;
         }
         try {
@@ -1511,7 +1511,7 @@
             }));
             if (!v.paused) v.pause();
           } catch (_) {}
-          _wasMutedBeforeHide = v.muted;
+          _wasĐã tắt tiếngBeforeHide = v.muted;
           _mutedByHide = !v.muted;
           if (!v.muted) v.muted = true;
         }
@@ -1524,7 +1524,7 @@
         if (v) {
           if (_mutedByHide) {
             _programmaticAudio = true;
-            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
+            try { v.muted = _wasĐã tắt tiếngBeforeHide; } finally { _programmaticAudio = false; }
             _mutedByHide = false;
           }
           if (v.paused) {
@@ -1620,7 +1620,7 @@
           _userTouchedAudio = true;
           v.dataset.ttnowUserAudio = '1';
           v.muted = !v.muted;
-          showToast(v.muted ? 'Muted' : 'Unmuted');
+          showToast(v.muted ? 'Đã tắt tiếng' : 'Đã bật tiếng');
         }
       };
 
@@ -1656,13 +1656,13 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        showToast('Frame captured');
+        showToast('Đã chụp khung hình');
       }
 
       window.captureFrame = function () {
         const v = activeVideo || document.querySelector<HTMLVideoElement>('video');
         if (!v || !v.videoWidth || !v.videoHeight) {
-          showToast('No video frame available');
+          showToast('Không có khung hình video khả dụng');
           return;
         }
         try {
@@ -1677,7 +1677,7 @@
           // CORS-tainted video element fallback: retry via temporary CORS-enabled clone at currentTime
           var src = v.currentSrc || v.src;
           if (!src || src.indexOf('blob:') === 0) {
-            showToast('Frame capture blocked by TikTok CORS');
+            showToast('TikTok CORS đã chặn thao tác chụp khung hình');
             return;
           }
           try {
@@ -1694,7 +1694,7 @@
               if (!done) {
                 done = true;
                 cleanup();
-                showToast('Frame capture blocked by TikTok CORS');
+                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
               }
             }, 3500);
             tmp.addEventListener('seeked', function () {
@@ -1710,7 +1710,7 @@
                 context.drawImage(tmp, 0, 0);
                 triggerPngDownload(c2.toDataURL('image/png'));
               } catch (_) {
-                showToast('Frame capture blocked by TikTok CORS');
+                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
               } finally {
                 cleanup();
               }
@@ -1723,12 +1723,12 @@
                 done = true;
                 clearTimeout(timer);
                 cleanup();
-                showToast('Frame capture blocked by TikTok CORS');
+                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
               }
             }, { once: true });
             tmp.src = src;
           } catch (_) {
-            showToast('Frame capture blocked by TikTok CORS');
+            showToast('TikTok CORS đã chặn thao tác chụp khung hình');
           }
         }
       };
@@ -1749,15 +1749,15 @@
         }
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(url).then(function () {
-            showToast('URL copied');
+            showToast('Đã sao chép URL');
           }, function () {
             fallbackCopy(function (ok) {
-              showToast(ok ? 'URL copied' : 'Copy blocked — select the address bar instead');
+              showToast(ok ? 'Đã sao chép URL' : 'Không thể sao chép — hãy chọn và sao chép URL trên thanh địa chỉ');
             });
           });
         } else {
           fallbackCopy(function (ok) {
-            showToast(ok ? 'URL copied' : 'Copy blocked — select the address bar instead');
+            showToast(ok ? 'Đã sao chép URL' : 'Không thể sao chép — hãy chọn và sao chép URL trên thanh địa chỉ');
           });
         }
       };
