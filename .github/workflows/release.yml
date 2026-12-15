@@ -52,6 +52,19 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Download FFmpeg for Windows bundling
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path tools | Out-Null
+          $zip = "ffmpeg-win64-gpl.zip"
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
+          tar -xf $zip
+          $ffmpeg = Get-ChildItem -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $ffmpeg) { throw "ffmpeg.exe not found inside downloaded archive" }
+          Copy-Item $ffmpeg.FullName tools/ffmpeg.exe
+          Remove-Item $zip -Force
+          Get-ChildItem -Recurse -Directory | Where-Object { $_.Name -like 'ffmpeg-*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -82,6 +95,13 @@ jobs:
             Select-Object -First 1
           if ($exeSrc) {
             Copy-Item $exeSrc.FullName "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.exe"
+            # The standalone executable is retained for compatibility. The ZIP
+            # also carries the bundled FFmpeg resource next to the app.
+            $portableDir = "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable"
+            New-Item -ItemType Directory -Force -Path "$portableDir/resources" | Out-Null
+            Copy-Item $exeSrc.FullName "$portableDir/TikTok-Lyte.exe"
+            Copy-Item "tools/ffmpeg.exe" "$portableDir/resources/ffmpeg.exe"
+            Compress-Archive -Path "$portableDir/*" -DestinationPath "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.zip" -Force
           }
 
           # 2. NSIS installer (-setup.exe)
@@ -101,6 +121,7 @@ jobs:
           # Require all three Windows deliverables before uploading a partial release.
           $requiredArtifacts = @(
             "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.exe",
+            "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.zip",
             "release-files/TikTok-Lyte_${tag}_windows-x86_64-setup.exe",
             "release-files/TikTok-Lyte_${tag}_windows-x86_64.msi"
           )
@@ -153,6 +174,9 @@ jobs:
 
       - name: Type-check and build frontend bundles
         run: npm run build
+
+      - name: Prepare inert FFmpeg resource for macOS cross-build
+        run: mkdir -p tools && touch tools/ffmpeg.exe
 
       - name: Install Rust stable toolchain + cross targets
         uses: dtolnay/rust-toolchain@stable
@@ -228,6 +252,9 @@ jobs:
 
       - name: Type-check and build frontend bundles
         run: npm run build
+
+      - name: Prepare inert FFmpeg resource for Linux build
+        run: mkdir -p tools && touch tools/ffmpeg.exe
 
       - name: Install system dependencies (WebKit2GTK + Tauri requirements)
         run: |
