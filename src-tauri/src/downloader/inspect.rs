@@ -1,5 +1,10 @@
 use super::*;
 
+/// Normalize TikTok usernames consistently across page, seed, and oEmbed data.
+fn normalize_tiktok_username(value: &str) -> String {
+    value.trim_start_matches('@').to_string()
+}
+
 fn read_xml_attr(tag: &str, name: &str) -> Option<String> {
     let lower_tag = tag.to_ascii_lowercase();
     let needle = format!("{}=", name.to_ascii_lowercase());
@@ -604,9 +609,8 @@ fn parse_ttnow_seed(
         .or_else(|| video_hint.map(str::to_string))
         .unwrap_or_default();
     let username = json_str(root, &["username", "uniqueId"])
-        .unwrap_or("")
-        .trim_start_matches('@')
-        .to_string();
+        .map(normalize_tiktok_username)
+        .unwrap_or_default();
     let display_name = json_str(root, &["displayName", "nickname"])
         .unwrap_or("")
         .to_string();
@@ -755,9 +759,8 @@ fn build_post_from_node(
         .and_then(|a| json_str(a, &["uniqueId", "unique_id", "shortId"]))
         .or_else(|| json_str(node, &["author", "authorName"]))
         .or(username_hint)
-        .unwrap_or("")
-        .trim_start_matches('@')
-        .to_string();
+        .map(normalize_tiktok_username)
+        .unwrap_or_default();
     let display_name = author_obj
         .and_then(|a| json_str(a, &["nickname", "name"]))
         .or_else(|| json_str(node, &["nickname"]))
@@ -1040,9 +1043,8 @@ pub fn extract_post_from_html_with_user(
 
     let video_id = video_hint.unwrap_or("").to_string();
     let username = username_hint
-        .unwrap_or("")
-        .trim_start_matches('@')
-        .to_string();
+        .map(normalize_tiktok_username)
+        .unwrap_or_default();
     let is_photo = items.iter().all(|i| i.kind == "image");
     let post_url = canonical_post_url(&username, &video_id, is_photo);
 
@@ -1070,11 +1072,10 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
         .or_else(|| {
             json_str(&val, &["author_url"])
                 .and_then(|u| u.rsplit('/').find(|s| !s.is_empty()))
-                .map(|s| s.trim_start_matches('@'))
+                .map(normalize_tiktok_username)
         })
-        .unwrap_or("")
-        .trim_start_matches('@')
-        .to_string();
+        .map(|username| normalize_tiktok_username(&username))
+        .unwrap_or_default();
     let video_id = json_str(&val, &["embed_product_id"])
         .map(str::to_string)
         .or_else(|| video_hint.map(str::to_string))
