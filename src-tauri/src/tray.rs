@@ -183,7 +183,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let _tray = TrayIconBuilder::new()
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("TikTok-Lyte Desktop")
+        .tooltip("TikTok-Lyte trên máy tính")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show_hide" => {
                 toggle_main_window(app);
@@ -426,7 +426,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   card.appendChild(sub);
 
   var ver = el('p', 'color:#8e8ea0;font-size:0.78rem;margin-bottom:1.2rem;');
-  ver.textContent = 'v{VERSIBẬT} • Powered by Rust & Tauri v2';
+  ver.textContent = 'v{VERSION} • Powered by Rust & Tauri v2';
   card.appendChild(ver);
 
   // Author
@@ -459,7 +459,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   document.body.appendChild(overlay);
 }})();
                     "##,
-                        VERSIBẬT = env!("CARGO_PKG_VERSIBẬT"),
+                        VERSION = env!("CARGO_PKG_VERSION"),
                     );
                     let _ = main.eval(&about_js);
                 }
