@@ -3,8 +3,14 @@ use super::*;
 /// Accept only TikTok-hosted direct M4A audio URLs.
 pub fn direct_audio_extension(raw: &str) -> Option<&'static str> {
     let clean = raw.trim();
-    if !is_tiktok_media_url(clean) { return None; }
-    let path = clean.split('?').next().unwrap_or(clean).to_ascii_lowercase();
+    if !is_tiktok_media_url(clean) {
+        return None;
+    }
+    let path = clean
+        .split('?')
+        .next()
+        .unwrap_or(clean)
+        .to_ascii_lowercase();
     path.ends_with(".m4a").then_some("m4a")
 }
 
@@ -566,7 +572,9 @@ pub(super) fn fetch_audio_only_to_path(
         let mut attempted = false;
         for candidate in [audio_url, music_url].into_iter().flatten() {
             let direct_url = candidate.trim();
-            let Some(extension) = direct_audio_extension(direct_url) else { continue; };
+            let Some(extension) = direct_audio_extension(direct_url) else {
+                continue;
+            };
             attempted = true;
             let temp_audio = unique_temp_media_path("music-src", extension);
             if let Err(error) =
@@ -650,7 +658,8 @@ pub(super) fn fetch_audio_only_to_path(
         let _ = fs::remove_file(&temp_v);
         return Err("Luồng video TikTok này không có track âm thanh để trích xuất.".to_string());
     }
-    let res = extract_audio_aac_m4a_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
+    let res =
+        extract_audio_aac_m4a_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
     let _ = fs::remove_file(&temp_v);
     res?;
     validate_or_remove_m4a(target_path)?;
