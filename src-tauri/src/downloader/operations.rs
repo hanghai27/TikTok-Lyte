@@ -23,9 +23,7 @@ fn pick_item_format<'a>(
 
 /// Return the requested item, falling back to the first item when the index is stale.
 fn selected_item(post: &InspectedPost, item_index: usize) -> Option<&MediaItem> {
-    post.items
-        .get(item_index)
-        .or_else(|| post.items.first())
+    post.items.get(item_index).or_else(|| post.items.first())
 }
 
 /// Slide-aware file stem for one media item of a post.
