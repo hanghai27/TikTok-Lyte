@@ -1194,7 +1194,7 @@ fn settings_data_directory<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Resu
     Ok(dir)
 }
 
-fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+pub(crate) fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.unminimize();
         let _ = window.show();
