@@ -13,7 +13,7 @@ Not affiliated with, endorsed by, or sponsored by TikTok Ltd. or ByteDance Ltd.
 - **Lyte Glass-Cyber HUD** — a single floating pill (bottom-right) that detects the video
   currently playing in the viewport and opens the native downloader. `Ctrl+Shift+D` works too.
 - **Native downloader window** — quality/format selection, image posts, HLS/DASH → MP4 via a
-  bundled ffmpeg, caption + metadata sidecar files, saved to `Downloads/TikTok-Lyte/`.
+  direct MP4 video downloads, photo carousels, caption + metadata sidecar files, saved to `Downloads/TikTok-Lyte/`.
 - **Ad & tracker filtering** — same-origin feed JSON scrubbing, sponsored-card DOM sweep,
   cosmetic CSS hiding. Toggleable in Settings.
 - **System tray** — show/hide, always-on-top, feed shortcuts (For You / Following / Explore /
@@ -43,7 +43,7 @@ Requires Node 20+, Rust stable, and the Tauri v2 system prerequisites for your O
 
 Releases are built by `.github/workflows/release.yml` on `v*.*.*` tags (or manual dispatch).
 The workflow produces a NSIS `-setup.exe`, an MSI, a portable `.exe`, and `checksums.txt`
-(SHA-256 for every artifact), then publishes them to GitHub Releases. ffmpeg is bundled as a
+(SHA-256 for every artifact), then publishes them to GitHub Releases. The downloader uses direct MP4 streams and does not bundle a media-processing runtime.
 Tauri resource so downloads work out of the box.
 
 Local packaging: `npm run tauri:build`.
@@ -71,7 +71,6 @@ src-tauri/
     urls.rs              URL parsing and TikTok host validation
     inspect.rs           Page payload and media inspection
     transport.rs         HTTP/curl process lifecycle and transfer progress
-    ffmpeg.rs            FFmpeg probing and media conversion
     metadata.rs          Caption and metadata sidecars
     auth.rs              Authenticated request support
     storage.rs           Download paths and atomic file operations
@@ -107,7 +106,7 @@ TikTok website changes cannot be guaranteed to self-repair automatically. Keep t
 - Non-HTTP(S) schemes (`file:`, `javascript:`, custom) can never navigate inside the webview.
 - `settings_set` accepts a fixed key whitelist with per-key validation — the tiktok.com origin
   cannot plant arbitrary config.
-- Local pages ship a strict CSP; ffmpeg/media URLs are validated against TikTok CDN allowlists
+- Local pages ship a strict CSP; media URLs are validated against TikTok CDN allowlists
   before any shell command runs.
 - No telemetry. Diagnostics are opt-in (`diag!` logs in debug builds only).
 

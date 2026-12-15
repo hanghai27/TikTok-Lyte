@@ -52,21 +52,6 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Download ffmpeg for bundling
-        # tools/ffmpeg.exe is gitignored (post-install artifact) — the Tauri
-        # bundle config references it as a resource, so CI must provide it.
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path tools | Out-Null
-          $zip = "ffmpeg-win64-gpl.zip"
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
-          tar -xf $zip
-          $ffmpeg = Get-ChildItem -Recurse -Filter ffmpeg.exe | Select-Object -First 1
-          if (-not $ffmpeg) { throw "ffmpeg.exe not found inside downloaded archive" }
-          Copy-Item $ffmpeg.FullName tools/ffmpeg.exe
-          Remove-Item $zip -Force
-          Get-ChildItem -Recurse -Directory | Where-Object { $_.Name -like 'ffmpeg-*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -169,13 +154,6 @@ jobs:
       - name: Type-check and build frontend bundles
         run: npm run build
 
-      - name: Placeholder ffmpeg resource (no bundling on macOS job)
-        # tauri.conf.json lists ../tools/ffmpeg.exe as a bundle resource.
-        # Plain `cargo build` does not resolve resources, but keep the path
-        # present so tauri-build never trips on a missing file. Runtime lookup
-        # on Unix uses `tools/ffmpeg` (no .exe), so this placeholder is inert.
-        run: mkdir -p tools && touch tools/ffmpeg.exe
-
       - name: Install Rust stable toolchain + cross targets
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -250,9 +228,6 @@ jobs:
 
       - name: Type-check and build frontend bundles
         run: npm run build
-
-      - name: Placeholder ffmpeg resource (no bundling on Linux job)
-        run: mkdir -p tools && touch tools/ffmpeg.exe
 
       - name: Install system dependencies (WebKit2GTK + Tauri requirements)
         run: |
@@ -344,7 +319,7 @@ jobs:
             ### 🚀 Highlights in ${{ steps.tag.outputs.value }}
 
             - 🌐 **Issue #1 Fix (Windows HTTP 403)**: Removed stale hardcoded `Chrome/126.0.0.0` user-agent overrides, restored `wry` default WebView2 features (`msWebOOUI,msPdfOOUI,msSmartScreenProtection`) alongside occlusion/overlay/autoplay flags, and removed `no-referrer` from the splash screen.
-            - ⬇️ **Standalone Media Downloader (`downloader.html`)**: Stage-anchored top-right Download button (stays clear when Comments open and tracks scrolled For You videos with Comments open or closed) + tray entry supporting authentic original-resolution Videos (`H.264`/`HEVC`/`AAC`, with automatic `music.playUrl` audio muxing for video-only streams), Photo Carousels (`JPG`/`PNG`/`WebP`/`AVIF`/`HEIC`), Audio `.m4a`, Animated GIF export, and Full Post bundles via system `curl` + optional `ffmpeg` with strict TikTok-only cookie isolation.
+            - ⬇️ **Standalone Media Downloader (`downloader.html`)**: Stage-anchored top-right Download button (stays clear when Comments open and tracks scrolled For You videos with Comments open or closed) + tray entry supporting direct MP4 video downloads, Photo Carousels (`JPG`/`PNG`/`WebP`/`AVIF`/`HEIC`), captions, metadata, and Full Post bundles via system `curl` with TikTok-domain cookie isolation.
             - 🖱️ **Double-Click-to-Like Selection Fix**: Scoped `user-select: none` and `selectstart`/`dblclick` guards to player surfaces so double-clicking to like no longer highlights the whole viewport while comments, captions, inputs, and DMs keep native selection.
             - 🔊 **Windows Volume Mixer Branding & Audio**: Sessions display `"TikTok-Lyte"` with the executable icon across active render endpoints (`EnumAudioEndpoints`), backed by a crash-safe `audio-muted.flag` recovery marker and foreground audio readiness.
             - ⚡ **Cross-Platform Performance & Polish**: Added targeted `scrollFeedBy` scrolling, `prefers-reduced-motion` support, Windows WebView2 hide-sleep (`TrySuspend`/`Resume`), Linux WebKitGTK/Wayland runtime tuning, macOS Dock `Reopen` and `WKWebView` OAuth `window.opener` fixes, and universal work-area window clamping across all OSes.
@@ -369,9 +344,7 @@ jobs:
             - **Linux**: `chmod +x TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64 && ./TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64`
 
             ---
-            ffmpeg is bundled inside the installer/portable exe for HLS/DASH video downloads.
-            On macOS/Linux raw binaries, install `ffmpeg` via your package manager for
-            HLS/DASH remuxing — progressive MP4 downloads work without it.
+            Video downloads use direct MP4 streams and require no external media-processing runtime.
           draft: false
           prerelease: false
           files: |
