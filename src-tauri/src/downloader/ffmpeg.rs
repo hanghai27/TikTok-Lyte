@@ -153,22 +153,6 @@ pub fn is_valid_download_video_header(bytes: &[u8], allow_webm: bool) -> bool {
         && (is_valid_mp4_header(bytes) || (allow_webm && is_valid_webm_header(bytes)))
 }
 
-/// Validate an MP3 stream before saving it with an .mp3 extension.
-pub fn is_valid_mp3_header(bytes: &[u8]) -> bool {
-    if looks_like_html_error(bytes) {
-        return false;
-    }
-    if bytes.len() >= 10 && bytes.starts_with(b"ID3") {
-        return true;
-    }
-    bytes.len() >= 3
-        && bytes[0] == 0xff
-        && bytes[1] & 0xe0 == 0xe0
-        && bytes[1] & 0x06 != 0
-        && (bytes[2] >> 4) & 0x0f != 0x0f
-        && (bytes[2] >> 2) & 0x03 != 0x03
-}
-
 pub fn detect_image_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.len() < 6 || looks_like_html_error(bytes) {
         return None;
@@ -700,58 +684,6 @@ pub fn extract_audio_aac_m4a_ffmpeg(
     out_path: &Path,
 ) -> Result<(), String> {
     extract_audio_aac_m4a_ffmpeg_with_streams(ffmpeg, input_path, out_path, None)
-}
-
-/// Extract an audio-only MP3 track. Always encode to a real MPEG Layer III stream;
-/// the output extension is never used as a substitute for transcoding.
-pub fn extract_audio_mp3_ffmpeg_with_streams(
-    ffmpeg: &Path,
-    input_path: &Path,
-    out_path: &Path,
-    preprobed: Option<&MediaStreamsInfo>,
-) -> Result<(), String> {
-    let owned;
-    let streams = match preprobed {
-        Some(s) => s,
-        None => {
-            owned = probe_media_streams(ffmpeg, input_path);
-            &owned
-        }
-    };
-    if streams.audio_state == Mp4AudioState::Missing {
-        return Err("Nguồn đã chọn không chứa luồng âm thanh.".to_string());
-    }
-    let args: Vec<std::ffi::OsString> = vec![
-        "-y".into(),
-        "-fflags".into(),
-        "+genpts".into(),
-        "-i".into(),
-        input_path.as_os_str().to_os_string(),
-        "-vn".into(),
-        "-sn".into(),
-        "-dn".into(),
-        "-map".into(),
-        "0:a:0".into(),
-        "-c:a".into(),
-        "libmp3lame".into(),
-        "-b:a".into(),
-        "192k".into(),
-        "-ac".into(),
-        "2".into(),
-        "-ar".into(),
-        "44100".into(),
-        "-f".into(),
-        "mp3".into(),
-    ];
-    run_ffmpeg_to_atomic_output(ffmpeg, args, out_path, "mp3", "mp3", "MP3 audio extraction")
-}
-
-pub fn extract_audio_mp3_ffmpeg(
-    ffmpeg: &Path,
-    input_path: &Path,
-    out_path: &Path,
-) -> Result<(), String> {
-    extract_audio_mp3_ffmpeg_with_streams(ffmpeg, input_path, out_path, None)
 }
 
 /// Export a video file as an infinite-loop animated GIF using a per-frame 256-color palette.
