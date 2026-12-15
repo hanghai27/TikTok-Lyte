@@ -27,7 +27,9 @@ pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
 pub(super) fn tiktok_media_cookie_header(raw: Option<&str>) -> Option<String> {
     let raw = raw?;
     for part in raw.split(';') {
-        let (name, value) = part.trim().split_once('=')?;
+        let Some((name, value)) = part.trim().split_once('=') else {
+            continue;
+        };
         if name.trim().eq_ignore_ascii_case("tt_chain_token") {
             let value = strip_ctl_chars(value).trim().to_string();
             if !value.is_empty() {
