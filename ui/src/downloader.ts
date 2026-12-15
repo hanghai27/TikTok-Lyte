@@ -238,13 +238,13 @@
     const fmt = selectedFormatForItem(item);
     const dims = fmt?.width && fmt?.height ? `${fmt.width}\u00d7${fmt.height}` : "";
     if (fmt?.ext === "gif" || item.kind === "gif") {
-      const desc = fmt?.ext === "gif" ? "Animated GIF (FFmpeg)" : "MP4 loop";
+      const desc = fmt?.ext === "gif" ? "GIF động (FFmpeg)" : "Video MP4 lặp";
       audioSpecPreview.textContent = dims ? `${dims} (${desc})` : desc;
     } else if (item.kind === "video") {
       const codec = fmt?.codecs ? fmt.codecs.toUpperCase() : "";
       const bitrate = fmt && fmt.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
       const meta = [codec, bitrate].filter(Boolean).join(" \u00b7 ")
-        || (currentPost?.ffmpegAvailable ? "AAC 192 kbps \u00b7 MP4 / M4A" : "MP4 stream");
+        || (currentPost?.ffmpegAvailable ? "AAC 192 kbps \u00b7 MP4 / M4A" : "Luồng MP4");
       audioSpecPreview.textContent = dims ? `${dims} (${meta})` : meta;
     } else {
       audioSpecPreview.textContent = dims ? `${dims} Ảnh tĩnh` : "Ảnh ở độ phân giải gốc";
@@ -311,12 +311,12 @@
       downloadAudioBtn.disabled = busy || !hasAudioSource || !canDownloadAudio;
       downloadAudioLabel.textContent = "Tải nhạc (.mp3)";
       downloadAudioBtn.title = !hasAudioSource
-        ? "No audio source was found in this TikTok post"
+        ? "Không tìm thấy nguồn âm thanh trong bài đăng TikTok này"
         : !canDownloadAudio
-          ? "Install FFmpeg, or use a post with a direct MP3 music track"
+          ? "Hãy cài FFmpeg hoặc chọn bài đăng có bản nhạc MP3 trực tiếp"
           : directMp3 && !currentPost?.ffmpegAvailable
-            ? "Save TikTok's original MP3 music track without FFmpeg"
-            : "Convert and save audio as MP3 (192 kbps) with FFmpeg";
+            ? "Lưu bản nhạc MP3 gốc từ TikTok mà không cần FFmpeg"
+            : "Chuyển đổi và lưu âm thanh thành MP3 (192 kbps) bằng FFmpeg";
     }
     if (isImageOnlyPost) {
       if (items.length > 1) {
@@ -325,18 +325,18 @@
           actionsNote.textContent = `Lưu toàn bộ ${items.length} ảnh theo thứ tự cùng caption.txt và metadata.json vào một thư mục.`;
         }
       } else {
-        setBundleButtonLabel("Save Image + Caption");
+        setBundleButtonLabel("Lưu ảnh và chú thích");
         if (actionsNote) {
           actionsNote.textContent = "Lưu ảnh ở độ phân giải gốc cùng caption.txt và metadata.json.";
         }
       }
     } else if (items.length > 1) {
-      setBundleButtonLabel(`Save Full Post (${items.length} items)`);
+      setBundleButtonLabel(`Lưu toàn bộ bài đăng (${items.length} items)`);
       if (actionsNote) {
         actionsNote.textContent = `Lưu toàn bộ ${items.length} mục nội dung cùng caption.txt và metadata.json vào một thư mục.`;
       }
     } else {
-      setBundleButtonLabel("Save Full Post");
+      setBundleButtonLabel("Lưu toàn bộ bài đăng");
       if (actionsNote) {
         actionsNote.textContent = "Lưu toàn bộ nội dung cùng caption.txt và metadata.json vào một thư mục.";
       }
@@ -425,9 +425,9 @@
       removePreviewThumb();
       previewEmpty.hidden = false;
       previewTag.hidden = true;
-      setPreviewEmptyMessage("Preview loads automatically on inspection", "idle");
+      setPreviewEmptyMessage("Bản xem trước sẽ tự động tải khi phân tích", "idle");
       if (outputNamePreview) outputNamePreview.textContent = "username-YYYYMMDD-videoId.mp4";
-      if (audioSpecPreview) audioSpecPreview.textContent = "Original resolution";
+      if (audioSpecPreview) audioSpecPreview.textContent = "Độ phân giải gốc";
       return;
     }
 
@@ -446,7 +446,7 @@
       if (!previewThumb) {
         previewThumb = document.createElement("img");
         previewThumb.id = "preview-thumb";
-        previewThumb.alt = "Selected TikTok media preview";
+        previewThumb.alt = "Bản xem trước nội dung TikTok đã chọn";
         previewBox.prepend(previewThumb);
       }
       previewThumb.onload = () => {
@@ -463,7 +463,7 @@
         }
         removePreviewThumb();
         previewEmpty.hidden = false;
-        setPreviewEmptyMessage("Preview unavailable. Formats are ready to save.", "unavailable");
+        setPreviewEmptyMessage("Không có bản xem trước. Các định dạng đã sẵn sàng để lưu.", "unavailable");
       };
       previewThumb.src = thumbCandidates[0];
       previewThumb.hidden = false;
@@ -473,7 +473,7 @@
     } else {
       removePreviewThumb();
       previewEmpty.hidden = false;
-      setPreviewEmptyMessage("Preview unavailable. Formats are ready to save.", "unavailable");
+      setPreviewEmptyMessage("Không có bản xem trước. Các định dạng đã sẵn sàng để lưu.", "unavailable");
     }
 
     updateAudioAndFormatSpec(item);
@@ -589,8 +589,8 @@
       return `Đã sẵn sàng: phát hiện ${total} mục nội dung. Đang xem mục ${itemNum}.`;
     }
     return items[0].kind === "gif"
-      ? "Ready: animated GIF detected."
-      : "Ready: video stream detected.";
+      ? "Đã sẵn sàng: phát hiện GIF động."
+      : "Đã sẵn sàng: phát hiện luồng video.";
   }
 
   function updatePrimaryButtonForSelection(item: TikTokLyteMediaItem, slideIndex: number) {
@@ -616,7 +616,7 @@
       opt.value = "";
       opt.textContent = "Không tìm thấy định dạng phù hợp";
       formatSelect.appendChild(opt);
-      setPrimaryDownloadLabel("Download Selected");
+      setPrimaryDownloadLabel("Tải mục đã chọn");
       syncSlideStrip(slideIndex);
       updatePreview(item || null, slideIndex);
       updateActionButtons();
@@ -642,7 +642,7 @@
     const total = post.items.length;
     const chips = [
       post.username ? `@${post.username}` : "@tiktok",
-      post.videoId ? `Post ${post.videoId}` : "TikTok Post",
+      post.videoId ? `Post ${post.videoId}` : "Bài đăng TikTok",
       `${total} ${total === 1 ? "item" : "items"}`
     ];
     chips.forEach(text => {
@@ -665,8 +665,8 @@
     }
     renderMetaChips(post);
     engineBadge.textContent = post.ffmpegAvailable
-      ? "FFmpeg Audio & GIF Ready"
-      : "MP4 Direct";
+      ? "FFmpeg đã sẵn sàng xử lý âm thanh và GIF"
+      : "MP4 trực tiếp";
     engineBadge.setAttribute("data-ready", post.ffmpegAvailable ? "ffmpeg" : "progressive");
     captionInput.value = post.caption || "";
 
@@ -675,7 +675,7 @@
     post.items.forEach((item, idx) => {
       const opt = document.createElement("option");
       opt.value = String(idx);
-      const kindLabel = item.kind === "gif" ? "GIF" : item.kind === "video" ? "Video" : "Photo";
+      const kindLabel = item.kind === "gif" ? "GIF" : item.kind === "video" ? "Video" : "Ảnh";
       opt.textContent = total > 1
         ? `Slide ${idx + 1} / ${total} (${kindLabel})`
         : `Slide 1 (${kindLabel})`;
@@ -704,7 +704,7 @@
     setBusy(true, "inspect");
     if (previewBox && !previewThumb && previewBox.getAttribute("data-state") !== "ready") {
       previewEmpty.hidden = false;
-      setPreviewEmptyMessage("Inspecting post media and caption...", "loading");
+      setPreviewEmptyMessage("Đang phân tích nội dung và chú thích bài đăng...", "loading");
     }
     setStatus("Đang phân tích định dạng, các mức độ phân giải và chú thích của bài đăng TikTok...");
     try {
@@ -716,7 +716,7 @@
       setStatus(formatReadyStatus(post, currentSlideIndex()), "ok");
     } catch (error: unknown) {
       if (previewBox && previewBox.getAttribute("data-state") === "loading") {
-        setPreviewEmptyMessage("Preview loads automatically on inspection", "idle");
+        setPreviewEmptyMessage("Bản xem trước sẽ tự động tải khi phân tích", "idle");
       }
       setStatus(getErrorMessage(error), "err");
     } finally {
@@ -1009,8 +1009,8 @@
         || currentPost.items.some(item => item.formats.some(format => isDirectMp3MusicUrl(format.audioUrl)))
       );
       setStatus(directMp3
-        ? "Downloading original music track (.mp3) to Downloads/TikTok-Lyte..."
-        : "Converting and saving audio as MP3 (192 kbps) to Downloads/TikTok-Lyte...");
+        ? "Đang tải bản nhạc MP3 gốc vào Tải xuống/TikTok-Lyte..."
+        : "Đang chuyển đổi và lưu âm thanh thành MP3 (192 kbps) vào Tải xuống/TikTok-Lyte...");
     } else if (mode === "bundle") {
       setProgress(0, currentPost.items.length);
       setStatus(`Đang lưu toàn bộ bài đăng (0/${currentPost.items.length} mục)...`);
