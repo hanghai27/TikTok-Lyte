@@ -35,12 +35,6 @@ pub(crate) fn open_safe_url_internal(url: &str) -> Result<()> {
     Ok(())
 }
 
-/// Open a URL in the OS default browser / handler (legacy command alias).
-#[tauri::command]
-pub async fn jump_to_external(url: String) -> Result<()> {
-    open_safe_url_internal(&url)
-}
-
 /// Open a URL in the OS default browser / handler.
 #[tauri::command]
 pub async fn open_external_url(url: String) -> Result<()> {
