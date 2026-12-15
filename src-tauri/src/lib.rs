@@ -1015,7 +1015,8 @@ pub(crate) fn open_downloader_window_internal(
 
     let Some(dl_win) = app.get_webview_window(DOWNLOADER_WINDOW_LABEL) else {
         return Err(
-            "TikTok-Lyte — Trình tải xuống window failed to initialize (missing after build).".to_string(),
+            "TikTok-Lyte — Trình tải xuống window failed to initialize (missing after build)."
+                .to_string(),
         );
     };
     #[cfg(windows)]
