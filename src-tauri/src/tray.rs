@@ -94,7 +94,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     // ── Bảng tin TikTok Submenu ──
     let for_you = MenuItemBuilder::with_id("for_you", "🔥 Bảng tin Dành cho bạn").build(app)?;
-    let following = MenuItemBuilder::with_id("following", "👥 Bảng tin Đang follow").build(app)?;
+    let following = MenuItemBuilder::with_id("following", "👥 Bảng tin Đang theo dõi").build(app)?;
     let friends = MenuItemBuilder::with_id("friends", "🤝 Bảng tin Bạn bè").build(app)?;
     let explore = MenuItemBuilder::with_id("explore", "🔍 Khám phá / Tìm kiếm").build(app)?;
     let live = MenuItemBuilder::with_id("live", "🔴 Phát trực tiếp").build(app)?;
@@ -426,7 +426,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   card.appendChild(sub);
 
   var ver = el('p', 'color:#8e8ea0;font-size:0.78rem;margin-bottom:1.2rem;');
-  ver.textContent = 'v{VERSION} • Powered by Rust & Tauri v2';
+  ver.textContent = 'v{VERSION} • Vận hành bởi Rust & Tauri v2';
   card.appendChild(ver);
 
   // Author
