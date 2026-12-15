@@ -17,6 +17,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": ["../tools/ffmpeg.exe"],
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
