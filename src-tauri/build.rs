@@ -13,7 +13,6 @@ fn main() {
     // (https://www.tiktok.com) or local downloader with "Command ... not allowed by ACL".
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
-            "jump_to_external",
             "open_external_url",
             "open_downloads_folder",
             "open_downloader_window",
