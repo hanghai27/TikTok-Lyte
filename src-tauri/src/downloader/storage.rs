@@ -74,8 +74,14 @@ pub fn replace_file_atomically(temp_path: &Path, target_path: &Path) -> Result<(
         if had_backup {
             let _ = fs::remove_file(&backup);
         }
-    } else if had_backup {
-        let _ = fs::rename(&backup, target_path);
+    } else {
+        // A failed copy may leave a partial destination. Remove it before
+        // restoring the backup (required on platforms where rename cannot
+        // replace an existing file).
+        let _ = fs::remove_file(target_path);
+        if had_backup {
+            let _ = fs::rename(&backup, target_path);
+        }
     }
     res
 }
