@@ -145,17 +145,13 @@ fn mp4_header() -> Vec<u8> {
 
 #[test]
 fn accepts_valid_mp4_and_rejects_html_errors() {
-    assert!(is_valid_download_video_header(&mp4_header(), true));
-    assert!(!is_valid_download_video_header(
-        b"<html>Access Denied</html>",
-        true
-    ));
-    assert!(!is_valid_download_video_header(b"plain text", true));
+    assert!(is_valid_download_video_header(&mp4_header()));
+    assert!(!is_valid_download_video_header(b"<html>Access Denied</html>"));
+    assert!(!is_valid_download_video_header(b"plain text"));
 }
 
 #[test]
-fn webm_only_when_allowed() {
+fn rejects_webm_for_mp4_only_downloader() {
     let webm = [0x1a, 0x45, 0xdf, 0xa3, 0x00];
-    assert!(is_valid_download_video_header(&webm, true));
-    assert!(!is_valid_download_video_header(&webm, false));
+    assert!(!is_valid_download_video_header(&webm));
 }

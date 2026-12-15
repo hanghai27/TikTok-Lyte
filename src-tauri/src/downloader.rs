@@ -68,7 +68,7 @@ pub fn is_valid_mp4_header(bytes: &[u8]) -> bool {
     bytes.len() >= 8 && &bytes[4..8] == b"ftyp"
 }
 
-pub fn is_valid_download_video_header(bytes: &[u8], _allow_webm: bool) -> bool {
+pub fn is_valid_download_video_header(bytes: &[u8]) -> bool {
     !looks_like_html_error(bytes) && is_valid_mp4_header(bytes)
 }
 

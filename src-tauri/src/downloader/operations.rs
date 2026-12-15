@@ -52,7 +52,7 @@ async fn save_media_bytes(
 
     tokio::task::spawn_blocking(move || -> Result<String, String> {
         if media_type.eq_ignore_ascii_case("video") {
-            if !is_valid_download_video_header(&data, false) {
+            if !is_valid_download_video_header(&data) {
                 return Err("Dữ liệu tải xuống không phải MP4 hợp lệ.".to_string());
             }
             let temp_path = write_bytes_to_temp_near(&target_path, "vbytes", "mp4", &data)?;
