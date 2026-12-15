@@ -92,7 +92,7 @@ function scrubAds(root: unknown): number {
 }
 
 const API_FEED_RE =
-  /^\/api\/(?:v\d+\/)?(?:recommend|related|search|challenge|music|user|post|share)\//i;
+  /^\/api\/(?:v\d+\/)?(?:recommend|related|search)\//i;
 
 function shouldScrub(rawUrl: string): boolean {
   try {
