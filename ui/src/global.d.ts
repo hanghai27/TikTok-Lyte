@@ -30,6 +30,7 @@ declare global {
     musicTitle: string | null;
     musicAuthor: string | null;
     musicUrl: string | null;
+    ffmpegAvailable: boolean;
     items: TikTokLyteMediaItem[];
   }
 
