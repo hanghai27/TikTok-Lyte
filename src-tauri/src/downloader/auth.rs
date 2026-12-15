@@ -64,7 +64,6 @@ pub(super) fn escape_curl_config_header(header_name: &str, value: &str) -> Optio
     Some(format!("header = \"{header_name}: {escaped}\"\n"))
 }
 
-
 #[cfg(test)]
 mod media_cookie_tests {
     use super::*;
@@ -83,8 +82,7 @@ mod media_cookie_tests {
     #[test]
     fn media_cookie_header_preserves_equals_in_token_value() {
         assert_eq!(
-            tiktok_media_cookie_header(Some("tt_chain_token=abc==; sessionid=private"))
-                .as_deref(),
+            tiktok_media_cookie_header(Some("tt_chain_token=abc==; sessionid=private")).as_deref(),
             Some("tt_chain_token=abc==")
         );
     }
