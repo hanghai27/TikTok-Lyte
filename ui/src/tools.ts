@@ -582,7 +582,7 @@
       var activeVideo: HTMLVideoElement | null = null;
       var _intendedPlaying = false;
       var _resumeOnVisible = false;
-      var _wasĐã tắt tiếngBeforeHide = false;
+      var _wasMutedBeforeHide = false;
       var _mutedByHide = false;
       var _playingAudios: HTMLAudioElement[] = [];
       var _userTouchedAudio = false;
@@ -715,7 +715,7 @@
           if (!v) return 'no-video';
           if (_mutedByHide) {
             _programmaticAudio = true;
-            try { v.muted = _wasĐã tắt tiếngBeforeHide; } finally { _programmaticAudio = false; }
+            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
             _mutedByHide = false;
           }
           if (!_userTouchedAudio && v.dataset.ttnowUserAudio !== '1' && !v.paused && v.muted) {
@@ -1511,7 +1511,7 @@
             }));
             if (!v.paused) v.pause();
           } catch (_) {}
-          _wasĐã tắt tiếngBeforeHide = v.muted;
+          _wasMutedBeforeHide = v.muted;
           _mutedByHide = !v.muted;
           if (!v.muted) v.muted = true;
         }
@@ -1524,7 +1524,7 @@
         if (v) {
           if (_mutedByHide) {
             _programmaticAudio = true;
-            try { v.muted = _wasĐã tắt tiếngBeforeHide; } finally { _programmaticAudio = false; }
+            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
             _mutedByHide = false;
           }
           if (v.paused) {
