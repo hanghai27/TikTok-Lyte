@@ -1024,15 +1024,46 @@
       }
     }
     try {
-      const result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
-        post: currentPost,
-        itemIndex,
-        formatId,
-        mode,
-        customCaption: captionInput.value
-      });
+      const initialPost = currentPost;
+      let downloadPost = initialPost;
+      let downloadItemIndex = itemIndex;
+      let downloadFormatId = formatId;
+      let result: TikTokLyteDownloadOutcome;
+      try {
+        result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
+          post: downloadPost,
+          itemIndex: downloadItemIndex,
+          formatId: downloadFormatId,
+          mode,
+          customCaption: captionInput.value
+        });
+      } catch (firstError) {
+        // CDN signatures can expire between inspection and download. Refresh
+        // the post once (without the cached WebView seed) and retry a single
+        // file action using the newly resolved media URLs.
+        if (mode === "bundle" || !/\\b403\\b/.test(getErrorMessage(firstError))) {
+          throw firstError;
+        }
+        setStatus("Liên kết media đã hết hạn hoặc bị CDN từ chối. Đang phân tích lại bài đăng và thử tải lại...", "warn");
+        const freshUrl = urlInput.value.trim() || initialPost.postUrl;
+        const freshPost = await invoke<TikTokLyteInspectedPost>("inspect_tiktok_post", {
+          url: freshUrl,
+          seedPayloadJson: null
+        });
+        renderPost(freshPost, freshUrl);
+        downloadPost = freshPost;
+        downloadItemIndex = Math.min(itemIndex, Math.max(0, freshPost.items.length - 1));
+        downloadFormatId = formatSelect.value || null;
+        result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
+          post: downloadPost,
+          itemIndex: downloadItemIndex,
+          formatId: downloadFormatId,
+          mode,
+          customCaption: captionInput.value
+        });
+      }
       if (mode === "bundle") {
-        setProgress(currentPost.items.length, currentPost.items.length);
+        setProgress(downloadPost.items.length, downloadPost.items.length);
         const dest = result.subfolder ? `Downloads/TikTok-Lyte/${result.subfolder}` : "Downloads/TikTok-Lyte";
         const msg = `Đã lưu ${result.savedPaths.length} tệp${result.captionPath ? " + caption.txt" : ""} tại ${dest}`;
         setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
