@@ -118,7 +118,7 @@ jobs:
             Copy-Item $msiSrc.FullName "release-files/TikTok-Lyte_${tag}_windows-x86_64.msi"
           }
 
-          # Require all three Windows deliverables before uploading a partial release.
+          # Require the Windows installers and both portable deliverables before uploading a partial release.
           $requiredArtifacts = @(
             "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.exe",
             "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.zip",
@@ -359,25 +359,25 @@ jobs:
             | :--- | :--- | :--- |
             | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-setup.exe` | Standard installer (Desktop + Start Menu) |
             | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64.msi` | MSI installer package |
-            | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe` | Portable — no install needed |
+            | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe` | Bare executable — FFmpeg must be beside it or on PATH |\n            | 🪟 **Windows** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.zip` | Portable bundle with `resources/ffmpeg.exe` |
             | 🍎 **macOS** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_macos-universal` | Universal (Intel + Apple Silicon) |
             | 🐧 **Linux** | `TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64` | x86_64 (GTK3 + WebKit2GTK 4.1) |
 
             *Cryptographic SHA-256 hashes for all binaries are provided in `checksums.txt`.*
 
             ### Quick Execution
-            - **Windows**: Run `*-setup.exe` to install, or `*-portable.exe` directly.
+            - **Windows**: Run `*-setup.exe` to install, or extract the portable ZIP and run `TikTok-Lyte.exe`.
             - **macOS**: `chmod +x TikTok-Lyte_${{ steps.tag.outputs.value }}_macos-universal && ./TikTok-Lyte_${{ steps.tag.outputs.value }}_macos-universal`
             - **Linux**: `chmod +x TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64 && ./TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64`
 
             ---
-            MP4 downloads remain direct; M4A extraction and silent-video audio muxing use an installed FFmpeg executable discovered on `PATH` or beside the app.
+            MP4 downloads remain direct; M4A extraction and silent-video audio muxing use FFmpeg with lossless stream copy. Windows installers and the portable ZIP include FFmpeg; macOS/Linux raw binaries use FFmpeg from `PATH`.
           draft: false
           prerelease: false
           files: |
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-setup.exe
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64.msi
-            dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe
+            dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.exe\n            dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_windows-x86_64-portable.zip
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_macos-universal
             dist/TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64
             dist/checksums.txt
