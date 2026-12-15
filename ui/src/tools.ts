@@ -1888,9 +1888,7 @@
         const invoke = getInvoke();
         if (invoke) {
           invoke('open_external_url', { url: url }).catch(function () {
-            invoke('jump_to_external', { url: url }).catch(function () {
-              window.open(url, '_blank');
-            });
+            window.open(url, '_blank');
           });
         } else {
           window.open(url, '_blank');
