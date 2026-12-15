@@ -316,9 +316,18 @@ fn sanitizes_windows_reserved_stems_and_escapes_curl_stdin_headers() {
 #[test]
 fn validates_mp4_and_image_headers_and_rejects_html() {
     assert!(looks_like_html_error(b"  <!DOCTYPE html><html>403</html>"));
-    assert!(!is_valid_download_video_header(b"<html>denied</html>", false));
-    assert!(is_valid_download_video_header(b"\x00\x00\x00\x18ftypisom", false));
-    assert!(!is_valid_download_video_header(&[0x1a, 0x45, 0xdf, 0xa3], false));
+    assert!(!is_valid_download_video_header(
+        b"<html>denied</html>",
+        false
+    ));
+    assert!(is_valid_download_video_header(
+        b"\x00\x00\x00\x18ftypisom",
+        false
+    ));
+    assert!(!is_valid_download_video_header(
+        &[0x1a, 0x45, 0xdf, 0xa3],
+        false
+    ));
     assert!(is_valid_image_header(b"\xFF\xD8\xFF\xE0\x00\x10JFIF"));
     assert!(is_valid_image_header(b"RIFF\x24\x00\x00\x00WEBPVP8L"));
     assert!(!is_valid_image_header(b"<!doctype html>"));

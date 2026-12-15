@@ -256,12 +256,15 @@ fn sort_and_annotate_video_formats(formats: &mut Vec<MediaFormat>, _legacy_flag:
     formats.sort_by(|a, b| {
         let area_a = (a.width as u64) * (a.height as u64);
         let area_b = (b.width as u64) * (b.height as u64);
-        area_b.cmp(&area_a)
+        area_b
+            .cmp(&area_a)
             .then_with(|| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs)))
             .then_with(|| b.bandwidth.cmp(&a.bandwidth))
     });
     if let Some(top) = formats.first_mut() {
-        if !top.label.contains("Original") && !top.label.contains("Ảnh gốc") { top.label.push_str(" (Original)"); }
+        if !top.label.contains("Original") && !top.label.contains("Ảnh gốc") {
+            top.label.push_str(" (Original)");
+        }
     }
 }
 

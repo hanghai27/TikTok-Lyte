@@ -2,7 +2,9 @@ use super::*;
 
 /// Pick the format for an item: explicit `format_id` first, then the first
 fn pick_item_format<'a>(item: &'a MediaItem, format_id: Option<&str>) -> Option<&'a MediaFormat> {
-    format_id.and_then(|id| item.formats.iter().find(|f| f.id == id)).or_else(|| item.formats.first())
+    format_id
+        .and_then(|id| item.formats.iter().find(|f| f.id == id))
+        .or_else(|| item.formats.first())
 }
 
 /// Return the requested item, falling back to the first item when the index is stale.
@@ -17,7 +19,14 @@ fn item_file_stem(post: &InspectedPost, item: &MediaItem) -> String {
 }
 
 fn media_kind_and_ext(item: &MediaItem, fmt: &MediaFormat) -> (String, String) {
-    (item.kind.clone(), if item.kind == "video" { "mp4".into() } else { fmt.ext.clone() })
+    (
+        item.kind.clone(),
+        if item.kind == "video" {
+            "mp4".into()
+        } else {
+            fmt.ext.clone()
+        },
+    )
 }
 
 /// Save raw bytes (video/image/text/json) into `Downloads/TikTok-Lyte/` with atomic write and byte validation.
@@ -136,11 +145,18 @@ pub async fn download_post_selection(
     }
 
     // Bundle mode tracks progress per item; other modes report byte progress.
-    let _progress_guard = if mode.eq_ignore_ascii_case("bundle") { None } else {
-        Some(ProgressSinkGuard::register(app, downloader_window_label.unwrap_or("downloader")))
+    let _progress_guard = if mode.eq_ignore_ascii_case("bundle") {
+        None
+    } else {
+        Some(ProgressSinkGuard::register(
+            app,
+            downloader_window_label.unwrap_or("downloader"),
+        ))
     };
     let referer = "https://www.tiktok.com/".to_string();
-    let ua = user_agent.filter(|value| !value.trim().is_empty()).unwrap_or_else(|| DEFAULT_UA.to_string());
+    let ua = user_agent
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_UA.to_string());
 
     if mode.eq_ignore_ascii_case("single") {
         let item = selected_item(&final_post, item_index)

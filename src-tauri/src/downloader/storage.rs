@@ -226,35 +226,77 @@ pub(super) fn target_path_in_downloads(
 
 /// Validate a temporary media file and remove it whenever reading or validation fails.
 
-fn validate_file_header_or_remove(path: &Path, valid: impl FnOnce(&[u8]) -> bool, message: &str) -> Result<(), String> {
-    let head = read_file_head(path, 64).map_err(|error| { let _ = fs::remove_file(path); error })?;
-    if valid(&head) { return Ok(()); }
+fn validate_file_header_or_remove(
+    path: &Path,
+    valid: impl FnOnce(&[u8]) -> bool,
+    message: &str,
+) -> Result<(), String> {
+    let head = read_file_head(path, 64).map_err(|error| {
+        let _ = fs::remove_file(path);
+        error
+    })?;
+    if valid(&head) {
+        return Ok(());
+    }
     let _ = fs::remove_file(path);
     Err(message.to_string())
 }
-pub(super) fn validate_or_remove_video_input(path: &Path, _allow_webm: bool) -> Result<(), String> {
-    validate_file_header_or_remove(path, |head| is_valid_download_video_header(head, false), "TikTok returned an invalid MP4 stream or HTML error page.")
+
+pub(super) fn validate_or_remove_video_input(
+    path: &Path,
+    _allow_webm: bool,
+) -> Result<(), String> {
+    validate_file_header_or_remove(
+        path,
+        |head| is_valid_download_video_header(head, false),
+        "TikTok returned an invalid MP4 stream or HTML error page.",
+    )
 }
-pub(super) fn validate_or_remove_mp4(path: &Path) -> Result<(), String> { validate_or_remove_video_input(path, false) }
+
+pub(super) fn validate_or_remove_mp4(path: &Path) -> Result<(), String> {
+    validate_or_remove_video_input(path, false)
+}
+
 pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {
-    validate_file_header_or_remove(path, is_valid_image_header, "TikTok returned a non-image response (expired link or HTML error page).")
+    validate_file_header_or_remove(
+        path,
+        is_valid_image_header,
+        "TikTok returned a non-image response (expired link or HTML error page).",
+    )
 }
-pub(super) fn collect_item_fallback_candidates(item: &MediaItem, primary_url: &str) -> Vec<String> {
+
+pub(super) fn collect_item_fallback_candidates(
+    item: &MediaItem,
+    primary_url: &str,
+) -> Vec<String> {
     let mut urls = Vec::new();
-    for fmt in &item.formats {
-        if fmt.video_url != primary_url && !urls.contains(&fmt.video_url) { urls.push(fmt.video_url.clone()); }
-        for url in &fmt.fallback_urls {
-            if url != primary_url && !urls.contains(url) { urls.push(url.clone()); }
+    for format in &item.formats {
+        if format.video_url != primary_url && !urls.contains(&format.video_url) {
+            urls.push(format.video_url.clone());
+        }
+        for url in &format.fallback_urls {
+            if url != primary_url && !urls.contains(url) {
+                urls.push(url.clone());
+            }
         }
     }
     urls
 }
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_media_to_path(
-    url: &str, media_type: &str, _target_ext: &str, referer: &str, ua: &str,
-    cookie_header: Option<&str>, target_path: &Path,
+    url: &str,
+    media_type: &str,
+    _target_ext: &str,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+    target_path: &Path,
 ) -> Result<(PathBuf, Option<String>), String> {
-    if !is_tiktok_media_url(url) { return Err("URL media không thuộc CDN TikTok hợp lệ.".into()); }
+    if !is_tiktok_media_url(url) {
+        return Err("URL media không thuộc CDN TikTok hợp lệ.".into());
+    }
+
     if media_type.eq_ignore_ascii_case("video") {
         if url.to_ascii_lowercase().contains(".m3u8") {
             return Err("Nguồn này là HLS; chỉ hỗ trợ tải video MP4 trực tiếp.".into());
@@ -263,35 +305,63 @@ pub(super) fn fetch_media_to_path(
         validate_or_remove_mp4(target_path)?;
         return Ok((target_path.to_path_buf(), None));
     }
+
     if media_type.eq_ignore_ascii_case("image") {
         let temp = unique_temp_media_path_near(target_path, "imgdl", "tmp");
         if let Err(error) = curl_download_file(url, referer, ua, cookie_header, &temp) {
-            let _ = fs::remove_file(&temp); return Err(error);
+            let _ = fs::remove_file(&temp);
+            return Err(error);
         }
         validate_or_remove_image(&temp)?;
         replace_file_atomically(&temp, target_path)?;
         return Ok((target_path.to_path_buf(), None));
     }
+
     Err("Loại nội dung không được hỗ trợ.".into())
 }
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_media_with_fallbacks(
-    primary_url: &str, fallbacks: &[String], media_type: &str, target_ext: &str,
-    referer: &str, ua: &str, cookie_header: Option<&str>, target_path: &Path,
+    primary_url: &str,
+    fallbacks: &[String],
+    media_type: &str,
+    target_ext: &str,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+    target_path: &Path,
 ) -> Result<(PathBuf, Option<String>), String> {
-    let ext = target_path.extension().map(|v| v.to_string_lossy().into_owned()).unwrap_or_else(|| "tmp".into());
+    let ext = target_path
+        .extension()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "tmp".to_string());
     let mut first_error = None;
+
     for url in std::iter::once(primary_url).chain(fallbacks.iter().map(String::as_str)) {
         let candidate = unique_temp_media_path_near(target_path, "candidate", &ext);
-        match fetch_media_to_path(url, media_type, target_ext, referer, ua, cookie_header, &candidate) {
+        match fetch_media_to_path(
+            url,
+            media_type,
+            target_ext,
+            referer,
+            ua,
+            cookie_header,
+            &candidate,
+        ) {
             Ok((path, warning)) => {
                 if let Err(error) = replace_file_atomically(&path, target_path) {
-                    let _ = fs::remove_file(path); first_error.get_or_insert(error); continue;
+                    let _ = fs::remove_file(path);
+                    first_error.get_or_insert(error);
+                    continue;
                 }
                 return Ok((target_path.to_path_buf(), warning));
             }
-            Err(error) => { let _ = fs::remove_file(&candidate); first_error.get_or_insert(error); }
+            Err(error) => {
+                let _ = fs::remove_file(&candidate);
+                first_error.get_or_insert(error);
+            }
         }
     }
+
     Err(first_error.unwrap_or_else(|| "Không có nguồn tải xuống khả dụng.".into()))
 }

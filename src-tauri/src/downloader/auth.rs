@@ -26,11 +26,17 @@ pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
 pub(super) fn tiktok_media_cookie_header(raw: Option<&str>) -> Option<String> {
     let mut allowed = Vec::new();
     for part in raw?.split(';') {
-        let Some((name, value)) = part.trim().split_once('=') else { continue; };
+        let Some((name, value)) = part.trim().split_once('=') else {
+            continue;
+        };
         let name = name.trim().to_ascii_lowercase();
         if matches!(name.as_str(), "tt_chain_token" | "ttwid") {
             let value = strip_ctl_chars(value).trim().to_string();
-            if !value.is_empty() && !allowed.iter().any(|entry: &String| entry.starts_with(&format!("{name}="))) {
+            if !value.is_empty()
+                && !allowed
+                    .iter()
+                    .any(|entry: &String| entry.starts_with(&format!("{name}=")))
+            {
                 allowed.push(format!("{name}={value}"));
             }
         }
@@ -87,8 +93,14 @@ mod media_cookie_tests {
 
     #[test]
     fn media_cookie_header_allows_ttwid_but_not_account_session_cookies() {
-        assert_eq!(tiktok_media_cookie_header(Some("sessionid=private; ttwid=device")).as_deref(), Some("ttwid=device"));
-        assert_eq!(tiktok_media_cookie_header(Some("sessionid=private; sid_tt=private")), None);
+        assert_eq!(
+            tiktok_media_cookie_header(Some("sessionid=private; ttwid=device")).as_deref(),
+            Some("ttwid=device")
+        );
+        assert_eq!(
+            tiktok_media_cookie_header(Some("sessionid=private; sid_tt=private")),
+            None
+        );
         assert_eq!(tiktok_media_cookie_header(None), None);
     }
 }

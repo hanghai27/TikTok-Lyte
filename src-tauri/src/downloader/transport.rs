@@ -219,8 +219,14 @@ pub fn curl_download_file(
         ])
         .arg(ua)
         .arg("--referer")
-        .arg("https://www.tiktok.com/")
-        .args(["--header", "Origin: https://www.tiktok.com", "--header", "Accept: */*", "--output"])
+        .arg(referer)
+        .args([
+            "--header",
+            "Origin: https://www.tiktok.com",
+            "--header",
+            "Accept: */*",
+            "--output",
+        ])
         .arg(target_path);
         if has_session_token {
             cmd.args([

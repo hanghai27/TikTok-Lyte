@@ -4,8 +4,7 @@
 
 use std::{
     collections::HashSet,
-    env,
-    fs,
+    env, fs,
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -47,12 +46,51 @@ mod models;
 pub use models::*;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
-pub(super) fn read_file_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> { let mut f=fs::File::open(path).map_err(|e|e.to_string())?; let mut b=vec![0;max_bytes]; let n=f.read(&mut b).map_err(|e|e.to_string())?; b.truncate(n); Ok(b) }
-pub fn looks_like_html_error(b: &[u8]) -> bool { let s=String::from_utf8_lossy(b).trim_start().to_ascii_lowercase(); s.starts_with("<!doctype") || s.starts_with("<html") || s.starts_with("<head") || s.starts_with("<?xml") }
-pub fn is_valid_mp4_header(b: &[u8]) -> bool { b.len()>=8 && &b[4..8]==b"ftyp" }
-pub fn is_valid_download_video_header(b: &[u8], _allow_webm: bool) -> bool { !looks_like_html_error(b) && is_valid_mp4_header(b) }
-pub fn is_valid_image_header(b: &[u8]) -> bool { !looks_like_html_error(b) && ((b.len()>=3 && b[..3]==[0xff,0xd8,0xff]) || (b.len()>=12 && &b[..4]==b"RIFF" && &b[8..12]==b"WEBP") || (b.len()>=8 && &b[..8]==b"\x89PNG\r\n\x1a\n") || (b.len()>=12 && &b[4..8]==b"ftyp" && (&b[8..12]==b"avif" || &b[8..12]==b"avis"))) }
+pub(super) fn read_file_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = vec![0; max_bytes];
+    let count = file.read(&mut bytes).map_err(|error| error.to_string())?;
+    bytes.truncate(count);
+    Ok(bytes)
+}
 
+pub fn looks_like_html_error(bytes: &[u8]) -> bool {
+    let prefix = String::from_utf8_lossy(bytes)
+        .trim_start()
+        .to_ascii_lowercase();
+    prefix.starts_with("<!doctype")
+        || prefix.starts_with("<html")
+        || prefix.starts_with("<head")
+        || prefix.starts_with("<?xml")
+}
+
+pub fn is_valid_mp4_header(bytes: &[u8]) -> bool {
+    bytes.len() >= 8 && &bytes[4..8] == b"ftyp"
+}
+
+pub fn is_valid_download_video_header(bytes: &[u8], _allow_webm: bool) -> bool {
+    !looks_like_html_error(bytes) && is_valid_mp4_header(bytes)
+}
+
+pub fn is_valid_image_header(bytes: &[u8]) -> bool {
+    if looks_like_html_error(bytes) {
+        return false;
+    }
+
+    let is_jpeg = bytes.len() >= 3 && bytes[..3] == [0xff, 0xd8, 0xff];
+    let is_webp = bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+    let is_png = bytes.len() >= 8 && &bytes[..8] == b"\x89PNG\r\n\x1a\n";
+    let is_iso_image = bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && (&bytes[8..12] == b"avif"
+            || &bytes[8..12] == b"avis"
+            || &bytes[8..12] == b"heic"
+            || &bytes[8..12] == b"heix"
+            || &bytes[8..12] == b"mif1"
+            || &bytes[8..12] == b"msf1");
+
+    is_jpeg || is_webp || is_png || is_iso_image
+}
 
 /// Live byte-progress sink for the downloader window. Registered by
 /// `download_post_selection` for single-file modes;
