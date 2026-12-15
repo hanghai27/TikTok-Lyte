@@ -1024,44 +1024,19 @@
       }
     }
     try {
-      const initialPost = currentPost;
-      let downloadPost = initialPost;
-      let downloadItemIndex = itemIndex;
-      let downloadFormatId = formatId;
-      let result: TikTokLyteDownloadOutcome;
-      try {
-        result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
-          post: downloadPost,
-          itemIndex: downloadItemIndex,
-          formatId: downloadFormatId,
-          mode,
-          customCaption: captionInput.value
-        });
-      } catch (firstError) {
-        // CDN signatures can expire between inspection and download. Refresh
-        // the post once (without the cached WebView seed) and retry a single
-        // file action using the newly resolved media URLs.
-        if (mode === "bundle" || !/\\b403\\b/.test(getErrorMessage(firstError))) {
-          throw firstError;
-        }
-        setStatus("Liên kết media đã hết hạn hoặc bị CDN từ chối. Đang phân tích lại bài đăng và thử tải lại...", "warn");
-        const freshUrl = urlInput.value.trim() || initialPost.postUrl;
-        const freshPost = await invoke<TikTokLyteInspectedPost>("inspect_tiktok_post", {
-          url: freshUrl,
-          seedPayloadJson: null
-        });
-        renderPost(freshPost, freshUrl);
-        downloadPost = freshPost;
-        downloadItemIndex = Math.min(itemIndex, Math.max(0, freshPost.items.length - 1));
-        downloadFormatId = formatSelect.value || null;
-        result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
-          post: downloadPost,
-          itemIndex: downloadItemIndex,
-          formatId: downloadFormatId,
-          mode,
-          customCaption: captionInput.value
-        });
-      }
+      // Rust owns the single 403 recovery attempt: it requests a fresh
+      // credentialed WebView payload, re-reads tt_chain_token, and retries
+      // once. Avoid a second UI-side retry that would duplicate downloads.
+      const downloadPost = currentPost;
+      const downloadItemIndex = itemIndex;
+      const downloadFormatId = formatId;
+      const result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
+        post: downloadPost,
+        itemIndex: downloadItemIndex,
+        formatId: downloadFormatId,
+        mode,
+        customCaption: captionInput.value
+      });
       if (mode === "bundle") {
         setProgress(downloadPost.items.length, downloadPost.items.length);
         const dest = result.subfolder ? `Downloads/TikTok-Lyte/${result.subfolder}` : "Downloads/TikTok-Lyte";
