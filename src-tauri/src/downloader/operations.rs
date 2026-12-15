@@ -228,7 +228,9 @@ pub async fn download_post_selection(
         }
         // Keep direct TikTok audio in its native container without FFmpeg.
         let audio_extension = if !ffmpeg_available {
-            audio_candidate.as_deref().or(music_url.as_deref())
+            audio_candidate.as_deref()
+                .filter(|url| direct_audio_extension(url).is_some())
+                .or_else(|| music_url.as_deref().filter(|url| direct_audio_extension(url).is_some()))
                 .and_then(direct_audio_extension).unwrap_or("mp3")
         } else { "mp3" };
         let base_stem = build_source_filename_stem(
