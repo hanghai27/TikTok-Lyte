@@ -797,7 +797,7 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
                     label,
                     WebviewUrl::External(url.clone()),
                 )
-                .title("TikTok-Lyte — Sign in")
+                .title("TikTok-Lyte — Đăng nhập")
                 .inner_size(w.max(500.0), h.max(600.0))
                 .center()
                 .background_color(Color(13, 14, 21, 255))
@@ -1001,7 +1001,7 @@ pub(crate) fn open_downloader_window_internal(
         DOWNLOADER_WINDOW_LABEL,
         WebviewUrl::App("downloader.html".into()),
     )
-    .title("TikTok-Lyte Downloader")
+    .title("TikTok-Lyte — Trình tải xuống")
     .inner_size(DOWNLOADER_WINDOW_WIDTH, DOWNLOADER_WINDOW_HEIGHT)
     .min_inner_size(DOWNLOADER_MIN_WIDTH, DOWNLOADER_MIN_HEIGHT)
     .resizable(true)
@@ -1011,16 +1011,16 @@ pub(crate) fn open_downloader_window_internal(
     .data_directory(downloader_data_dir)
     .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
     .build()
-    .map_err(|e| format!("Failed to build TikTok-Lyte Downloader window: {e}"))?;
+    .map_err(|e| format!("Failed to build TikTok-Lyte — Trình tải xuống window: {e}"))?;
 
     let Some(dl_win) = app.get_webview_window(DOWNLOADER_WINDOW_LABEL) else {
         return Err(
-            "TikTok-Lyte Downloader window failed to initialize (missing after build).".to_string(),
+            "TikTok-Lyte — Trình tải xuống window failed to initialize (missing after build).".to_string(),
         );
     };
     #[cfg(windows)]
     dl_win.hwnd().map_err(|e| {
-        format!("TikTok-Lyte Downloader window has no native HWND after build: {e}")
+        format!("TikTok-Lyte — Trình tải xuống window has no native HWND after build: {e}")
     })?;
 
     fit_window_to_work_area_on_monitor(
@@ -1166,7 +1166,7 @@ fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), Str
     let settings_visible_now = cfg!(target_os = "linux");
     let _built_settings_win =
         WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-            .title("TikTok-Lyte — Settings")
+            .title("TikTok-Lyte — Cài đặt")
             .inner_size(460.0, 560.0)
             .min_inner_size(400.0, 400.0)
             .resizable(true)
@@ -1179,7 +1179,7 @@ fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), Str
             .map_err(|e| format!("Failed to build Settings window: {e}"))?;
 
     let Some(settings_win) = app.get_webview_window("settings") else {
-        return Err("Settings window failed to initialize (missing after build).".to_string());
+        return Err("Không thể khởi tạo cửa sổ cài đặt (không tìm thấy sau khi tạo).".to_string());
     };
     #[cfg(windows)]
     settings_win
