@@ -642,7 +642,7 @@
     const total = post.items.length;
     const chips = [
       post.username ? `@${post.username}` : "@tiktok",
-      post.videoId ? `Post ${post.videoId}` : "Bài đăng TikTok",
+      post.videoId ? `Bài đăng ${post.videoId}` : "Bài đăng TikTok",
       `${total} mục`
     ];
     chips.forEach(text => {
