@@ -103,9 +103,13 @@ fn tag_blocks<'a>(source: &'a str, tag: &str) -> Vec<&'a str> {
 
 fn audio_codec_rank(codecs: &str) -> u8 {
     let c = codecs.trim().to_ascii_lowercase();
-    if c.contains("mp4a") || c.contains("aac") { 3 }
-    else if c.contains("opus") { 0 }
-    else { 1 }
+    if c.contains("mp4a") || c.contains("aac") {
+        3
+    } else if c.contains("opus") {
+        0
+    } else {
+        1
+    }
 }
 
 pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
@@ -131,30 +135,46 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
             let codecs = read_xml_attr(rep_head, "codecs").unwrap_or_default();
             let width = read_xml_attr(rep_head, "width")
                 .or_else(|| read_xml_attr(set_head, "width"))
-                .and_then(|v| v.parse().ok()).unwrap_or(0);
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             let height = read_xml_attr(rep_head, "height")
                 .or_else(|| read_xml_attr(set_head, "height"))
                 .and_then(|v| v.parse().ok()).unwrap_or(0);
             let bandwidth = read_xml_attr(rep_head, "bandwidth")
                 .and_then(|v| v.parse().ok()).unwrap_or(0);
-            let Some(raw_url) = extract_tag_inner(rep, "BaseURL") else { continue; };
-            let Some(url) = sanitize_media_url(&raw_url) else { continue; };
+            let Some(raw_url) = extract_tag_inner(rep, "BaseURL") else {
+                continue;
+            };
+            let Some(url) = sanitize_media_url(&raw_url) else {
+                continue;
+            };
             let lower_codec = codecs.to_ascii_lowercase();
             let is_audio = mime.contains("audio")
                 || lower_codec.starts_with("mp4a")
                 || lower_codec.contains("opus")
                 || (width == 0 && height == 0 && set_mime.contains("audio"));
             let track = DashTrack { url, width, height, bandwidth, codecs, is_audio };
-            if is_audio { audios.push(track); } else if width > 0 || height > 0 || mime.contains("video") {
+            if is_audio {
+                audios.push(track);
+            } else if width > 0 || height > 0 || mime.contains("video") {
                 videos.push(track);
             }
         }
     }
-    videos.sort_by(|a, b| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs))
-        .then_with(|| (b.width as u64 * b.height as u64).cmp(&(a.width as u64 * a.height as u64)))
-        .then_with(|| b.bandwidth.cmp(&a.bandwidth)));
-    audios.sort_by(|a, b| audio_codec_rank(&b.codecs).cmp(&audio_codec_rank(&a.codecs))
-        .then_with(|| b.bandwidth.cmp(&a.bandwidth)));
+    videos.sort_by(|a, b| {
+        video_codec_rank(&b.codecs)
+            .cmp(&video_codec_rank(&a.codecs))
+            .then_with(|| {
+                (b.width as u64 * b.height as u64)
+                    .cmp(&(a.width as u64 * a.height as u64))
+            })
+            .then_with(|| b.bandwidth.cmp(&a.bandwidth))
+    });
+    audios.sort_by(|a, b| {
+        audio_codec_rank(&b.codecs)
+            .cmp(&audio_codec_rank(&a.codecs))
+            .then_with(|| b.bandwidth.cmp(&a.bandwidth))
+    });
     (videos, audios)
 }
 
@@ -404,7 +424,13 @@ pub(super) fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Opti
                 &mut formats,
                 MediaFormat {
                     id: format!("tt-dash-{idx}"),
-                    label: format_resolution_label(track.width, track.height, track.bandwidth, &track.codecs, suffix),
+                    label: format_resolution_label(
+                        track.width,
+                        track.height,
+                        track.bandwidth,
+                        &track.codecs,
+                        suffix,
+                    ),
                     width: track.width,
                     height: track.height,
                     bandwidth: track.bandwidth,
