@@ -163,7 +163,7 @@ pub async fn download_post_selection(
     let referer = "https://www.tiktok.com/".to_string();
     let ua = user_agent
         .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_UA.to_string());
+        .ok_or_else(|| "Không nhận được User-Agent của WebView đang hoạt động.".to_string())?;
 
     if mode.eq_ignore_ascii_case("audio") {
         let item = final_post
