@@ -79,7 +79,7 @@
         .filter((value): value is string => typeof value === "string" && value.length > 0);
       if (details.length) return [...new Set(details)].join("\n");
       try {
-        return JSON.stringify(error, null, 2);
+        return JSON.stringify(error, null, 2) ?? String(error);
       } catch {
         return String(error);
       }
