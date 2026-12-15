@@ -138,11 +138,11 @@ pub async fn download_post_selection(
         });
     }
 
-    if !mode.eq_ignore_ascii_case("single") && !mode.eq_ignore_ascii_case("bundle") {
+    if !mode.eq_ignore_ascii_case("single") && !mode.eq_ignore_ascii_case("audio") && !mode.eq_ignore_ascii_case("bundle") {
         return Err("Chế độ tải xuống không được hỗ trợ.".to_string());
     }
 
-    if final_post.items.is_empty() {
+    if final_post.items.is_empty() && !mode.eq_ignore_ascii_case("audio") {
         return Err(
             "Không tìm thấy video hoặc hình ảnh có thể tải xuống trong bài đăng này.".to_string(),
         );
@@ -162,6 +162,47 @@ pub async fn download_post_selection(
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_UA.to_string());
 
+    if mode.eq_ignore_ascii_case("audio") {
+        let item = final_post
+            .items
+            .get(item_index)
+            .filter(|item| item.kind == "video")
+            .or_else(|| final_post.items.iter().find(|item| item.kind == "video"));
+        let video_url = item
+            .and_then(|item| pick_item_format(item, format_id.as_deref()))
+            .map(|format| format.video_url.clone());
+        let music_url = final_post.music_url.clone();
+        if video_url.is_none() && music_url.is_none() {
+            return Err("Bài đăng không có music.playUrl hoặc luồng MP4 để trích xuất âm thanh.".to_string());
+        }
+        let stem = item
+            .map(|item| item_file_stem(&final_post, item))
+            .unwrap_or_else(|| build_source_filename_stem(
+                &final_post.username, &final_post.created_at, &final_post.video_id
+            ));
+        let target_path = target_path_in_downloads(app, "m4a", None, Some(&stem), false)?;
+        let saved_path = target_path.to_string_lossy().into_owned();
+        tokio::task::spawn_blocking(move || {
+            fetch_audio_only_to_path(
+                video_url.as_deref(),
+                music_url.as_deref(),
+                &referer,
+                &ua,
+                cookie_header.as_deref(),
+                &target_path,
+            )
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        return Ok(DownloadOutcome {
+            saved_paths: vec![saved_path],
+            caption_path: None,
+            metadata_path: None,
+            subfolder: None,
+            warning: None,
+        });
+    }
+
     if mode.eq_ignore_ascii_case("single") {
         let item = selected_item(&final_post, item_index)
             .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
@@ -173,6 +214,7 @@ pub async fn download_post_selection(
         let target_path = target_path_in_downloads(app, &target_ext, None, Some(&stem), false)?;
         let video_url = chosen.video_url.clone();
         let fallback_candidates = collect_item_fallback_candidates(item, &video_url);
+        let fallback_audio_url = final_post.music_url.clone();
         let ext_owned = target_ext;
         let (final_path, warning) = tokio::task::spawn_blocking(move || {
             fetch_media_with_fallbacks(
@@ -180,6 +222,7 @@ pub async fn download_post_selection(
                 &fallback_candidates,
                 &effective_kind,
                 &ext_owned,
+                fallback_audio_url.as_deref(),
                 &referer,
                 &ua,
                 cookie_header.as_deref(),
@@ -241,6 +284,7 @@ pub async fn download_post_selection(
             target_path_in_downloads(app, &target_ext, Some(&subfolder), Some(&stem), false)?;
         let v_url = fmt.video_url.clone();
         let fallback_candidates = collect_item_fallback_candidates(item, &v_url);
+        let fallback_audio_url = final_post.music_url.clone();
         let ext_owned = target_ext;
         let ref_clone = referer.clone();
         let ua_clone = ua.clone();
@@ -260,6 +304,7 @@ pub async fn download_post_selection(
                 &fallback_candidates,
                 &effective_kind,
                 &ext_owned,
+                fallback_audio_url.as_deref(),
                 &ref_clone,
                 &ua_clone,
                 cookie_clone.as_deref(),
