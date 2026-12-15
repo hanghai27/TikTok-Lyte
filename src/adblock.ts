@@ -1,15 +1,11 @@
 // Ad & tracker filtering, ported from the legacy Electron build
 // (src/main/adblock.js + src/preload/adblock.js).
 //
-// The Electron version had two layers:
-//   1. session.webRequest host/path blocking  -> NOT portable: Tauri v2 has no
-//      webRequest API for remote pages.
-//   2. Page-world hook: JSON feed scrubbing + sponsored-card DOM sweep +
-//      cosmetic CSS -> fully portable, implemented here.
-//
-// Filtering is deliberately data-shape based (isAd/adInfo fields), never
-// selector based: TikTok changes class names constantly but the item payload
-// keeps stable ad markers.
+// Tauri page-world ad filtering is intentionally DOM/CSS-only.
+// Never wrap fetch/XHR or rewrite TikTok API responses: those APIs also drive
+// account actions (follow/unfollow), authentication, and other app state.
+// This follows the non-invasive approach used by TikTok-Now's network cache
+// hook: observe-only network hooks are acceptable; response mutation is not.
 
 const LABEL_WORDS =
   /^(?:sponsored|promoted|advertisement|ad|paid partnership|sponsored post|promoted post)$/i;
@@ -231,7 +227,7 @@ export function installAdblock(enabled = true): void {
   if (!enabled || installed || !/^https?:$/.test(location.protocol)) return;
   installed = true;
 
-  // Cosmetic rules: hide ad containers the JSON scrub may have missed.
+  // Cosmetic rules: hide clearly labeled sponsored/ad containers.
   const injectCss = (): void => {
     if (document.getElementById("tiktok-lyte-adblock-css")) return;
     const style = document.createElement("style");
@@ -245,161 +241,8 @@ export function installAdblock(enabled = true): void {
     injectCss();
   }
 
-  // --- fetch hook: scrub ad records out of same-origin feed API JSON -------
-  const nativeFetch = window.fetch;
-  window.fetch = function patchedFetch(
-    this: typeof window,
-    input: RequestInfo | URL,
-    init?: RequestInit
-  ): Promise<Response> {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    const pending = nativeFetch.call(this, input, init);
-    if (!url || !shouldScrub(url)) return pending;
-
-    return pending.then((response) => {
-      try {
-        const contentType = response.headers.get("content-type") || "";
-        if (!/json/i.test(contentType) || response.body === null) return response;
-        return response
-          .clone()
-          .text()
-          .then((text) => {
-            const result = scrubText(text);
-            if (!result.removed) return response;
-            const headers = new Headers(response.headers);
-            headers.delete("content-length");
-            const cooked = new Response(result.text, {
-              status: response.status,
-              statusText: response.statusText,
-              headers,
-            });
-            try {
-              Object.defineProperty(cooked, "url", { value: response.url });
-            } catch {
-              // non-fatal
-            }
-            return cooked;
-          });
-      } catch {
-        return response;
-      }
-    });
-  };
-
-  // --- XHR hook: same scrubbing for XMLHttpRequest consumers ---------------
-  const NativeXHR = window.XMLHttpRequest;
-  const xhrUrls = new WeakMap<XMLHttpRequest, string>();
-  const xhrCleaned = new WeakMap<XMLHttpRequest, string>();
-  // XHR objects are reusable (open -> send -> open -> send); without this set
-  // every send() would stack another readystatechange listener + property
-  // overrides on the same instance.
-  const xhrScrubBound = new WeakSet<XMLHttpRequest>();
-  const nativeOpen = NativeXHR.prototype.open;
-  const nativeSend = NativeXHR.prototype.send;
-  const textDescriptor = Object.getOwnPropertyDescriptor(
-    NativeXHR.prototype,
-    "responseText"
-  );
-  const responseDescriptor = Object.getOwnPropertyDescriptor(
-    NativeXHR.prototype,
-    "response"
-  );
-
-  NativeXHR.prototype.open = function patchedOpen(
-    this: XMLHttpRequest,
-    method: string,
-    url: string | URL,
-    async: boolean = true,
-    username?: string | null,
-    password?: string | null
-  ): void {
-    try {
-      xhrUrls.set(this, String(url));
-      // XHR instances are reusable — drop the previous response's scrubbed
-      // text so a second send() never serves stale JSON.
-      xhrCleaned.delete(this);
-    } catch {
-      // ignore
-    }
-    nativeOpen.call(this, method, url as string, async, username, password);
-  };
-
-  NativeXHR.prototype.send = function patchedSend(
-    this: XMLHttpRequest,
-    ...args: unknown[]
-  ): void {
-    const xhr = this;
-    const url = xhrUrls.get(xhr) || "";
-    if (url && shouldScrub(url)) {
-      // Binary response types can never yield JSON text — skip the listener
-      // and the property overrides entirely for them.
-      const responseKind = (() => {
-        try {
-          return String(xhr.responseType || "");
-        } catch {
-          return "";
-        }
-      })();
-      const isBinary = responseKind === "arraybuffer" || responseKind === "blob";
-      if (!isBinary && !xhrScrubBound.has(xhr)) {
-        xhrScrubBound.add(xhr);
-        xhr.addEventListener(
-          "readystatechange",
-          () => {
-            if (xhr.readyState !== 4) return;
-            try {
-              const type = xhr.responseType;
-              if (type === "" || type === "text") {
-                const result = scrubText(xhr.responseText);
-                if (result.removed) xhrCleaned.set(xhr, result.text);
-              } else if (type === "json") {
-                const data = xhr.response;
-                if (data && typeof data === "object") scrubAds(data);
-              }
-            } catch {
-              // ignore
-            }
-          },
-          true
-        );
-      }
-
-      if (!isBinary) try {
-        if (textDescriptor?.get) {
-          Object.defineProperty(xhr, "responseText", {
-            configurable: true,
-            get() {
-              const value = xhrCleaned.get(xhr);
-              if (value !== undefined) return value;
-              try {
-                return textDescriptor.get!.call(xhr);
-              } catch {
-                return "";
-              }
-            },
-          });
-        }
-        if (responseDescriptor?.get) {
-          Object.defineProperty(xhr, "response", {
-            configurable: true,
-            get() {
-              const value = xhrCleaned.get(xhr);
-              if (value !== undefined) return value;
-              return responseDescriptor.get!.call(xhr);
-            },
-          });
-        }
-      } catch {
-        // ignore
-      }
-    }
-    (nativeSend as (...a: unknown[]) => void).apply(xhr, args);
-  };
+  // Network requests and responses are left completely untouched.
+  // Follow/unfollow, profile, auth, and feed API behavior remains TikTok-owned.
 
   // --- DOM sweep: hide sponsored cards that slipped through ---------------
   const startDom = (): void => {
