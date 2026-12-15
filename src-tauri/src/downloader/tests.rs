@@ -29,6 +29,38 @@ fn parses_dash_video_and_audio_tracks_and_prefers_h264() {
 }
 
 #[test]
+fn video_formats_keep_dash_audio_attached_and_choose_avc_first() {
+    let manifest = r#"<MPD><Period>
+      <AdaptationSet mimeType="video/mp4">
+        <Representation codecs="hvc1" width="2160" height="3840" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc.mp4</BaseURL></Representation>
+        <Representation codecs="avc1.640028" width="1080" height="1920" bandwidth="2500000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc.mp4</BaseURL></Representation>
+      </AdaptationSet>
+      <AdaptationSet mimeType="audio/mp4">
+        <Representation codecs="mp4a.40.2" bandwidth="128000"><BaseURL>https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a</BaseURL></Representation>
+      </AdaptationSet>
+    </Period></MPD>"#;
+    let node = serde_json::json!({
+        "video": {
+            "width": 1080,
+            "height": 1920,
+            "bitrateInfo": [{
+                "CodecType": "h264",
+                "PlayAddr": "https://v16-webapp-prime.tiktok.com/progressive/clip.mp4"
+            }],
+            "video_dash_manifest": manifest
+        }
+    });
+
+    let item = extract_tiktok_video_item(&node, false).expect("video item");
+    assert_eq!(item.formats[0].codecs, "avc1");
+    assert_eq!(
+        item.formats[0].audio_url.as_deref(),
+        Some("https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a")
+    );
+    assert!(item.formats[0].requires_mux);
+}
+
+#[test]
 fn validates_standalone_audio_headers_without_accepting_html() {
     assert!(is_valid_m4a_header(b"\0\0\0\x18ftypM4A "));
     assert!(is_valid_audio_header(b"ID3\x04\0\0"));
