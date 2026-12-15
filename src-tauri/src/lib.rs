@@ -1233,8 +1233,8 @@ pub(crate) fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Res
 
     if !settings_visible_now {
         let _ = settings_win.show();
-        let _ = settings_win.set_focus();
     }
+    let _ = settings_win.set_focus();
     Ok(())
 }
 
