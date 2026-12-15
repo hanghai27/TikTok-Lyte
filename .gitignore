@@ -11,8 +11,6 @@ scratch/
 .DS_Store
 Thumbs.db
 
-# Bundled ffmpeg binary (downloaded post-install, not committed)
-tools/ffmpeg.exe
 
 # Rust build artifacts (Cargo) + Tauri-generated ACL schemas
 /src-tauri/target/
