@@ -207,26 +207,30 @@ pub async fn download_post_selection(
         let music_url = final_post.music_url.clone();
         // When FFmpeg is absent, prefer a direct MP3 from any inspected format
         // before a non-MP3 DASH audio URL selected for video playback.
-        let direct_mp3_candidate = if !ffmpeg_available {
+        let direct_audio_candidate = if !ffmpeg_available {
             item_opt.and_then(|item| {
                 item.formats.iter().find_map(|format| {
                     format
                         .audio_url
                         .as_deref()
-                        .filter(|url| is_direct_mp3_url(url))
+                        .filter(|url| is_direct_audio_url(url))
                         .map(str::to_string)
                 })
             })
         } else {
             None
         };
-        let audio_candidate = direct_mp3_candidate
+        let audio_candidate = direct_audio_candidate
             .or_else(|| chosen_opt.and_then(|c| c.audio_url.clone()))
             .or_else(|| item_opt.and_then(|i| i.formats.iter().find_map(|f| f.audio_url.clone())));
         if video_url.is_none() && audio_candidate.is_none() && music_url.is_none() {
             return Err("Không tìm thấy luồng âm thanh hoặc video để tải nhạc.".to_string());
         }
-        let audio_extension = "mp3";
+        // Keep direct TikTok audio in its native container without FFmpeg.
+        let audio_extension = if !ffmpeg_available {
+            audio_candidate.as_deref().or(music_url.as_deref())
+                .and_then(direct_audio_extension).unwrap_or("mp3")
+        } else { "mp3" };
         let base_stem = build_source_filename_stem(
             &final_post.username,
             &final_post.created_at,
