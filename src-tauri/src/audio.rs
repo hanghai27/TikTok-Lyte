@@ -1,9 +1,9 @@
-//! Windows audio-session control for TikTok-Lyte.
+//! Windows audio-session control for TikTok-Now.
 //!
 //! Combines IG-Now's multi-endpoint `AudioSessionKeepAlive` + grouping GUID +
 //! foreground focus unmute with X-Now's crash-safe `audio-muted.flag` marker
 //! and `Mode::{Hidden, Visible, Release}` reconciliation:
-//! - Brands and groups all process-tree sessions as `"TikTok-Lyte"` with the
+//! - Brands and groups all process-tree sessions as `"TikTok-Now"` with the
 //!   application icon across every active render endpoint (`EnumAudioEndpoints`).
 //! - Silences the process tree while hidden/minimized and records
 //!   `audio-muted.flag` on disk so a crash while hidden cannot leave the app
@@ -33,8 +33,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 
-const APP_DISPLAY_NAME: &str = "TikTok-Lyte";
-const TIKTOK_LYTE_AUDIO_GROUP: GUID = GUID::from_u128(0x7c8e1a42_3b5f_4d91_b2a0_81d4e6f93402);
+const APP_DISPLAY_NAME: &str = "TikTok-Now";
+const TIKTOK_NOW_AUDIO_GROUP: GUID = GUID::from_u128(0x7c8e1a42_3b5f_4d91_b2a0_81d4e6f93402);
 const MARKER_FILE: &str = "audio-muted.flag";
 
 /// What the watchdog wants this app's audio sessions to be doing.
@@ -44,7 +44,7 @@ pub enum Mode {
     Hidden,
     /// Window visible: clear mutes that should not persist.
     Visible,
-    /// App exit: unmute what TikTok-Lyte muted and drop the marker.
+    /// App exit: unmute what TikTok-Now muted and drop the marker.
     Release,
 }
 
@@ -121,7 +121,7 @@ fn exe_icon_utf16() -> Option<&'static [u16]> {
 }
 
 /// PIDs of this process and all its descendants (covers `msedgewebview2.exe`
-/// audio/renderer children owned by TikTok-Lyte).
+/// audio/renderer children owned by TikTok-Now).
 fn process_tree() -> HashSet<u32> {
     let root = std::process::id();
     let mut tree = HashSet::with_capacity(16);
@@ -189,16 +189,16 @@ unsafe fn brand_audio_session(session: &IAudioSessionControl) {
     };
     let needs_group = session
         .GetGroupingParam()
-        .map(|g| g != TIKTOK_LYTE_AUDIO_GROUP)
+        .map(|g| g != TIKTOK_NOW_AUDIO_GROUP)
         .unwrap_or(true);
     if needs_label {
-        let _ = session.SetDisplayName(w!("TikTok-Lyte"), std::ptr::null());
+        let _ = session.SetDisplayName(w!("TikTok-Now"), std::ptr::null());
         if let Some(icon_w) = exe_icon_utf16() {
             let _ = session.SetIconPath(PCWSTR(icon_w.as_ptr()), std::ptr::null());
         }
     }
     if needs_label || needs_group {
-        let _ = session.SetGroupingParam(&TIKTOK_LYTE_AUDIO_GROUP, std::ptr::null());
+        let _ = session.SetGroupingParam(&TIKTOK_NOW_AUDIO_GROUP, std::ptr::null());
     }
 }
 
@@ -311,8 +311,8 @@ pub fn active_render_endpoint_ids() -> Vec<String> {
     ids
 }
 
-/// Keeps one grouped `"TikTok-Lyte"` Core Audio session handle open per active
-/// render endpoint so Windows Volume Mixer recognizes `"TikTok-Lyte"` before
+/// Keeps one grouped `"TikTok-Now"` Core Audio session handle open per active
+/// render endpoint so Windows Volume Mixer recognizes `"TikTok-Now"` before
 /// WebView2 starts its own media stream.
 /// Releases COM interfaces BEFORE calling `CoUninitialize()` on drop.
 pub struct AudioSessionKeepAlive {
@@ -347,7 +347,7 @@ pub fn register_app_sessions_with_mute(start_muted: bool) -> AudioSessionKeepAli
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
         {
             visit_active_render_managers(&enumerator, |manager| {
-                if let Ok(ctrl) = manager.GetAudioSessionControl(Some(&TIKTOK_LYTE_AUDIO_GROUP), 0)
+                if let Ok(ctrl) = manager.GetAudioSessionControl(Some(&TIKTOK_NOW_AUDIO_GROUP), 0)
                 {
                     brand_audio_session(&ctrl);
                     if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
@@ -386,7 +386,7 @@ pub fn sync(mode: Mode) -> bool {
             let is_new = guard.branded.insert(id.clone());
             // brand_audio_session is idempotent — call it for new AND known
             // sessions: Chromium periodically resets display metadata, so
-            // re-branding every sync keeps the "TikTok-Lyte" label/icon intact.
+            // re-branding every sync keeps the "TikTok-Now" label/icon intact.
             brand_audio_session(session);
 
             let Ok(muted) = volume.GetMute() else {
@@ -431,8 +431,8 @@ pub fn sync(mode: Mode) -> bool {
     changed
 }
 
-/// Ensures every audio session in TikTok-Lyte's process tree stays labeled
-/// `"TikTok-Lyte"` with the app icon/group and unmuted while foreground/visible.
+/// Ensures every audio session in TikTok-Now's process tree stays labeled
+/// `"TikTok-Now"` with the app icon/group and unmuted while foreground/visible.
 pub fn ensure_foreground_audio_ready() -> bool {
     let mut unmuted_any = false;
     let enumerated = unsafe {
@@ -476,14 +476,14 @@ pub fn report_audio_state() {
                 .and_then(|m| m.GetPeakValue().ok())
                 .unwrap_or(-1.0);
             eprintln!(
-                "[TikTok-Lyte] Audio state: pid={} muted={} volume={:.2} peak={:.4}",
+                "[TikTok-Now] Audio state: pid={} muted={} volume={:.2} peak={:.4}",
                 pid, muted, level, peak
             );
             found += 1;
         });
     }
     if found == 0 {
-        eprintln!("[TikTok-Lyte] Audio state: no sessions in the process tree");
+        eprintln!("[TikTok-Now] Audio state: no sessions in the process tree");
     }
 }
 
@@ -496,7 +496,7 @@ mod tests {
     fn process_tree_includes_current_pid_and_group_guid_is_non_zero() {
         let tree = process_tree();
         assert!(tree.contains(&std::process::id()));
-        assert_ne!(TIKTOK_LYTE_AUDIO_GROUP.data1, 0);
+        assert_ne!(TIKTOK_NOW_AUDIO_GROUP.data1, 0);
     }
 
     #[test]
