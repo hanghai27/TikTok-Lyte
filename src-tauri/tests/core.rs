@@ -146,7 +146,9 @@ fn mp4_header() -> Vec<u8> {
 #[test]
 fn accepts_valid_mp4_and_rejects_html_errors() {
     assert!(is_valid_download_video_header(&mp4_header()));
-    assert!(!is_valid_download_video_header(b"<html>Access Denied</html>"));
+    assert!(!is_valid_download_video_header(
+        b"<html>Access Denied</html>"
+    ));
     assert!(!is_valid_download_video_header(b"plain text"));
 }
 
