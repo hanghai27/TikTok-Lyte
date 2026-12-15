@@ -1074,14 +1074,16 @@ async fn inspect_tiktok_post(
     url: String,
     seed_payload_json: Option<String>,
 ) -> Result<downloader::InspectedPost, String> {
-    downloader::inspect_tiktok_post_http(
+    let mut post = downloader::inspect_tiktok_post_http(
         &app,
         &probe_state,
         MAIN_WINDOW_LABEL,
         url,
         seed_payload_json,
     )
-    .await
+    .await?;
+    post.ffmpeg_available = downloader::find_ffmpeg_binary_with_app(&app).is_some();
+    Ok(post)
 }
 
 #[tauri::command]
