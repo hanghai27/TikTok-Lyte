@@ -354,7 +354,7 @@ fn sort_and_annotate_video_formats(formats: &mut Vec<MediaFormat>, has_ffmpeg: b
             .then_with(|| b.bandwidth.cmp(&a.bandwidth))
     });
     if let Some(top) = formats.first_mut() {
-        if !top.label.contains("Original") {
+        if !top.label.contains("Original") && !top.label.contains("Ảnh gốc") {
             top.label.push_str(" (Original)");
         }
     }
