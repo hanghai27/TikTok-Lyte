@@ -327,22 +327,21 @@ pub(super) fn fetch_audio_only_to_path(
         let temp_audio = unique_temp_media_path_near(target_path, "music-source", "audio");
         if curl_download_file(url, referer, ua, cookie_header, &temp_audio).is_ok() {
             let head = read_file_head(&temp_audio, 64).unwrap_or_default();
-            if is_valid_m4a_header(&head) {
-                let result = replace_file_atomically(&temp_audio, target_path);
-                if result.is_ok() {
+            if is_valid_m4a_header(&head)
+                && replace_file_atomically(&temp_audio, target_path).is_ok()
+            {
+                return Ok(());
+            } else if is_valid_audio_header(&head)
+                && find_ffmpeg_binary().is_some_and(|ffmpeg| {
+                    extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path).is_ok()
+                })
+            {
+                let head = read_file_head(target_path, 64).unwrap_or_default();
+                if is_valid_m4a_header(&head) {
+                    let _ = fs::remove_file(&temp_audio);
                     return Ok(());
                 }
-            } else if is_valid_audio_header(&head) {
-                if find_ffmpeg_binary().is_some_and(|ffmpeg| {
-                    extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path).is_ok()
-                }) {
-                    let head = read_file_head(target_path, 64).unwrap_or_default();
-                    if is_valid_m4a_header(&head) {
-                        let _ = fs::remove_file(&temp_audio);
-                        return Ok(());
-                    }
-                    let _ = fs::remove_file(target_path);
-                }
+                let _ = fs::remove_file(target_path);
             }
         }
         let _ = fs::remove_file(&temp_audio);
