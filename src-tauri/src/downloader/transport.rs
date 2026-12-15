@@ -307,6 +307,10 @@ pub fn run_curl_text(
         referer.unwrap_or("https://www.tiktok.com/"),
         "--header",
         "Accept-Language: en-US,en;q=0.9",
+        "--header",
+        "Cache-Control: no-cache",
+        "--header",
+        "Pragma: no-cache",
         url,
     ]);
     let output = run_curl_with_auth_stdin(&mut cmd, url, cookie_header)
@@ -451,6 +455,7 @@ async fn probe_post_via_tiktok_window(
     video_id: Option<&str>,
     username_hint: Option<&str>,
     has_ffmpeg: bool,
+    force_refresh: bool,
 ) -> Option<InspectedPost> {
     let tt_win = app.get_webview_window(main_window_label)?;
     let nanos = SystemTime::now()
@@ -465,8 +470,9 @@ async fn probe_post_via_tiktok_window(
 
     let url_json = serde_json::to_string(clean_input).ok()?;
     let req_json = serde_json::to_string(&request_id).ok()?;
+    let force_refresh_js = if force_refresh { "true" } else { "false" };
     let script = format!(
-        "if (window.__tiktoklyteTools && window.__tiktoklyteTools.probePostForDownloader) window.__tiktoklyteTools.probePostForDownloader({req_json}, {url_json});"
+        "if (window.__tiktoklyteTools && window.__tiktoklyteTools.probePostForDownloader) window.__tiktoklyteTools.probePostForDownloader({req_json}, {url_json}, {force_refresh_js});"
     );
     if tt_win.eval(&script).is_err() {
         return None;
@@ -493,6 +499,35 @@ pub async fn inspect_tiktok_post_http(
     main_window_label: &str,
     url: String,
     seed_payload_json: Option<String>,
+) -> Result<InspectedPost, String> {
+    inspect_tiktok_post_http_mode(
+        app,
+        probe_state,
+        main_window_label,
+        url,
+        seed_payload_json,
+        false,
+    )
+    .await
+}
+
+/// Re-inspect after a CDN 403 without reusing the WebView's cached item payload.
+pub async fn refresh_tiktok_post_http(
+    app: &AppHandle,
+    probe_state: &DownloaderProbeState,
+    main_window_label: &str,
+    url: String,
+) -> Result<InspectedPost, String> {
+    inspect_tiktok_post_http_mode(app, probe_state, main_window_label, url, None, true).await
+}
+
+async fn inspect_tiktok_post_http_mode(
+    app: &AppHandle,
+    probe_state: &DownloaderProbeState,
+    main_window_label: &str,
+    url: String,
+    seed_payload_json: Option<String>,
+    force_refresh: bool,
 ) -> Result<InspectedPost, String> {
     let clean_input = url.trim().to_string();
     let video_id = video_id_from_url(&clean_input);
@@ -530,8 +565,21 @@ pub async fn inspect_tiktok_post_http(
         video_id.as_deref(),
         user_hint.as_deref(),
         has_ffmpeg,
+        force_refresh,
     );
     tokio::pin!(probe_fut);
+
+    if force_refresh {
+        // Prefer a current, credentialed WebView API result over the HTTP
+        // cascade. It is the same browser session that signed the media URL.
+        if let Some(probed) = probe_fut.await {
+            if is_complete_inspected_post(&probed, video_id.as_deref()) {
+                return Ok(probed);
+            }
+        }
+        let http_res = http_handle.await.map_err(|e| e.to_string())?;
+        return http_res;
+    }
 
     tokio::select! {
         probe_res = &mut probe_fut => {
@@ -590,4 +638,3 @@ pub async fn inspect_tiktok_post_http(
             http_res
         }
     }
-}
