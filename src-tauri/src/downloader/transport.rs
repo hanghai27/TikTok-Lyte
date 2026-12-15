@@ -39,7 +39,10 @@ fn spawn_curl_child(
     // CDN media request receives ONLY tt_chain_token. TikTok can bind signed
     // media URLs to this token; forwarding sessionid/sid_tt to CDN hosts is
     // unnecessary and would expose the broader account session.
-    let media_cookie = if media_download {
+    let media_cookie = if media_download && !is_tiktok_app_host(url) {
+        // TikTok's /aweme/v1/play/ mirror is an unbound fallback. It must be
+        // requested without tt_chain_token; only session-bound CDN hosts get
+        // the narrowly scoped media token.
         tiktok_media_cookie_header(cookie_header)
     } else {
         None
@@ -172,7 +175,8 @@ pub fn curl_download_file(
         return Err("TikTok không cung cấp URL HTTPS hợp lệ cho nội dung.".to_string());
     }
 
-    let has_session_token = tiktok_media_cookie_header(cookie_header).is_some();
+    let has_session_token =
+        !is_tiktok_app_host(url) && tiktok_media_cookie_header(cookie_header).is_some();
     let mut current_url = url.to_string();
     // When the session-bound token is present, do not let curl forward the
     // Cookie header automatically. Follow redirects one hop at a time and
