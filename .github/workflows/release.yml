@@ -319,9 +319,9 @@ jobs:
             ### 🚀 Highlights in ${{ steps.tag.outputs.value }}
 
             - 🌐 **Issue #1 Fix (Windows HTTP 403)**: Removed stale hardcoded `Chrome/126.0.0.0` user-agent overrides, restored `wry` default WebView2 features (`msWebOOUI,msPdfOOUI,msSmartScreenProtection`) alongside occlusion/overlay/autoplay flags, and removed `no-referrer` from the splash screen.
-            - ⬇️ **Standalone Media Downloader (`downloader.html`)**: Stage-anchored top-right Download button (stays clear when Comments open and tracks scrolled For You videos with Comments open or closed) + tray entry supporting direct MP4 video downloads, Photo Carousels (`JPG`/`PNG`/`WebP`/`AVIF`/`HEIC`), captions, metadata, and Full Post bundles via system `curl` with TikTok-domain cookie isolation.
+            - ⬇️ **Standalone Media Downloader (`downloader.html`)**: Stage-anchored top-right Download button (stays clear when Comments open and tracks scrolled For You videos with Comments open or closed) + tray entry supporting direct MP4 video downloads, Photo Carousels (`JPG`/`PNG`/`WebP`/`AVIF`/`HEIC`), direct M4A `music.playUrl` downloads or FFmpeg AAC extraction with `-vn -c:a copy`, captions, metadata, and Full Post bundles via system `curl` with TikTok-domain cookie isolation. Animated GIF export is removed.
             - 🖱️ **Double-Click-to-Like Selection Fix**: Scoped `user-select: none` and `selectstart`/`dblclick` guards to player surfaces so double-clicking to like no longer highlights the whole viewport while comments, captions, inputs, and DMs keep native selection.
-            - 🔊 **Windows Volume Mixer Branding & Audio**: Sessions display `"TikTok-Lyte"` with the executable icon across active render endpoints (`EnumAudioEndpoints`), backed by a crash-safe `audio-muted.flag` recovery marker and foreground audio readiness.
+            - 🔊 **Windows Volume Mixer Branding & Audio**: Sessions display `"TikTok-Now"` with the executable icon across active render endpoints (`EnumAudioEndpoints`), backed by a crash-safe `audio-muted.flag` recovery marker and foreground audio readiness.
             - ⚡ **Cross-Platform Performance & Polish**: Added targeted `scrollFeedBy` scrolling, `prefers-reduced-motion` support, Windows WebView2 hide-sleep (`TrySuspend`/`Resume`), Linux WebKitGTK/Wayland runtime tuning, macOS Dock `Reopen` and `WKWebView` OAuth `window.opener` fixes, and universal work-area window clamping across all OSes.
 
             ---
@@ -344,7 +344,7 @@ jobs:
             - **Linux**: `chmod +x TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64 && ./TikTok-Lyte_${{ steps.tag.outputs.value }}_linux-x86_64`
 
             ---
-            Video downloads use direct MP4 streams and require no external media-processing runtime.
+            MP4 downloads remain direct; M4A extraction and silent-video audio muxing use an installed FFmpeg executable discovered on `PATH` or beside the app.
           draft: false
           prerelease: false
           files: |
