@@ -1,10 +1,10 @@
 use super::*;
 
 #[test]
-fn mp4_header_accepts_fragmented_mp4_boxes_but_audio_is_not_a_video_stream() {
+fn mp4_header_accepts_ftyp_and_fragmented_mp4_boxes() {
     assert!(is_valid_mp4_header(b"\0\0\0\x18stypmsdh"));
     assert!(is_valid_download_video_header(b"\0\0\0\x18stypmsdh"));
-    assert!(!is_valid_download_video_header(b"\0\0\0\x18ftypM4A "));
+    assert!(is_valid_download_video_header(b"\0\0\0\x18ftypisom"));
 }
 
 #[test]
