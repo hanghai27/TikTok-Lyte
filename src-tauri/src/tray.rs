@@ -88,13 +88,16 @@ fn sync_menu_state(
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // ── Primary Window Controls ──
     let show_hide = MenuItemBuilder::with_id("show_hide", "Hiện / Ẩn TikTok-Lyte").build(app)?;
-    let always_top = MenuItemBuilder::with_id("always_top", "📌 Ghim cửa sổ trên cùng").build(app)?;
-    let reload_feed = MenuItemBuilder::with_id("reload_feed", "🔄 Làm mới bảng tin (R)").build(app)?;
+    let always_top =
+        MenuItemBuilder::with_id("always_top", "📌 Ghim cửa sổ trên cùng").build(app)?;
+    let reload_feed =
+        MenuItemBuilder::with_id("reload_feed", "🔄 Làm mới bảng tin (R)").build(app)?;
     let sep0 = tauri::menu::PredefinedMenuItem::separator(app)?;
 
     // ── Bảng tin TikTok Submenu ──
     let for_you = MenuItemBuilder::with_id("for_you", "🔥 Bảng tin Dành cho bạn").build(app)?;
-    let following = MenuItemBuilder::with_id("following", "👥 Bảng tin Đang theo dõi").build(app)?;
+    let following =
+        MenuItemBuilder::with_id("following", "👥 Bảng tin Đang theo dõi").build(app)?;
     let friends = MenuItemBuilder::with_id("friends", "🤝 Bảng tin Bạn bè").build(app)?;
     let explore = MenuItemBuilder::with_id("explore", "🔍 Khám phá / Tìm kiếm").build(app)?;
     let live = MenuItemBuilder::with_id("live", "🔴 Phát trực tiếp").build(app)?;
@@ -116,15 +119,20 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let toggle_play =
         MenuItemBuilder::with_id("toggle_play", "⏯️ Phát / Tạm dừng (Space)").build(app)?;
     let next_video =
-        MenuItemBuilder::with_id("next_video", "⬇️ Video tiếp theo (J / Mũi tên xuống)").build(app)?;
+        MenuItemBuilder::with_id("next_video", "⬇️ Video tiếp theo (J / Mũi tên xuống)")
+            .build(app)?;
     let prev_video =
         MenuItemBuilder::with_id("prev_video", "⬆️ Video trước đó (K / Mũi tên lên)").build(app)?;
-    let seek_back = MenuItemBuilder::with_id("seek_back", "⏪ Tua lùi 5 giây (Mũi tên trái)").build(app)?;
+    let seek_back =
+        MenuItemBuilder::with_id("seek_back", "⏪ Tua lùi 5 giây (Mũi tên trái)").build(app)?;
     let seek_forward =
-        MenuItemBuilder::with_id("seek_forward", "⏩ Tua nhanh 5 giây (Mũi tên phải)").build(app)?;
-    let toggle_mute = MenuItemBuilder::with_id("toggle_mute", "🔇 Tắt / Bật tiếng (M)").build(app)?;
+        MenuItemBuilder::with_id("seek_forward", "⏩ Tua nhanh 5 giây (Mũi tên phải)")
+            .build(app)?;
+    let toggle_mute =
+        MenuItemBuilder::with_id("toggle_mute", "🔇 Tắt / Bật tiếng (M)").build(app)?;
     let toggle_autoscroll =
-        MenuItemBuilder::with_id("toggle_autoscroll", "📜 Bật / Tắt tự động cuộn (A)").build(app)?;
+        MenuItemBuilder::with_id("toggle_autoscroll", "📜 Bật / Tắt tự động cuộn (A)")
+            .build(app)?;
     let toggle_pip =
         MenuItemBuilder::with_id("toggle_pip", "🖼️ Hình trong hình (P)").build(app)?;
 
@@ -149,11 +157,14 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // ── App Settings & About ──
     let open_downloader =
         MenuItemBuilder::with_id("open_downloader", "⬇️ Trình tải nội dung").build(app)?;
-    let copy_url = MenuItemBuilder::with_id("copy_url", "📋 Sao chép liên kết video hiện tại").build(app)?;
+    let copy_url =
+        MenuItemBuilder::with_id("copy_url", "📋 Sao chép liên kết video hiện tại").build(app)?;
     let capture_frame =
         MenuItemBuilder::with_id("capture_frame", "📸 Chụp khung hình video (S)").build(app)?;
-    let autostart = MenuItemBuilder::with_id("autostart", "🚀 Khởi chạy cùng hệ thống").build(app)?;
-    let clear_cache = MenuItemBuilder::with_id("clear_cache", "🧹 Xóa bộ nhớ đệm web").build(app)?;
+    let autostart =
+        MenuItemBuilder::with_id("autostart", "🚀 Khởi chạy cùng hệ thống").build(app)?;
+    let clear_cache =
+        MenuItemBuilder::with_id("clear_cache", "🧹 Xóa bộ nhớ đệm web").build(app)?;
     let about = MenuItemBuilder::with_id("about", "ℹ️ Thông tin TikTok-Lyte").build(app)?;
     let sep1 = tauri::menu::PredefinedMenuItem::separator(app)?;
     let quit = MenuItemBuilder::with_id("quit", "❌ Thoát TikTok-Lyte").build(app)?;
