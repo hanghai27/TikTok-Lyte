@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="TikTok-Lyte Downloader for saving TikTok MP4 videos, photo carousels, and captions.">
+  <meta name="description" content="TikTok-Lyte Downloader for saving TikTok MP4 videos, M4A audio, photo carousels, and captions.">
   <title>TikTok-Lyte Downloader</title>
   <style>
     :root {
@@ -176,7 +176,7 @@
       flex-shrink: 0;
     }
 
-    .engine-status[data-ready="progressive"]::before {
+    .engine-status[data-ready="ffmpeg"]::before {\n      background: var(--accent);\n    }\n\n    .engine-status[data-ready="progressive"]::before {
       background: var(--warn);
     }
 
@@ -965,11 +965,11 @@
         <img class="brand-mark" src="./assets/brand.svg" alt="">
         <div>
           <h1 class="brand-title">Trình tải xuống TikTok-Lyte</h1>
-          <p class="subtitle">Lưu video MP4, bộ ảnh và chú thích từ TikTok</p>
+          <p class="subtitle">Lưu video MP4, âm thanh M4A, bộ ảnh và chú thích từ TikTok</p>
         </div>
       </div>
       <div class="topbar-right">
-        <span class="engine-status" id="engine-badge" data-ready="idle" title="Tải video MP4 trực tiếp">MP4 trực tiếp</span>
+        <span class="engine-status" id="engine-badge" data-ready="idle" title="Tải MP4 trực tiếp; M4A qua music.playUrl hoặc FFmpeg">MP4 · M4A</span>
         <button type="button" id="open-folder-btn" class="link-action" title="Mở thư mục Tải xuống/TikTok-Lyte">
           Mở thư mục tải xuống <span aria-hidden="true">↗</span>
         </button>
@@ -1098,6 +1098,12 @@
                 <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>
               </svg>
               <span id="download-selected-label">Tải video (.mp4)</span>
+            </button>
+            <button type="button" id="download-audio-btn" title="Tải music.playUrl trực tiếp hoặc trích xuất AAC bằng FFmpeg -vn -c:a copy" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+              </svg>
+              <span>Tải âm thanh (.m4a)</span>
             </button>
             <button type="button" id="download-bundle-btn" title="Lưu tất cả nội dung, caption.txt và metadata.json vào cùng một thư mục" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
