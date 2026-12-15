@@ -1074,7 +1074,7 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
                 .and_then(|u| u.rsplit('/').find(|s| !s.is_empty()))
                 .map(|s| s.trim_start_matches('@'))
         })
-        .map(|username| normalize_tiktok_username(&username))
+        .map(normalize_tiktok_username)
         .unwrap_or_default();
     let video_id = json_str(&val, &["embed_product_id"])
         .map(str::to_string)
