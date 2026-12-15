@@ -21,6 +21,23 @@ pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
     (!cookie_parts.is_empty()).then(|| cookie_parts.join("; "))
 }
 
+/// TikTok CDN media links can be bound to the WebView session via
+/// `tt_chain_token`. Forward only this narrowly-scoped token to allowlisted
+/// TikTok media hosts; never send sessionid/sid_tt or the full app cookie jar.
+pub(super) fn tiktok_media_cookie_header(raw: Option<&str>) -> Option<String> {
+    let raw = raw?;
+    for part in raw.split(';') {
+        let (name, value) = part.trim().split_once('=')?;
+        if name.trim().eq_ignore_ascii_case("tt_chain_token") {
+            let value = strip_ctl_chars(value).trim().to_string();
+            if !value.is_empty() {
+                return Some(format!("tt_chain_token={value}"));
+            }
+        }
+    }
+    None
+}
+
 pub fn tiktok_auth_cookies(app: &AppHandle, main_window_label: &str) -> Option<String> {
     let mut pairs = Vec::new();
     if let Some(win) = app.get_webview_window(main_window_label) {
@@ -43,4 +60,39 @@ pub(super) fn escape_curl_config_header(header_name: &str, value: &str) -> Optio
     }
     let escaped = trimmed.replace('\\', "\\\\").replace('"', "\\\"");
     Some(format!("header = \"{header_name}: {escaped}\"\n"))
+}
+
+
+#[cfg(test)]
+mod media_cookie_tests {
+    use super::*;
+
+    #[test]
+    fn media_cookie_header_forwards_only_tiktok_chain_token() {
+        let raw = Some(
+            "sessionid=private-session; tt_chain_token=media-token%3Aabc; sid_tt=private-sid; ttwid=device",
+        );
+        assert_eq!(
+            tiktok_media_cookie_header(raw).as_deref(),
+            Some("tt_chain_token=media-token%3Aabc")
+        );
+    }
+
+    #[test]
+    fn media_cookie_header_preserves_equals_in_token_value() {
+        assert_eq!(
+            tiktok_media_cookie_header(Some("tt_chain_token=abc==; sessionid=private"))
+                .as_deref(),
+            Some("tt_chain_token=abc==")
+        );
+    }
+
+    #[test]
+    fn media_cookie_header_is_empty_without_chain_token() {
+        assert_eq!(
+            tiktok_media_cookie_header(Some("sessionid=private; ttwid=device")),
+            None
+        );
+        assert_eq!(tiktok_media_cookie_header(None), None);
+    }
 }
