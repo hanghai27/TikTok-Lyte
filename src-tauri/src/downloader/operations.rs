@@ -173,13 +173,20 @@ pub async fn download_post_selection(
             .map(|format| format.video_url.clone());
         let music_url = final_post.music_url.clone();
         if video_url.is_none() && music_url.is_none() {
-            return Err("Bài đăng không có music.playUrl hoặc luồng MP4 để trích xuất âm thanh.".to_string());
+            return Err(
+                "Bài đăng không có music.playUrl hoặc luồng MP4 để trích xuất âm thanh."
+                    .to_string(),
+            );
         }
         let stem = item
             .map(|item| item_file_stem(&final_post, item))
-            .unwrap_or_else(|| build_source_filename_stem(
-                &final_post.username, &final_post.created_at, &final_post.video_id
-            ));
+            .unwrap_or_else(|| {
+                build_source_filename_stem(
+                    &final_post.username,
+                    &final_post.created_at,
+                    &final_post.video_id,
+                )
+            });
         let target_path = target_path_in_downloads(app, "m4a", None, Some(&stem), false)?;
         let saved_path = target_path.to_string_lossy().into_owned();
         tokio::task::spawn_blocking(move || {
