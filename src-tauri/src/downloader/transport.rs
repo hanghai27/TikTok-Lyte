@@ -20,7 +20,7 @@ fn run_curl_with_auth_stdin(
     url: &str,
     cookie_header: Option<&str>,
 ) -> std::io::Result<Output> {
-    spawn_curl_child(cmd, url, cookie_header)?.wait_with_output()
+    spawn_curl_child(cmd, url, cookie_header, false)?.wait_with_output()
 }
 
 /// Spawn `curl` exactly like `run_curl_with_auth_stdin`, but keep the child
@@ -33,22 +33,32 @@ fn spawn_curl_child(
     cmd: &mut Command,
     url: &str,
     cookie_header: Option<&str>,
+    media_download: bool,
 ) -> std::io::Result<std::process::Child> {
-    let send_auth = is_tiktok_app_host(url);
-    let config_bytes = if send_auth {
+    // Page inspection may use the complete TikTok WebView cookie jar, but a
+    // CDN media request receives ONLY tt_chain_token. TikTok can bind signed
+    // media URLs to this token; forwarding sessionid/sid_tt to CDN hosts is
+    // unnecessary and would expose the broader account session.
+    let media_cookie = if media_download {
+        tiktok_media_cookie_header(cookie_header)
+    } else {
+        None
+    };
+    let config_bytes = if media_download {
+        media_cookie
+            .as_deref()
+            .map(|cookie| build_curl_stdin_headers(Some(cookie)))
+            .unwrap_or_default()
+    } else if is_tiktok_app_host(url) {
         build_curl_stdin_headers(cookie_header)
     } else {
         Vec::new()
     };
     if !config_bytes.is_empty() {
-        // curl forwards custom headers to redirected requests. Never let a TikTok
-        // session cookie follow a Location header, even to a non-TikTok host.
-        // Authenticated page inspection fails closed on redirects; unauthenticated
-        // CDN/media requests retain the normal redirect behavior.
-        if should_disable_redirects_for_auth(url, cookie_header) {
-            // curl_command() already passed "--max-redirs 5"; curl honors the
-            // LAST occurrence of a repeated flag, so this "0" wins and
-            // authenticated requests fail closed on redirects.
+        // Custom Cookie headers can follow redirects to unrelated hosts.
+        // Media downloads use a guarded manual redirect loop below; page
+        // inspection fails closed when an authenticated app URL redirects.
+        if media_download || should_disable_redirects_for_auth(url, cookie_header) {
             cmd.args(["--max-redirs", "0"]);
         }
         cmd.args(["--config", "-"])
@@ -85,7 +95,7 @@ fn run_curl_download(
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .map(|(_, sink)| sink.clone());
-    let mut child = spawn_curl_child(cmd, url, cookie_header)?;
+    let mut child = spawn_curl_child(cmd, url, cookie_header, true)?;
     if let Some(sink) = sink {
         let mut last_bytes = 0u64;
         let mut last_tick = Instant::now();
@@ -161,67 +171,119 @@ pub fn curl_download_file(
     if !is_tiktok_media_url(url) {
         return Err("TikTok không cung cấp URL HTTPS hợp lệ cho nội dung.".to_string());
     }
-    let (curl, mut cmd) = curl_command(true, "5");
-    cmd.args([
-        "--retry",
-        "2",
-        "--connect-timeout",
-        "20",
-        "--max-time",
-        "300",
-        "--user-agent",
-    ])
-    .arg(ua)
-    .arg("--referer")
-    .arg(referer)
-    .args(["--header", "Accept: */*", "--output"])
-    .arg(target_path)
-    .arg(url);
-    let output = match run_curl_download(&mut cmd, url, cookie_header, target_path) {
-        Ok(output) => output,
-        Err(error) => {
+
+    let has_session_token = tiktok_media_cookie_header(cookie_header).is_some();
+    let mut current_url = url.to_string();
+    // When the session-bound token is present, do not let curl forward the
+    // Cookie header automatically. Follow redirects one hop at a time and
+    // re-check the destination before sending the token again.
+    for redirect_count in 0..=5 {
+        let max_redirs = if has_session_token { "0" } else { "5" };
+        let (curl, mut cmd) = curl_command(true, max_redirs);
+        cmd.args([
+            "--retry",
+            "2",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            "300",
+            "--user-agent",
+        ])
+        .arg(ua)
+        .arg("--referer")
+        .arg(referer)
+        .args(["--header", "Accept: */*", "--output"])
+        .arg(target_path);
+        if has_session_token {
+            cmd.args([
+                "--write-out",
+                "\n__TTNOW_HTTP_CODE__%{http_code}\n__TTNOW_REDIRECT__%{redirect_url}",
+            ]);
+        }
+        cmd.arg(&current_url);
+
+        let output = match run_curl_download(&mut cmd, &current_url, cookie_header, target_path) {
+            Ok(output) => output,
+            Err(error) => {
+                let _ = fs::remove_file(target_path);
+                return Err(format!("Không thể chạy {curl}: {error}"));
+            }
+        };
+
+        if has_session_token {
+            let report = String::from_utf8_lossy(&output.stdout);
+            let http_code = report
+                .lines()
+                .find_map(|line| line.strip_prefix("__TTNOW_HTTP_CODE__"))
+                .and_then(|value| value.trim().parse::<u16>().ok());
+            let redirect_url = report
+                .lines()
+                .find_map(|line| line.strip_prefix("__TTNOW_REDIRECT__"))
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+
+            if http_code.is_some_and(|code| (300..400).contains(&code)) {
+                let _ = fs::remove_file(target_path);
+                let Some(next_url) = redirect_url else {
+                    return Err("TikTok media URL chuyển hướng nhưng không cung cấp đích đến hợp lệ.".to_string());
+                };
+                if redirect_count >= 5 {
+                    return Err("TikTok media URL chuyển hướng quá nhiều lần.".to_string());
+                }
+                if !is_tiktok_media_url(next_url) {
+                    return Err(
+                        "TikTok media URL chuyển hướng đến máy chủ không thuộc CDN TikTok; đã chặn để bảo vệ cookie phiên."
+                            .to_string(),
+                    );
+                }
+                current_url = next_url.to_string();
+                continue;
+            }
+        }
+
+        if !output.status.success() {
             let _ = fs::remove_file(target_path);
-            return Err(format!("Không thể chạy {curl}: {error}"));
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("403") {
+                return Err(
+                    "TikTok/CDN từ chối URL media (HTTP 403). Ứng dụng đã thử URL mới và chỉ gửi cookie tt_chain_token cho CDN; nếu vẫn bị từ chối, TikTok có thể đang khóa luồng theo phiên đăng nhập hoặc mạng hiện tại. Hãy đăng nhập lại TikTok rồi thử lại."
+                        .to_string(),
+                );
+            }
+            return Err(format!(
+                "{curl} exited with status {}: {}",
+                output.status,
+                stderr.trim()
+            ));
         }
-    };
-    if !output.status.success() {
-        let _ = fs::remove_file(target_path);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("403") {
-            return Err(
-                "TikTok/CDN từ chối URL media (HTTP 403). Liên kết ký số có thể đã hết hạn. Hãy phân tích lại bài đăng để lấy URL mới rồi thử tải lại; nếu vẫn lỗi, TikTok/CDN hiện không cho phép tải luồng media này."
-                    .to_string(),
-            );
-        }
-        return Err(format!(
-            "{curl} exited with status {}: {}",
-            output.status,
-            stderr.trim()
-        ));
-    }
-    let metadata = match fs::metadata(target_path) {
-        Ok(metadata) => metadata,
-        Err(error) => {
+
+        let metadata = match fs::metadata(target_path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                let _ = fs::remove_file(target_path);
+                return Err(error.to_string());
+            }
+        };
+        if metadata.len() == 0 {
             let _ = fs::remove_file(target_path);
-            return Err(error.to_string());
+            return Err("Tệp nội dung tải xuống bị trống.".to_string());
         }
-    };
-    if metadata.len() == 0 {
-        let _ = fs::remove_file(target_path);
-        return Err("Tệp nội dung tải xuống bị trống.".to_string());
-    }
-    let head = match read_file_head(target_path, 64) {
-        Ok(head) => head,
-        Err(error) => {
+        let head = match read_file_head(target_path, 64) {
+            Ok(head) => head,
+            Err(error) => {
+                let _ = fs::remove_file(target_path);
+                return Err(error.to_string());
+            }
+        };
+        if looks_like_html_error(&head) {
             let _ = fs::remove_file(target_path);
-            return Err(error.to_string());
+            return Err("TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string());
         }
-    };
-    if looks_like_html_error(&head) {
-        let _ = fs::remove_file(target_path);
-        return Err("TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string());
+        return Ok(metadata.len());
     }
-    Ok(metadata.len())
+
+    let _ = fs::remove_file(target_path);
+    Err("Không thể theo dõi chuyển hướng CDN TikTok.".to_string())
 }
 
 pub fn run_curl_text(
