@@ -320,7 +320,7 @@ pub async fn download_post_selection(
         let target_path =
             target_path_in_downloads(app, &target_ext, Some(&subfolder), Some(&stem), false)?;
         let v_url = fmt.video_url.clone();
-        let fallback_candidates = collect_item_fallback_candidates(item, &v_url);
+        let fallback_candidates = collect_item_fallback_candidates(item, &v_url, ffmpeg_path.is_some());
         let fallback_audio_url = if ffmpeg_path.is_some() {
             fmt.audio_url
                 .clone()
