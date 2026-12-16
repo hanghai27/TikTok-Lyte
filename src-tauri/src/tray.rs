@@ -1,8 +1,12 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, WebviewWindow, Wry,
+    AppHandle, WebviewWindow, Wry,
 };
+
+const TRAY_ICON_ID: &str = "tiktok-lyte-tray";
+static TRAY_CREATED: AtomicBool = AtomicBool::new(false);
 
 struct TrayMenuBundle {
     menu: Menu<Wry>,
@@ -55,46 +59,42 @@ fn autostart_label(enabled: bool) -> &'static str {
     }
 }
 
-/// Restore the main window to the front if it is minimized, hidden or
-/// unfocused (the user clicked the tray expecting the app to come forward).
-/// Only hide when it is visible AND focused (a true toggle).
-///
-/// v2.1.0 UX fix: restoring NO LONGER resizes and re-centers the window.
-fn restore_window(main: &WebviewWindow) {
-    let _ = main.unminimize();
-    let _ = main.show();
-    crate::geometry::fit_window_to_work_area(main);
-    let _ = main.set_focus();
+/// Restore a TikTok window without resizing/re-centering it unexpectedly.
+fn restore_window(window: &WebviewWindow) {
+    crate::reveal_window(window);
     crate::wake_watchdog();
-    #[cfg(target_os = "linux")]
-    let _ = main.eval("if (window.__resumeIfNeeded) window.__resumeIfNeeded();");
 }
 
-/// A visible, non-minimized window is hidden; a hidden/minimized window is restored.
-fn toggle_main_window(app: &AppHandle) {
-    let Some(main) = app.get_webview_window("main") else {
+/// Toggle visibility across all TikTok windows:
+/// - If any window is hidden/minimized (or none exist), reveal all (or open a new window).
+/// - Otherwise hide all open TikTok windows to the tray.
+fn toggle_all_windows(app: &AppHandle) {
+    let windows = crate::tiktok_app_windows(app);
+    if windows.is_empty() {
+        let _ = crate::create_new_window(app);
         return;
-    };
-    let minimized = main.is_minimized().unwrap_or(false);
-    let visible = main.is_visible().unwrap_or(false);
-    if minimized || !visible {
-        restore_window(&main);
+    }
+    if windows.iter().any(crate::is_window_hidden_in_tray) {
+        crate::show_all_windows(app);
     } else {
-        hide_window(&main);
+        for window in &windows {
+            hide_window(window);
+        }
     }
 }
 
 /// Hide-to-tray with pause-first ordering.
-fn hide_window(main: &WebviewWindow) {
-    let _ = main.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
-    let _ = main.hide();
+fn hide_window(window: &WebviewWindow) {
+    let _ = window.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
+    let _ = window.hide();
     crate::wake_watchdog();
 }
 
 fn with_restored_main(app: &AppHandle, action: impl FnOnce(&WebviewWindow)) {
-    if let Some(main) = app.get_webview_window("main") {
-        restore_window(&main);
-        action(&main);
+    let target = crate::active_tiktok_window(app).or_else(|| crate::create_new_window(app).ok());
+    if let Some(window) = target {
+        restore_window(&window);
+        action(&window);
     }
 }
 
@@ -159,7 +159,7 @@ fn notify_main(main: &WebviewWindow, message: &str) {
 }
 
 fn sync_menu_state(app: &AppHandle, always_top: &MenuItem<Wry>, autostart: &MenuItem<Wry>) {
-    if let Some(main) = app.get_webview_window("main") {
+    if let Some(main) = crate::active_tiktok_window(app) {
         let pinned = main.is_always_on_top().unwrap_or(false);
         let _ = always_top.set_text(always_top_label(pinned));
     }
@@ -169,6 +169,8 @@ fn sync_menu_state(app: &AppHandle, always_top: &MenuItem<Wry>, autostart: &Menu
 }
 
 fn build_tray_menu(app: &AppHandle) -> Result<TrayMenuBundle, Box<dyn std::error::Error>> {
+    let show_all = MenuItemBuilder::with_id("show_all", "🪟 Hiện tất cả cửa sổ").build(app)?;
+    let new_window = MenuItemBuilder::with_id("new_window", "➕ Mở cửa sổ mới").build(app)?;
     let show_hide = MenuItemBuilder::with_id("show_hide", "Hiện / Ẩn TikTok-Lyte").build(app)?;
     let open_settings =
         MenuItemBuilder::with_id("open_settings", "⚙️ Cài đặt TikTok-Lyte").build(app)?;
@@ -244,9 +246,11 @@ fn build_tray_menu(app: &AppHandle) -> Result<TrayMenuBundle, Box<dyn std::error
         MenuItemBuilder::with_id("clear_cache", "🧹 Xóa bộ nhớ đệm web").build(app)?;
     let about = MenuItemBuilder::with_id("about", "ℹ️ Thông tin TikTok-Lyte").build(app)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "❌ Thoát TikTok-Lyte").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "❌ Thoát hoàn toàn").build(app)?;
 
     let menu = MenuBuilder::new(app)
+        .item(&show_all)
+        .item(&new_window)
         .item(&show_hide)
         .item(&open_settings)
         .item(&always_top)
@@ -437,11 +441,11 @@ fn handle_autostart(app: &AppHandle, menu_item: &MenuItem<Wry>) {
 }
 
 fn handle_open_downloader(app: &AppHandle) {
-    let main = app.get_webview_window("main");
-    if let Some(ref window) = main {
+    let target = crate::active_tiktok_window(app);
+    if let Some(ref window) = target {
         restore_window(window);
     }
-    let current_post_url = main
+    let current_post_url = target
         .as_ref()
         .and_then(|m| m.url().ok())
         .map(|u| u.to_string())
@@ -449,7 +453,7 @@ fn handle_open_downloader(app: &AppHandle) {
     if let Err(error) =
         crate::open_downloader_window_internal(app, current_post_url, None, None, None, None)
     {
-        if let Some(ref window) = main {
+        if let Some(ref window) = target {
             notify_main(window, &format!("Không thể mở trình tải: {error}"));
         }
     }
@@ -462,7 +466,11 @@ fn handle_tray_menu_event(
     autostart: &MenuItem<Wry>,
 ) {
     match id {
-        "show_hide" => toggle_main_window(app),
+        "show_all" => crate::show_all_windows(app),
+        "new_window" => {
+            let _ = crate::create_new_window(app);
+        }
+        "show_hide" => toggle_all_windows(app),
         "open_settings" => {
             if let Err(error) = crate::open_settings_window(app) {
                 with_restored_main(app, |main| {
@@ -537,34 +545,48 @@ fn handle_tray_menu_event(
 }
 
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let bundle = build_tray_menu(app)?;
-    sync_menu_state(app, &bundle.always_top, &bundle.autostart);
+    if TRAY_CREATED.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
 
-    let always_top = bundle.always_top;
-    let autostart = bundle.autostart;
-    let tray_icon = app.default_window_icon().cloned().ok_or_else(|| {
-        std::io::Error::other("Default application icon is missing from Tauri bundle configuration")
-    })?;
+    let build_result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let bundle = build_tray_menu(app)?;
+        sync_menu_state(app, &bundle.always_top, &bundle.autostart);
 
-    let _tray = TrayIconBuilder::new()
-        .icon(tray_icon)
-        .menu(&bundle.menu)
-        .show_menu_on_left_click(false)
-        .tooltip("TikTok-Lyte trên máy tính")
-        .on_menu_event(move |app, event| {
-            handle_tray_menu_event(app, event.id.as_ref(), &always_top, &autostart);
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                toggle_main_window(tray.app_handle());
-            }
-        })
-        .build(app)?;
+        let always_top = bundle.always_top;
+        let autostart = bundle.autostart;
+        let tray_icon = app.default_window_icon().cloned().ok_or_else(|| {
+            std::io::Error::other(
+                "Default application icon is missing from Tauri bundle configuration",
+            )
+        })?;
 
-    Ok(())
+        let _tray = TrayIconBuilder::with_id(TRAY_ICON_ID)
+            .icon(tray_icon)
+            .menu(&bundle.menu)
+            .show_menu_on_left_click(false)
+            .tooltip("TikTok-Lyte trên máy tính")
+            .on_menu_event(move |app, event| {
+                handle_tray_menu_event(app, event.id.as_ref(), &always_top, &autostart);
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    toggle_all_windows(tray.app_handle());
+                }
+            })
+            .build(app)?;
+
+        Ok(())
+    })();
+
+    if build_result.is_err() {
+        TRAY_CREATED.store(false, Ordering::Release);
+    }
+
+    build_result
 }

@@ -207,6 +207,26 @@
     if (lower.includes("avc") || lower.includes("h264") || lower.includes("h.264")) {
       return "H.264 (AVC)";
     }
+    const autoTranscodeNote = currentPost?.ffmpegAvailable ? " · tự chuyển H.264 khi tải" : "";
+    if (
+      lower.includes("hvc1") ||
+      lower.includes("hev1") ||
+      lower.includes("hevc") ||
+      lower.includes("h265") ||
+      lower.includes("h.265") ||
+      lower.includes("bytevc")
+    ) {
+      return `HEVC${autoTranscodeNote}`;
+    }
+    if (lower.includes("av01") || /\bav1\b/.test(lower)) {
+      return `AV1${autoTranscodeNote}`;
+    }
+    if (lower.includes("vp09") || /\bvp9\b/.test(lower)) {
+      return `VP9${autoTranscodeNote}`;
+    }
+    if (lower.includes("vp08") || /\bvp8\b/.test(lower)) {
+      return `VP8${autoTranscodeNote}`;
+    }
     return clean.toUpperCase();
   }
 
@@ -596,7 +616,7 @@
     }
     renderMetaChips(post);
     engineBadge.textContent = post.ffmpegAvailable
-      ? "MP4 · FFmpeg M4A"
+      ? "FFmpeg · H.264 / M4A"
       : post.musicUrl
         ? "MP4 · M4A trực tiếp"
         : "MP4 trực tiếp";
@@ -1006,6 +1026,14 @@
 
     void tauriEvent.listen<TikTokLyteDownloaderProgress>("downloader-progress", event => {
       const payload = event?.payload || {};
+
+      // Single-file FFmpeg remux / H.264 transcode status.
+      if (payload.phase === "processing") {
+        if (!busy || activeDownloadMode === "bundle") return;
+        setProgress(0, 0);
+        if (payload.message) setStatus(payload.message);
+        return;
+      }
 
       // Single-file byte progress: "12.4 MB — 3.8 MB/s" (total unknown, bar hidden).
       if (payload.phase === "bytes") {

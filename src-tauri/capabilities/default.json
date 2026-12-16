@@ -4,6 +4,7 @@
   "description": "Local splash/bootstrap permissions for TikTok-Lyte main + settings windows",
   "windows": [
     "main",
+    "window-*",
     "settings"
   ],
   "permissions": [
@@ -15,6 +16,7 @@
   ],
   "webviews": [
     "main",
+    "window-*",
     "settings"
   ]
 }

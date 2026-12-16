@@ -61,9 +61,10 @@ declare global {
   type TikTokLyteUnlisten = () => void;
 
   interface TikTokLyteDownloaderProgress {
-    phase?: "bytes" | string;
+    phase?: "bytes" | "processing" | string;
     done?: number;
     speedBps?: number;
+    message?: string;
     completed?: number;
     total?: number;
   }
@@ -103,6 +104,7 @@ declare global {
     };
     __ttnowFetchHooked?: boolean;
     __ttnowXhrHooked?: boolean;
+    __ttnowPreviewH264GuardInstalled?: boolean;
     __tiktoklyteEngineStarted?: boolean;
     __tiktoklyte_is_dm: () => boolean;
     __tiktoklyteTools?: TiktokLyteTools;

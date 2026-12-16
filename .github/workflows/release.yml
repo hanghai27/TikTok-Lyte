@@ -54,23 +54,35 @@ jobs:
 
       - name: Download and stage FFmpeg for Windows bundling
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE/tools" | Out-Null
-          $zip = Join-Path $env:RUNNER_TEMP "ffmpeg-win64-gpl.zip"
+          $zipDir = Join-Path $env:RUNNER_TEMP "ffmpeg-download"
           $extract = Join-Path $env:RUNNER_TEMP "ffmpeg-extract"
+          Remove-Item $zipDir, $extract -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $zipDir | Out-Null
           New-Item -ItemType Directory -Force -Path $extract | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
-          tar -xf $zip -C $extract
-          $ffmpeg = Get-ChildItem -Path $extract -Recurse -File -Filter ffmpeg.exe | Select-Object -First 1
-          if (-not $ffmpeg) { throw "ffmpeg.exe not found inside downloaded archive" }
+          gh release download --repo GyanD/codexffmpeg --pattern "*-essentials_build.zip" --dir $zipDir --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release download failed with exit code $LASTEXITCODE" }
+          $zip = Get-ChildItem -Path $zipDir -File -Filter "*-essentials_build.zip" | Select-Object -First 1
+          if (-not $zip) { throw "No *-essentials_build.zip asset found after downloading from GyanD/codexffmpeg" }
+          tar -xf $zip.FullName -C $extract
+          if ($LASTEXITCODE -ne 0) { throw "tar extraction failed with exit code $LASTEXITCODE" }
+          $ffmpeg = Get-ChildItem -Path (Join-Path $extract "ffmpeg-*-essentials_build\bin\ffmpeg.exe") -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $ffmpeg) {
+            $ffmpeg = Get-ChildItem -Path $extract -Recurse -File -Filter "ffmpeg.exe" |
+              Where-Object { $_.Directory.Name -eq "bin" } |
+              Select-Object -First 1
+          }
+          if (-not $ffmpeg) { throw "ffmpeg-*-essentials_build/bin/ffmpeg.exe not found inside $($zip.Name)" }
           Copy-Item -LiteralPath $ffmpeg.FullName -Destination "$env:GITHUB_WORKSPACE/tools/ffmpeg.exe" -Force
           $staged = Get-Item "$env:GITHUB_WORKSPACE/tools/ffmpeg.exe"
           if ($staged.Length -lt 1000000) { throw "Staged ffmpeg.exe is unexpectedly small ($($staged.Length) bytes)" }
-          Write-Host "Staged FFmpeg: $($staged.FullName) ($($staged.Length) bytes)"
+          Write-Host "Staged FFmpeg ($($zip.Name)): $($staged.FullName) ($($staged.Length) bytes)"
           Get-ChildItem "$env:GITHUB_WORKSPACE/tools" | Format-Table FullName,Length
-          Remove-Item $zip -Force
-          Remove-Item $extract -Recurse -Force
+          Remove-Item $zipDir, $extract -Recurse -Force
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable

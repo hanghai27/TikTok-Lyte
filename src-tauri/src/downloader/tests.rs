@@ -8,11 +8,11 @@ fn mp4_header_accepts_ftyp_and_fragmented_mp4_boxes() {
 }
 
 #[test]
-fn parses_dash_video_and_audio_tracks_and_keeps_only_h264_avc() {
+fn parses_dash_video_and_audio_tracks_preserving_all_codecs_and_ranks_resolution_then_avc() {
     let manifest = r#"<MPD><Period>
       <AdaptationSet mimeType="video/mp4">
-        <Representation id="legacy-hevc" codecs="hvc1.1.6.L93.B0" width="2160" height="3840" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc.mp4</BaseURL></Representation>
-        <Representation id="legacy-av1" codecs="av01.0.08M.08" width="1080" height="1920" bandwidth="2600000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/av1.mp4</BaseURL></Representation>
+        <Representation id="hevc-2k" codecs="hvc1.1.6.L93.B0" width="1440" height="2560" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc.mp4</BaseURL></Representation>
+        <Representation id="av1-1080" codecs="av01.0.08M.08" width="1080" height="1920" bandwidth="2600000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/av1.mp4</BaseURL></Representation>
         <Representation id="avc-main" codecs="avc1.4d401f" width="1080" height="1920" bandwidth="2200000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc-main.mp4</BaseURL></Representation>
         <Representation id="avc-high" codecs="avc1.640028" width="1080" height="1920" bandwidth="2500000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc-high.mp4</BaseURL></Representation>
       </AdaptationSet>
@@ -22,9 +22,11 @@ fn parses_dash_video_and_audio_tracks_and_keeps_only_h264_avc() {
     </Period></MPD>"#;
 
     let (videos, audios) = parse_dash_manifest(manifest);
-    assert_eq!(videos.len(), 2);
-    assert_eq!(videos[0].codecs, "avc1.640028");
-    assert_eq!(videos[1].codecs, "avc1.4d401f");
+    assert_eq!(videos.len(), 4);
+    assert_eq!(videos[0].codecs, "hvc1.1.6.L93.B0");
+    assert_eq!(videos[1].codecs, "avc1.640028");
+    assert_eq!(videos[2].codecs, "avc1.4d401f");
+    assert_eq!(videos[3].codecs, "av01.0.08M.08");
     assert!(videos.iter().all(|track| !track.is_audio));
     assert_eq!(audios.len(), 1);
     assert!(audios[0].is_audio);
@@ -32,12 +34,12 @@ fn parses_dash_video_and_audio_tracks_and_keeps_only_h264_avc() {
 }
 
 #[test]
-fn video_formats_keep_dash_audio_attached_and_filter_non_avc() {
+fn video_formats_keep_unique_high_res_hevc_and_prefer_h264_per_resolution() {
     let manifest = r#"<MPD><Period>
       <AdaptationSet mimeType="video/mp4">
-        <Representation codecs="hvc1" width="2160" height="3840" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc.mp4</BaseURL></Representation>
-        <Representation codecs="vp09.00.41.08" width="1080" height="1920" bandwidth="2800000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/vp9.mp4</BaseURL></Representation>
-        <Representation codecs="avc1.640028" width="1080" height="1920" bandwidth="2500000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc.mp4</BaseURL></Representation>
+        <Representation codecs="hvc1" width="1440" height="2560" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc-2k.mp4</BaseURL></Representation>
+        <Representation codecs="vp09.00.41.08" width="1080" height="1920" bandwidth="2800000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/vp9-1080.mp4</BaseURL></Representation>
+        <Representation codecs="avc1.640028" width="1080" height="1920" bandwidth="2500000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc-1080.mp4</BaseURL></Representation>
       </AdaptationSet>
       <AdaptationSet mimeType="audio/mp4">
         <Representation codecs="mp4a.40.2" bandwidth="128000"><BaseURL>https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a</BaseURL></Representation>
@@ -56,7 +58,21 @@ fn video_formats_keep_dash_audio_attached_and_filter_non_avc() {
     });
 
     let item = extract_tiktok_video_item(&node).expect("video item");
-    assert!(item.formats.iter().all(|f| f.codecs.starts_with("avc1")));
+    assert!(
+        !item.formats.iter().any(|f| f.codecs.starts_with("vp09")),
+        "1080p VP9 should be dropped because 1080p H.264 exists"
+    );
+    let hevc_2k = item
+        .formats
+        .iter()
+        .find(|format| format.width == 1440 && format.codecs == "hvc1")
+        .expect("2K HEVC format kept when no 2K H.264 exists");
+    assert!(hevc_2k.label.contains("1440p (2K)"));
+    assert!(hevc_2k.label.contains("HEVC"));
+    assert_eq!(
+        hevc_2k.audio_url.as_deref(),
+        Some("https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a")
+    );
     let prog_format = item
         .formats
         .iter()
@@ -67,9 +83,8 @@ fn video_formats_keep_dash_audio_attached_and_filter_non_avc() {
     let dash_format = item
         .formats
         .iter()
-        .find(|format| format.requires_mux)
+        .find(|format| format.requires_mux && format.codecs == "avc1.640028")
         .expect("DASH AVC format");
-    assert_eq!(dash_format.codecs, "avc1.640028");
     assert!(dash_format.label.contains("H.264 (AVC)"));
     assert_eq!(
         dash_format.audio_url.as_deref(),
@@ -78,24 +93,50 @@ fn video_formats_keep_dash_audio_attached_and_filter_non_avc() {
 }
 
 #[test]
-fn default_video_format_prefers_1080p_and_avc_high_profile() {
+fn sort_video_formats_ranks_resolutions_descending_and_prefers_h264_high_over_main_baseline() {
     let mut formats = vec![
         MediaFormat {
-            id: "4k-avc".to_string(),
-            label: "2160p".to_string(),
-            width: 2160,
-            height: 3840,
-            bandwidth: 8_000_000,
-            codecs: "avc1.640033".to_string(),
+            id: "2k-hevc".to_string(),
+            label: "1440p (2K) MP4 HEVC".to_string(),
+            width: 1440,
+            height: 2560,
+            bandwidth: 6_000_000,
+            codecs: "hvc1.1.6.L120.90".to_string(),
             ext: "mp4".to_string(),
             requires_mux: false,
-            video_url: "https://v16-webapp-prime.tiktok.com/4k.mp4".to_string(),
+            video_url: "https://v16-webapp-prime.tiktok.com/2k-hevc.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
+        MediaFormat {
+            id: "1080-av1".to_string(),
+            label: "1080p MP4 AV1".to_string(),
+            width: 1080,
+            height: 1920,
+            bandwidth: 4_500_000,
+            codecs: "av01.0.08M.08".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/1080-av1.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
+        MediaFormat {
+            id: "1080-avc-baseline".to_string(),
+            label: "1080p MP4 H.264".to_string(),
+            width: 1080,
+            height: 1920,
+            bandwidth: 4_200_000,
+            codecs: "avc1.42001f".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/1080-base.mp4".to_string(),
             audio_url: None,
             fallback_urls: Vec::new(),
         },
         MediaFormat {
             id: "1080-avc-main".to_string(),
-            label: "1080p".to_string(),
+            label: "1080p MP4 H.264".to_string(),
             width: 1080,
             height: 1920,
             bandwidth: 4_000_000,
@@ -108,7 +149,7 @@ fn default_video_format_prefers_1080p_and_avc_high_profile() {
         },
         MediaFormat {
             id: "1080-avc-high".to_string(),
-            label: "1080p".to_string(),
+            label: "1080p MP4 H.264".to_string(),
             width: 1080,
             height: 1920,
             bandwidth: 3_500_000,
@@ -119,10 +160,46 @@ fn default_video_format_prefers_1080p_and_avc_high_profile() {
             audio_url: None,
             fallback_urls: Vec::new(),
         },
+        MediaFormat {
+            id: "720-hevc".to_string(),
+            label: "720p MP4 HEVC".to_string(),
+            width: 720,
+            height: 1280,
+            bandwidth: 2_000_000,
+            codecs: "hvc1".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/720-hevc.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
+        MediaFormat {
+            id: "720-avc".to_string(),
+            label: "720p MP4 H.264".to_string(),
+            width: 720,
+            height: 1280,
+            bandwidth: 1_500_000,
+            codecs: "avc1.4d401f".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/720-avc.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
     ];
     sort_and_annotate_video_formats(&mut formats);
-    assert_eq!(formats[0].id, "1080-avc-high");
-    assert_eq!(formats[1].id, "1080-avc-main");
+    let ids: Vec<&str> = formats.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "2k-hevc",
+            "1080-avc-high",
+            "1080-avc-main",
+            "1080-avc-baseline",
+            "720-avc",
+        ]
+    );
+    assert!(formats[0].label.contains("(Original)"));
 }
 
 #[test]
@@ -241,7 +318,7 @@ fn enforces_tiktok_host_boundaries_and_userinfo_bypass_protection() {
 }
 
 #[test]
-fn extracts_universal_rehydration_video_filtering_legacy_codecs_for_avc() {
+fn extracts_universal_rehydration_hybrid_resolutions_keeping_2k_hevc_and_1080p_h264() {
     let html = r#"<html><body><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{
       "__DEFAULT_SCOPE__": {
         "webapp.video-detail": {
@@ -262,10 +339,16 @@ fn extracts_universal_rehydration_video_filtering_legacy_codecs_for_avc() {
                 "originCover": "https://p16-sign-sg.tiktokcdn.com/cover.jpg",
                 "bitrateInfo": [
                   {
+                    "Bitrate": 4200000,
+                    "is_bytevc1": 1,
+                    "CodecType": "h265_hvc1",
+                    "PlayAddr": { "Width": 1440, "Height": 2560, "UrlList": ["https://v16-webapp-prime.tiktok.com/v/hevc_2k.mp4"] }
+                  },
+                  {
                     "Bitrate": 2400000,
                     "is_bytevc1": 1,
                     "CodecType": "h265_hvc1",
-                    "PlayAddr": { "Width": 1080, "Height": 1920, "UrlList": ["https://v16-webapp-prime.tiktok.com/v/legacy_hevc1080.mp4"] }
+                    "PlayAddr": { "Width": 1080, "Height": 1920, "UrlList": ["https://v16-webapp-prime.tiktok.com/v/hevc_1080.mp4"] }
                   },
                   {
                     "Bitrate": 1800000,
@@ -293,16 +376,20 @@ fn extracts_universal_rehydration_video_filtering_legacy_codecs_for_avc() {
     assert_eq!(post.music_title.as_deref(), Some("Rainy Loop"));
     assert_eq!(post.items.len(), 1);
     assert_eq!(post.items[0].kind, "video");
-    assert_eq!(post.items[0].formats.len(), 2);
-    assert_eq!(post.items[0].formats[0].codecs, "avc1.640028");
-    assert!(post.items[0].formats[0].label.contains("H.264 (AVC)"));
-    assert_eq!(post.items[0].formats[1].codecs, "avc1");
+    // 2K HEVC (no 2K H.264) + 1080p H.264 (replaces 1080p HEVC) + 720p H.264
+    assert_eq!(post.items[0].formats.len(), 3);
+    assert_eq!(post.items[0].formats[0].codecs, "hvc1");
+    assert!(post.items[0].formats[0].label.contains("1440p (2K)"));
+    assert!(post.items[0].formats[0].label.contains("HEVC"));
+    assert_eq!(post.items[0].formats[1].codecs, "avc1.640028");
+    assert!(post.items[0].formats[1].label.contains("H.264 (AVC)"));
+    assert_eq!(post.items[0].formats[2].codecs, "avc1");
     assert_eq!(
-        post.items[0].formats[0].video_url,
+        post.items[0].formats[1].video_url,
         "https://v16-webapp-prime.tiktok.com/v/h264_1080.mp4"
     );
     assert_eq!(
-        post.items[0].formats[0].fallback_urls,
+        post.items[0].formats[1].fallback_urls,
         vec!["https://v19-webapp-prime.tiktok.com/v/h264_1080_mirror.mp4"]
     );
 }
@@ -806,4 +893,135 @@ fn fetch_audio_only_to_path_rejects_invalid_and_non_tiktok_sources() {
     .expect_err("non-TikTok and HLS sources must fail");
     assert!(err.contains("MP4") || err.contains("music.playUrl"));
     assert!(!target.exists());
+}
+
+#[test]
+fn parses_ffmpeg_probe_stderr_and_ffprobe_csv_outputs() {
+    let h264_aac_stderr = "\
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'clip.mp4':
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709), 1080x1920
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 128 kb/s
+At least one output file must be specified";
+    let parsed = ffmpeg::parse_ffmpeg_probe_output(h264_aac_stderr);
+    assert_eq!(parsed.video_codec.as_deref(), Some("h264"));
+    assert_eq!(parsed.audio_codec.as_deref(), Some("aac"));
+    assert!(parsed.is_h264_video());
+    assert!(parsed.is_aac_audio());
+
+    let hevc_stderr = "\
+Input #0, mov,mp4, from 'clip_2k.mp4':
+  Stream #0:0[0x1](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p(tv), 1440x2560
+  Stream #0:1[0x2](und): Audio: mp3, 44100 Hz, stereo, fltp, 192 kb/s";
+    let hevc = ffmpeg::parse_ffmpeg_probe_output(hevc_stderr);
+    assert_eq!(hevc.video_codec.as_deref(), Some("hevc"));
+    assert_eq!(hevc.audio_codec.as_deref(), Some("mp3"));
+    assert!(!hevc.is_h264_video());
+    assert!(!hevc.is_aac_audio());
+
+    let av1_cover_stderr = "\
+  Stream #0:0: Video: mjpeg, yuvj420p, 1080x1920 (attached pic)
+  Stream #0:1[0x1]: Video: av1 (libdav1d) (av01 / 0x31307661), yuv420p, 1080x1920";
+    let av1 = ffmpeg::parse_ffmpeg_probe_output(av1_cover_stderr);
+    assert_eq!(av1.video_codec.as_deref(), Some("av1"));
+    assert!(!av1.has_audio());
+
+    let csv = ffmpeg::parse_ffprobe_csv_output("hevc,video\naac,audio\n");
+    assert_eq!(csv.video_codec.as_deref(), Some("hevc"));
+    assert_eq!(csv.audio_codec.as_deref(), Some("aac"));
+    assert!(!csv.is_h264_video());
+    assert!(csv.is_aac_audio());
+}
+
+#[test]
+fn builds_finalize_mp4_args_for_copy_and_libx264_transcode_modes() {
+    let to_strs = |args: Vec<std::ffi::OsString>| -> Vec<String> {
+        args.into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    };
+
+    let video = Path::new("in.mp4");
+    let audio = Path::new("in_audio.m4a");
+
+    let args = ffmpeg::build_finalize_mp4_args(video, None, true, true, true);
+    let h264_aac_copy = to_strs(args);
+    assert_eq!(
+        h264_aac_copy,
+        vec![
+            "-i",
+            "in.mp4",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "copy",
+            "-movflags",
+            "+faststart",
+        ]
+    );
+
+    let args = ffmpeg::build_finalize_mp4_args(video, None, false, true, true);
+    let hevc_aac_transcode = to_strs(args);
+    assert_eq!(
+        hevc_aac_transcode,
+        vec![
+            "-i",
+            "in.mp4",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "18",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "copy",
+            "-movflags",
+            "+faststart",
+        ]
+    );
+
+    let args = ffmpeg::build_finalize_mp4_args(video, Some(audio), false, true, false);
+    let av1_dash_opus_mux = to_strs(args);
+    assert_eq!(
+        av1_dash_opus_mux,
+        vec![
+            "-i",
+            "in.mp4",
+            "-i",
+            "in_audio.m4a",
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "18",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+        ]
+    );
+
+    let args = ffmpeg::build_finalize_mp4_args(video, None, false, false, false);
+    let hevc_silent = to_strs(args);
+    assert!(hevc_silent.contains(&"-an".to_string()));
+    assert!(hevc_silent.contains(&"libx264".to_string()));
+    assert!(hevc_silent.contains(&"+faststart".to_string()));
 }

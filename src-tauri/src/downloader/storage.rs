@@ -382,14 +382,14 @@ pub(super) fn collect_item_fallback_candidates(
     candidates
 }
 
-fn mux_audio_stream_into_mp4(
+fn download_validated_audio_temp(
     ffmpeg: &Path,
     video_path: &Path,
     audio_url: &str,
     referer: &str,
     ua: &str,
     cookie_header: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(TempFileGuard, ProbedMediaStreams), String> {
     let temp_audio = TempFileGuard::new(unique_temp_media_path_near(video_path, "music", "audio"));
     curl_download_file(audio_url, referer, ua, cookie_header, temp_audio.path())
         .map_err(|error| format!("Không thể tải luồng audio để ghép vào MP4: {error}"))?;
@@ -397,67 +397,143 @@ fn mux_audio_stream_into_mp4(
     if !is_valid_audio_header(&head) {
         return Err("TikTok trả về luồng audio không hợp lệ để ghép vào MP4.".to_string());
     }
-
-    let temp_mp4 = TempFileGuard::new(unique_temp_media_path_near(video_path, "muxed", "mp4"));
-    mux_video_audio_ffmpeg(ffmpeg, video_path, temp_audio.path(), temp_mp4.path())?;
-    if !ffmpeg_has_video_stream(ffmpeg, temp_mp4.path())
-        || !ffmpeg_has_audio_stream(ffmpeg, temp_mp4.path())
-    {
-        return Err("FFmpeg ghép xong nhưng tệp MP4 thiếu track hình hoặc tiếng.".to_string());
+    let audio_probe = probe_media_streams_ffmpeg(ffmpeg, temp_audio.path())?;
+    if !audio_probe.has_audio() {
+        return Err("Luồng audio tải về không chứa track âm thanh hợp lệ.".to_string());
     }
-    replace_file_atomically(temp_mp4.path(), video_path)?;
-    let _ = temp_mp4.disarm();
+    Ok((temp_audio, audio_probe))
+}
+
+fn emit_mp4_finalize_status(video_probe: &ProbedMediaStreams, merging_external_audio: bool) {
+    if !video_probe.is_h264_video() {
+        emit_processing_progress(
+            "Đang chuyển mã video sang H.264 + AAC bằng FFmpeg để tương thích mọi thiết bị...",
+        );
+    } else if merging_external_audio {
+        emit_processing_progress("Đang ghép âm thanh AAC (-c:v copy +faststart)...");
+    } else if !video_probe.is_aac_audio() && video_probe.has_audio() {
+        emit_processing_progress("Đang chuẩn hóa âm thanh AAC (-c:v copy +faststart)...");
+    } else {
+        emit_processing_progress("Đang đóng gói H.264 + AAC (-c:v copy +faststart)...");
+    }
+}
+
+fn verify_finalized_mp4(
+    ffmpeg: &Path,
+    video_path: &Path,
+    require_audio: bool,
+) -> Result<(), String> {
+    let verified = probe_media_streams_ffmpeg(ffmpeg, video_path)?;
+    if !verified.has_video() || (require_audio && !verified.has_audio()) {
+        return Err("FFmpeg xử lý xong nhưng tệp MP4 thiếu track hình hoặc tiếng.".to_string());
+    }
     Ok(())
 }
 
-/// Strictly require valid video + audio tracks when saving a DASH video-only stream.
-fn mux_required_dash_audio(
+/// Probe the downloaded video stream and either stream-copy H.264+AAC (`+faststart`)
+/// or transcode HEVC/AV1/VP9 into H.264+AAC before saving the final MP4.
+#[allow(clippy::too_many_arguments)]
+fn finalize_downloaded_mp4(
+    ffmpeg: &Path,
     video_path: &Path,
-    audio_url: Option<&str>,
+    requires_mux: bool,
+    fallback_audio_url: Option<&str>,
     referer: &str,
     ua: &str,
     cookie_header: Option<&str>,
-    ffmpeg_override: Option<&Path>,
-) -> Result<(), String> {
-    let ffmpeg = resolve_ffmpeg(ffmpeg_override)
-        .ok_or_else(|| "Không tìm thấy FFmpeg để ghép DASH audio vào MP4.".to_string())?;
-    if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
-        return Ok(());
+) -> Result<Option<String>, String> {
+    let video_probe = probe_media_streams_ffmpeg(ffmpeg, video_path).map_err(|error| {
+        format!(
+            "MP4 tải về không có video track hợp lệ (0:v:0); nguồn có thể là DASH audio-only. \
+             ({error})"
+        )
+    })?;
+    if !video_probe.has_video() {
+        return Err(
+            "MP4 tải về không có video track hợp lệ (0:v:0); nguồn có thể là DASH audio-only."
+                .to_string(),
+        );
     }
-    let audio_url = audio_url
-        .filter(|url| is_tiktok_media_url(url))
-        .ok_or_else(|| {
-            "Luồng DASH chỉ có video nhưng thiếu URL audio hợp lệ; đã hủy để không lưu MP4 mất \
-             tiếng."
-                .to_string()
-        })?;
-    mux_audio_stream_into_mp4(
-        ffmpeg.as_path(),
-        video_path,
-        audio_url,
-        referer,
-        ua,
-        cookie_header,
-    )
-}
 
-/// Best-effort audio mux for progressive MP4 streams when FFmpeg detects no audio track.
-fn mux_missing_video_audio(
-    video_path: &Path,
-    music_url: Option<&str>,
-    referer: &str,
-    ua: &str,
-    cookie_header: Option<&str>,
-    ffmpeg_override: Option<&Path>,
-) -> Option<String> {
-    let music_url = music_url.filter(|url| is_tiktok_media_url(url))?;
-    let ffmpeg = resolve_ffmpeg(ffmpeg_override)?;
-    if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
-        return None;
+    if !video_probe.has_audio() {
+        if requires_mux {
+            let audio_url = fallback_audio_url
+                .filter(|url| is_tiktok_media_url(url))
+                .ok_or_else(|| {
+                    "Luồng DASH chỉ có video nhưng thiếu URL audio hợp lệ; đã hủy để không lưu \
+                     MP4 mất tiếng."
+                        .to_string()
+                })?;
+            let (temp_audio, audio_probe) = download_validated_audio_temp(
+                ffmpeg,
+                video_path,
+                audio_url,
+                referer,
+                ua,
+                cookie_header,
+            )?;
+            emit_mp4_finalize_status(&video_probe, true);
+            finalize_mp4_ffmpeg(
+                ffmpeg,
+                video_path,
+                Some(temp_audio.path()),
+                &video_probe,
+                Some(&audio_probe),
+                video_path,
+            )?;
+            verify_finalized_mp4(ffmpeg, video_path, true)?;
+            return Ok(None);
+        }
+
+        let mut warning = None;
+        if let Some(music_url) = fallback_audio_url.filter(|url| is_tiktok_media_url(url)) {
+            match download_validated_audio_temp(
+                ffmpeg,
+                video_path,
+                music_url,
+                referer,
+                ua,
+                cookie_header,
+            ) {
+                Ok((temp_audio, audio_probe)) => {
+                    emit_mp4_finalize_status(&video_probe, true);
+                    match finalize_mp4_ffmpeg(
+                        ffmpeg,
+                        video_path,
+                        Some(temp_audio.path()),
+                        &video_probe,
+                        Some(&audio_probe),
+                        video_path,
+                    ) {
+                        Ok(()) => {
+                            verify_finalized_mp4(ffmpeg, video_path, true)?;
+                            return Ok(None);
+                        }
+                        Err(error) => {
+                            warning = Some(format!(
+                                "Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"
+                            ));
+                        }
+                    }
+                }
+                Err(error) => {
+                    warning = Some(format!(
+                        "Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"
+                    ));
+                }
+            }
+        }
+
+        emit_mp4_finalize_status(&video_probe, false);
+        finalize_mp4_ffmpeg(ffmpeg, video_path, None, &video_probe, None, video_path)?;
+        verify_finalized_mp4(ffmpeg, video_path, false)?;
+        return Ok(warning);
     }
-    mux_audio_stream_into_mp4(&ffmpeg, video_path, music_url, referer, ua, cookie_header)
-        .err()
-        .map(|error| format!("Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"))
+
+    emit_mp4_finalize_status(&video_probe, false);
+    finalize_mp4_ffmpeg(ffmpeg, video_path, None, &video_probe, None, video_path)?;
+    verify_finalized_mp4(ffmpeg, video_path, true)?;
+    Ok(None)
 }
 
 fn is_valid_audio_only_m4a(path: &Path, ffmpeg: Option<&Path>) -> bool {
@@ -630,29 +706,29 @@ pub(super) fn fetch_media_to_path(
             return Err("Nguồn này là HLS; chỉ hỗ trợ tải video MP4 trực tiếp.".into());
         }
         curl_download_file(url, referer, ua, cookie_header, target_path)?;
-        validate_or_remove_mp4(target_path, ffmpeg_override)?;
-        if requires_mux {
-            if let Err(err) = mux_required_dash_audio(
-                target_path,
-                fallback_audio_url,
-                referer,
-                ua,
-                cookie_header,
-                ffmpeg_override,
-            ) {
+        validate_or_remove_video_input(target_path)?;
+        let Some(ffmpeg) = resolve_ffmpeg(ffmpeg_override) else {
+            if requires_mux {
                 let _ = fs::remove_file(target_path);
-                return Err(err);
+                return Err("Không tìm thấy FFmpeg để ghép DASH audio vào MP4.".to_string());
             }
             return Ok((target_path.to_path_buf(), None));
-        }
-        let warning = mux_missing_video_audio(
+        };
+        let warning = match finalize_downloaded_mp4(
+            &ffmpeg,
             target_path,
+            requires_mux,
             fallback_audio_url,
             referer,
             ua,
             cookie_header,
-            ffmpeg_override,
-        );
+        ) {
+            Ok(warning) => warning,
+            Err(error) => {
+                let _ = fs::remove_file(target_path);
+                return Err(error);
+            }
+        };
         return Ok((target_path.to_path_buf(), warning));
     }
 

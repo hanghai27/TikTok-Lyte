@@ -3,7 +3,8 @@
   "identifier": "remote-tiktok-com",
   "description": "Minimal native permissions granted to the tiktok.com page: read settings, downloader launch, scoped fallback probes, and default-browser hand-off.",
   "windows": [
-    "main"
+    "main",
+    "window-*"
   ],
   "remote": {
     "urls": [

@@ -102,6 +102,59 @@
     }
   }
 
+  // ── WebView2 H.264 Preview Guard (Avoids Black Screen on HEVC/AV1) ──────
+  // Keep raw TikTok JSON unmutated so the downloader still sees 2K/HEVC/AV1.
+  function isNonAvcPreviewCodecType(typeStr: unknown): boolean {
+    if (typeof typeStr !== 'string') return false;
+    var lower = typeStr.toLowerCase();
+    if (lower.indexOf('video/') === -1 && lower.indexOf('codecs') === -1) return false;
+    if (/\b(?:avc1|avc3|h264|h\.264)\b/i.test(lower)) return false;
+    return /(?:hvc1|hev1|hevc|h265|h\.265|bytevc|av01|\bav1\b)/i.test(lower);
+  }
+
+  if (isTikTokPage && !window.__ttnowPreviewH264GuardInstalled) {
+    window.__ttnowPreviewH264GuardInstalled = true;
+    try {
+      if (typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaElement.prototype.canPlayType === 'function') {
+        var origCanPlayType = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function (type: string) {
+          if (isNonAvcPreviewCodecType(type)) return '';
+          return origCanPlayType.call(this, type);
+        };
+      }
+      if (typeof MediaSource !== 'undefined' && typeof MediaSource.isTypeSupported === 'function') {
+        var origMseSupported = MediaSource.isTypeSupported;
+        MediaSource.isTypeSupported = function (type: string) {
+          if (isNonAvcPreviewCodecType(type)) return false;
+          return origMseSupported.call(this, type);
+        };
+      }
+      var managedMse = (window as unknown as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource;
+      if (managedMse && typeof managedMse.isTypeSupported === 'function') {
+        var origManagedSupported = managedMse.isTypeSupported;
+        managedMse.isTypeSupported = function (type: string) {
+          if (isNonAvcPreviewCodecType(type)) return false;
+          return origManagedSupported.call(this, type);
+        };
+      }
+      if (navigator.mediaCapabilities && typeof navigator.mediaCapabilities.decodingInfo === 'function') {
+        var origDecodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+        navigator.mediaCapabilities.decodingInfo = function (config: MediaDecodingConfiguration) {
+          var contentType = config && config.video && config.video.contentType;
+          if (isNonAvcPreviewCodecType(contentType)) {
+            return Promise.resolve({
+              supported: false,
+              smooth: false,
+              powerEfficient: false,
+              keySystemAccess: null
+            });
+          }
+          return origDecodingInfo(config);
+        };
+      }
+    } catch (_) {}
+  }
+
   // ── Network Cache Hook (Early, catches TikTok feed/detail JSON) ──────────
   var _ttnowItemCache = new Map<string, { payload: string; ts: number }>();
   var _TTNOW_CACHE_TTL_MS = 10 * 60 * 1000;

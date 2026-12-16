@@ -144,6 +144,259 @@ fn run_ffmpeg_atomic(
     Ok(())
 }
 
+/// Detected video and audio codecs for a downloaded media file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct ProbedMediaStreams {
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+}
+
+fn is_ffmpeg_h264_codec(codec: &str) -> bool {
+    matches!(
+        codec.trim().to_ascii_lowercase().as_str(),
+        "h264" | "avc" | "avc1" | "avc3" | "libx264"
+    )
+}
+
+fn is_ffmpeg_aac_codec(codec: &str) -> bool {
+    matches!(codec.trim().to_ascii_lowercase().as_str(), "aac" | "mp4a")
+}
+
+impl ProbedMediaStreams {
+    pub(super) fn is_h264_video(&self) -> bool {
+        self.video_codec.as_deref().is_some_and(is_ffmpeg_h264_codec)
+    }
+
+    pub(super) fn is_aac_audio(&self) -> bool {
+        self.audio_codec.as_deref().is_some_and(is_ffmpeg_aac_codec)
+    }
+
+    pub(super) fn has_video(&self) -> bool {
+        self.video_codec.is_some()
+    }
+
+    pub(super) fn has_audio(&self) -> bool {
+        self.audio_codec.is_some()
+    }
+}
+
+fn extract_ffmpeg_stream_codec(line: &str, marker: &str) -> Option<String> {
+    let idx = line.find(marker)?;
+    let after = line[idx + marker.len()..].trim_start();
+    let codec: String = after
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+        .collect();
+    let normalized = codec.trim_matches('.').to_ascii_lowercase();
+    (!normalized.is_empty()).then_some(normalized)
+}
+
+/// Parse codec names from `ffmpeg -hide_banner -i <file>` stderr lines.
+pub(super) fn parse_ffmpeg_probe_output(output: &str) -> ProbedMediaStreams {
+    let mut streams = ProbedMediaStreams::default();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("Stream #") {
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if streams.video_codec.is_none() && !lower.contains("(attached pic)") {
+            streams.video_codec = extract_ffmpeg_stream_codec(trimmed, ": Video:");
+            if streams.video_codec.is_some() {
+                continue;
+            }
+        }
+        if streams.audio_codec.is_none() {
+            streams.audio_codec = extract_ffmpeg_stream_codec(trimmed, ": Audio:");
+        }
+    }
+    streams
+}
+
+/// Parse `codec_type,codec_name` (or `codec_name,codec_type`) rows from `ffprobe -of csv=p=0`.
+pub(super) fn parse_ffprobe_csv_output(output: &str) -> ProbedMediaStreams {
+    let mut streams = ProbedMediaStreams::default();
+    for line in output.lines() {
+        let mut parts = line.split(',').map(str::trim);
+        let (Some(a), Some(b)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if a.eq_ignore_ascii_case("video") && !b.is_empty() && streams.video_codec.is_none() {
+            streams.video_codec = Some(b.to_ascii_lowercase());
+        } else if b.eq_ignore_ascii_case("video") && !a.is_empty() && streams.video_codec.is_none()
+        {
+            streams.video_codec = Some(a.to_ascii_lowercase());
+        } else if a.eq_ignore_ascii_case("audio") && !b.is_empty() && streams.audio_codec.is_none()
+        {
+            streams.audio_codec = Some(b.to_ascii_lowercase());
+        } else if b.eq_ignore_ascii_case("audio") && !a.is_empty() && streams.audio_codec.is_none()
+        {
+            streams.audio_codec = Some(a.to_ascii_lowercase());
+        }
+    }
+    streams
+}
+
+fn ffprobe_sibling_binary(ffmpeg: &Path) -> Option<PathBuf> {
+    let parent = ffmpeg.parent()?;
+    let names: &[&str] = if cfg!(windows) {
+        &["ffprobe.exe", "ffprobe"]
+    } else {
+        &["ffprobe"]
+    };
+    names
+        .iter()
+        .map(|name| parent.join(name))
+        .find(|path| is_usable_ffmpeg_file(path))
+}
+
+/// Probe actual codecs using sibling `ffprobe` when available, otherwise parse `ffmpeg -i` stderr.
+pub(super) fn probe_media_streams_ffmpeg(
+    ffmpeg: &Path,
+    input: &Path,
+) -> Result<ProbedMediaStreams, String> {
+    if let Some(ffprobe) = ffprobe_sibling_binary(ffmpeg) {
+        let mut probe_cmd = Command::new(&ffprobe);
+        apply_no_window(&mut probe_cmd);
+        let probe_ok = probe_cmd
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(input)
+            .output()
+            .ok()
+            .filter(|output| output.status.success());
+        if let Some(output) = probe_ok {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let parsed = parse_ffprobe_csv_output(&stdout);
+            if parsed.has_video() || parsed.has_audio() {
+                return Ok(parsed);
+            }
+        }
+    }
+
+    let mut command = Command::new(ffmpeg);
+    apply_no_window(&mut command);
+    let output = command
+        .args(["-hide_banner", "-i"])
+        .arg(input)
+        .output()
+        .map_err(|error| format!("Không thể khởi chạy FFmpeg để kiểm tra codec: {error}"))?;
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let parsed = parse_ffmpeg_probe_output(&combined);
+    if parsed.has_video() || parsed.has_audio() {
+        return Ok(parsed);
+    }
+    let detail = combined.trim();
+    Err(if detail.is_empty() {
+        "FFmpeg không đọc được thông tin luồng media.".to_string()
+    } else {
+        format!("FFmpeg không đọc được thông tin luồng media: {detail}")
+    })
+}
+
+/// Build FFmpeg arguments that fast-copy H.264+AAC or transcode non-H.264/non-AAC to H.264+AAC MP4.
+pub(super) fn build_finalize_mp4_args(
+    input_mp4: &Path,
+    optional_audio: Option<&Path>,
+    video_is_h264: bool,
+    has_audio: bool,
+    audio_is_aac: bool,
+) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    args.push("-i".into());
+    args.push(input_mp4.as_os_str().to_os_string());
+    if let Some(audio_path) = optional_audio {
+        args.push("-i".into());
+        args.push(audio_path.as_os_str().to_os_string());
+        args.push("-map".into());
+        args.push("0:v:0".into());
+        args.push("-map".into());
+        args.push("1:a:0".into());
+    } else {
+        args.push("-map".into());
+        args.push("0:v:0".into());
+        if has_audio {
+            args.push("-map".into());
+            args.push("0:a:0".into());
+        } else {
+            args.push("-an".into());
+        }
+    }
+
+    if video_is_h264 {
+        args.push("-c:v".into());
+        args.push("copy".into());
+    } else {
+        args.push("-c:v".into());
+        args.push("libx264".into());
+        args.push("-crf".into());
+        args.push("18".into());
+        args.push("-preset".into());
+        args.push("veryfast".into());
+        args.push("-pix_fmt".into());
+        args.push("yuv420p".into());
+    }
+
+    if has_audio || optional_audio.is_some() {
+        if audio_is_aac {
+            args.push("-c:a".into());
+            args.push("copy".into());
+        } else {
+            args.push("-c:a".into());
+            args.push("aac".into());
+            args.push("-b:a".into());
+            args.push("192k".into());
+        }
+    }
+
+    args.push("-movflags".into());
+    args.push("+faststart".into());
+    args
+}
+
+/// Remux H.264 instantly (`-c:v copy`) or transcode HEVC/AV1/VP9 to H.264 (`libx264`) + AAC MP4.
+pub(super) fn finalize_mp4_ffmpeg(
+    ffmpeg: &Path,
+    input_mp4: &Path,
+    optional_audio: Option<&Path>,
+    video_probe: &ProbedMediaStreams,
+    audio_probe: Option<&ProbedMediaStreams>,
+    output_mp4: &Path,
+) -> Result<(), String> {
+    let video_is_h264 = video_probe.is_h264_video();
+    let (has_audio, audio_is_aac) = if optional_audio.is_some() {
+        (
+            true,
+            audio_probe.is_some_and(ProbedMediaStreams::is_aac_audio),
+        )
+    } else {
+        (video_probe.has_audio(), video_probe.is_aac_audio())
+    };
+    let args = build_finalize_mp4_args(
+        input_mp4,
+        optional_audio,
+        video_is_h264,
+        has_audio,
+        audio_is_aac,
+    );
+    let operation = if video_is_h264 {
+        "MP4 faststart remux"
+    } else {
+        "H.264 compatibility transcode"
+    };
+    run_ffmpeg_atomic(ffmpeg, &args, output_mp4, "compat", "mp4", operation)
+}
+
 /// Copy the first audio stream into an M4A container without re-encoding.
 pub fn extract_audio_aac_m4a_ffmpeg(
     ffmpeg: &Path,
@@ -172,22 +425,7 @@ pub fn mux_video_audio_ffmpeg(
     input_audio: &Path,
     output_mp4: &Path,
 ) -> Result<(), String> {
-    let args: Vec<std::ffi::OsString> = vec![
-        "-i".into(),
-        input_mp4.as_os_str().to_os_string(),
-        "-i".into(),
-        input_audio.as_os_str().to_os_string(),
-        "-map".into(),
-        "0:v:0".into(),
-        "-map".into(),
-        "1:a:0".into(),
-        "-c:v".into(),
-        "copy".into(),
-        "-c:a".into(),
-        "copy".into(),
-        "-movflags".into(),
-        "+faststart".into(),
-    ];
+    let args = build_finalize_mp4_args(input_mp4, Some(input_audio), true, true, true);
     run_ffmpeg_atomic(ffmpeg, &args, output_mp4, "mux", "mp4", "video/audio mux")
 }
 

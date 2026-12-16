@@ -103,8 +103,8 @@ fn semver_gt(a: &str, b: &str) -> bool {
 /// except settings — a manifest `reload` would kill the downloader mid-transfer
 /// and reset popup/login windows unnecessarily.
 fn reload_tabs(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.eval("try{location.reload()}catch(e){}");
+    for win in crate::tiktok_app_windows(app) {
+        let _ = win.eval("try{location.reload()}catch(e){}");
     }
 }
 

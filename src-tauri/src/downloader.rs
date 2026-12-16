@@ -168,6 +168,25 @@ fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
     }
 }
 
+pub(super) fn emit_processing_progress(message: &str) {
+    let sink = PROGRESS_SINK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|(_, sink)| sink.clone());
+    if let Some(sink) = sink {
+        if let Some(win) = sink.app.get_webview_window(&sink.window_label) {
+            let _ = win.emit(
+                "downloader-progress",
+                serde_json::json!({
+                    "phase": "processing",
+                    "message": message,
+                }),
+            );
+        }
+    }
+}
+
 const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
