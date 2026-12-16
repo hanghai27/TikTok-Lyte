@@ -39,30 +39,65 @@ fn ffmpeg_from_path() -> Option<PathBuf> {
     None
 }
 
-pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
-    if let Some(candidate) = executable_adjacent_ffmpeg_candidates()
-        .into_iter()
-        .find(|path| path.is_file())
-    {
-        return Some(candidate);
-    }
-    if let Ok(resource_dir) = app.path().resource_dir() {
-        for name in ffmpeg_names() {
-            let candidate = resource_dir.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
+fn ffmpeg_search_candidates_with_app(app: Option<&AppHandle>) -> Vec<PathBuf> {
+    let mut candidates = executable_adjacent_ffmpeg_candidates();
+    if let Some(app) = app {
+        if let Ok(resource_dir) = app.path().resource_dir() {
+            for name in ffmpeg_names() {
+                candidates.push(resource_dir.join(name));
+                candidates.push(resource_dir.join("resources").join(name));
             }
         }
     }
-    ffmpeg_from_path().or_else(find_ffmpeg_binary_fallbacks)
+    if let Some(paths) = env::var_os("PATH") {
+        for dir in env::split_paths(&paths) {
+            for name in ffmpeg_names() {
+                candidates.push(dir.join(name));
+            }
+        }
+    }
+    let tools = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools");
+    for name in ffmpeg_names() {
+        candidates.push(tools.join(name));
+    }
+    #[cfg(windows)]
+    {
+        candidates.push(PathBuf::from(r"C:\ProgramData\chocolatey\bin\ffmpeg.exe"));
+        if let Ok(local) = env::var("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(local).join(r"Microsoft\WinGet\Links\ffmpeg.exe"));
+        }
+        if let Ok(profile) = env::var("USERPROFILE") {
+            candidates.push(PathBuf::from(profile).join(r"scoop\shims\ffmpeg.exe"));
+        }
+    }
+    candidates.sort();
+    candidates.dedup();
+    candidates
+}
+
+fn log_ffmpeg_search_failure(candidates: &[PathBuf]) {
+    eprintln!(
+        "[TikTok-Lyte] FFmpeg not found. Searched paths:\n{}",
+        candidates.iter().map(|path| format!("  - {}", path.display())).collect::<Vec<_>>().join("\n")
+    );
+}
+
+pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
+    let candidates = ffmpeg_search_candidates_with_app(Some(app));
+    let found = candidates.iter().find(|path| path.is_file()).cloned();
+    if found.is_none() {
+        log_ffmpeg_search_failure(&candidates);
+    }
+    found
 }
 
 pub fn find_ffmpeg_binary() -> Option<PathBuf> {
-    executable_adjacent_ffmpeg_candidates()
-        .into_iter()
-        .find(|path| path.is_file())
-        .or_else(ffmpeg_from_path)
-        .or_else(find_ffmpeg_binary_fallbacks)
+    let candidates = ffmpeg_search_candidates_with_app(None);
+    let found = candidates.iter().find(|path| path.is_file()).cloned();
+    if found.is_none() {
+        log_ffmpeg_search_failure(&candidates);
+    }
+    found
 }
 
 fn find_ffmpeg_binary_fallbacks() -> Option<PathBuf> {
