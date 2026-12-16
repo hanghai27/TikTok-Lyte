@@ -26,19 +26,6 @@ fn executable_adjacent_ffmpeg_candidates() -> Vec<PathBuf> {
     candidates
 }
 
-fn ffmpeg_from_path() -> Option<PathBuf> {
-    let paths = env::var_os("PATH")?;
-    for dir in env::split_paths(&paths) {
-        for name in ffmpeg_names() {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
 fn ffmpeg_search_candidates_with_app(app: Option<&AppHandle>) -> Vec<PathBuf> {
     let mut candidates = executable_adjacent_ffmpeg_candidates();
     if let Some(app) = app {
