@@ -222,16 +222,26 @@ pub async fn download_post_selection(
             .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
         let chosen = pick_item_format(item, format_id.as_deref())
             .ok_or_else(|| "Không có định dạng tải xuống phù hợp cho mục này.".to_string())?;
+        if chosen.requires_mux && ffmpeg_path.is_none() {
+            return Err(
+                "Định dạng DASH này chỉ chứa video track riêng. Không có FFmpeg để ghép audio; hãy chọn luồng MP4 progressive có sẵn hình và tiếng."
+                    .to_string(),
+            );
+        }
 
         let stem = item_file_stem(&final_post, item);
         let (effective_kind, target_ext) = media_kind_and_ext(item, chosen);
         let target_path = target_path_in_downloads(app, &target_ext, None, Some(&stem), false)?;
         let video_url = chosen.video_url.clone();
         let fallback_candidates = collect_item_fallback_candidates(item, &video_url);
-        let fallback_audio_url = chosen
-            .audio_url
-            .clone()
-            .or_else(|| final_post.music_url.clone());
+        let fallback_audio_url = if ffmpeg_path.is_some() {
+            chosen
+                .audio_url
+                .clone()
+                .or_else(|| final_post.music_url.clone())
+        } else {
+            None
+        };
         let ext_owned = target_ext;
         let (final_path, warning) = tokio::task::spawn_blocking(move || {
             fetch_media_with_fallbacks(
@@ -296,16 +306,28 @@ pub async fn download_post_selection(
             emit_progress(completed_items);
             continue;
         };
+        if fmt.requires_mux && ffmpeg_path.is_none() {
+            indexed_results.push((
+                idx,
+                Err("Bỏ qua luồng DASH video-only vì không có FFmpeg để ghép audio; không lưu MP4 bị mất tiếng.".to_string()),
+            ));
+            completed_items += 1;
+            emit_progress(completed_items);
+            continue;
+        }
         let stem = item_slide_stem(&post_stem, idx, item_count);
         let (effective_kind, target_ext) = media_kind_and_ext(item, fmt);
         let target_path =
             target_path_in_downloads(app, &target_ext, Some(&subfolder), Some(&stem), false)?;
         let v_url = fmt.video_url.clone();
         let fallback_candidates = collect_item_fallback_candidates(item, &v_url);
-        let fallback_audio_url = fmt
-            .audio_url
-            .clone()
-            .or_else(|| final_post.music_url.clone());
+        let fallback_audio_url = if ffmpeg_path.is_some() {
+            fmt.audio_url
+                .clone()
+                .or_else(|| final_post.music_url.clone())
+        } else {
+            None
+        };
         let ffmpeg_clone = ffmpeg_path.clone();
         let ext_owned = target_ext;
         let ref_clone = referer.clone();
