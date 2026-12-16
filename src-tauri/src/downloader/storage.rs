@@ -596,14 +596,7 @@ pub(super) fn fetch_audio_only_to_path(
 
     let mut video_errors = Vec::new();
     for video_url in valid_videos {
-        match extract_audio_from_mp4(
-            video_url,
-            referer,
-            ua,
-            cookie_header,
-            target_path,
-            &ffmpeg,
-        ) {
+        match extract_audio_from_mp4(video_url, referer, ua, cookie_header, target_path, &ffmpeg) {
             Ok(()) => return Ok(()),
             Err(error) => video_errors.push(error),
         }

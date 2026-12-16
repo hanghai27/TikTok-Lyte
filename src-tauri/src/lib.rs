@@ -624,8 +624,10 @@ fn sync_cached_window_title(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let desired =
-        cached.map_or_else(|| "TikTok-Lyte".to_string(), |u| format!("TikTok-Lyte (@{u})"));
+    let desired = cached.map_or_else(
+        || "TikTok-Lyte".to_string(),
+        |u| format!("TikTok-Lyte (@{u})"),
+    );
     let mut last = title_guard.lock().unwrap_or_else(|e| e.into_inner());
     if *last != desired && window.set_title(&desired).is_ok() {
         *last = desired;

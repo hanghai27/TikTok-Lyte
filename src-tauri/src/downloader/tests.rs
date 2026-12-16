@@ -685,8 +685,7 @@ fn resolve_download_dir_honors_valid_custom_dir_and_rejects_traversal() {
     let custom_dir = env::temp_dir().join("ttlyte-custom-dl");
     let custom_str = custom_dir.to_string_lossy().into_owned();
     assert_eq!(
-        storage::resolve_download_dir_with_custom(default_root.clone(), Some(&custom_str))
-            .unwrap(),
+        storage::resolve_download_dir_with_custom(default_root.clone(), Some(&custom_str)).unwrap(),
         custom_dir
     );
 
@@ -779,4 +778,3 @@ fn fetch_audio_only_to_path_rejects_invalid_and_non_tiktok_sources() {
     assert!(err.contains("MP4") || err.contains("music.playUrl"));
     assert!(!target.exists());
 }
-

@@ -200,7 +200,11 @@ fn format_curl_download_error(curl: &str, output: &Output) -> String {
                 thử lại."
             .to_string();
     }
-    format!("{curl} exited with status {}: {}", output.status, stderr.trim())
+    format!(
+        "{curl} exited with status {}: {}",
+        output.status,
+        stderr.trim()
+    )
 }
 
 pub fn curl_download_file(
@@ -477,9 +481,7 @@ async fn probe_post_via_tiktok_window(
     let waited = tokio::time::timeout(Duration::from_secs(15), rx).await;
     if let Ok(Ok(raw_payload)) = waited {
         return extract_post_from_json_text_with_user(&raw_payload, video_id, username_hint)
-            .or_else(|| {
-                extract_post_from_html_with_user(&raw_payload, video_id, username_hint)
-            });
+            .or_else(|| extract_post_from_html_with_user(&raw_payload, video_id, username_hint));
     }
     None
 }
