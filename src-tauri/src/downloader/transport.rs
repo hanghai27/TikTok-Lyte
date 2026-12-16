@@ -407,7 +407,7 @@ fn inspect_via_http_cascade(
         best = extract_post_from_html_with_user(&html, Some(&video_id), user_hint.as_deref());
     }
 
-    if best.as_ref().is_none_or(|p| p.items.is_empty()) {
+    if best.as_ref().map_or(true, |p| p.items.is_empty()) {
         let embed_url = format!("https://www.tiktok.com/embed/v2/{video_id}");
         if let Ok(html) = run_curl_text(&embed_url, cookie_header, Some("https://www.tiktok.com/"))
         {

@@ -465,7 +465,7 @@ fn is_valid_audio_only_m4a(path: &Path, ffmpeg: Option<&Path>) -> bool {
     if !is_valid_m4a_header(&head) {
         return false;
     }
-    ffmpeg.is_none_or(|ff| {
+    ffmpeg.map_or(true, |ff| {
         ffmpeg_has_aac_audio_stream(ff, path) && !ffmpeg_has_video_stream(ff, path)
     })
 }

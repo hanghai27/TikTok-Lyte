@@ -12,12 +12,11 @@ mod webview_sleep;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "linux"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::sync::atomic::AtomicU32;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Condvar, Mutex,
-};
+use std::sync::{Arc, Condvar, Mutex};
 
 use tauri::{
     webview::NewWindowResponse, window::Color, AppHandle, Manager, Url, WebviewUrl, WebviewWindow,
