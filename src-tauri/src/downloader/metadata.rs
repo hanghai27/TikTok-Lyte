@@ -1,52 +1,49 @@
 use super::*;
 
-pub fn sanitize_path_segment(raw: &str) -> String {
-    let cleaned: String = raw
-        .chars()
+/// Map unsafe characters to '_'; keeps ASCII alphanumerics, '_' and '.',
+/// plus any characters listed in `extra_allowed` (e.g. '-' for path segments).
+fn map_segment_chars(raw: &str, extra_allowed: &str) -> String {
+    raw.chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.') || extra_allowed.contains(c) {
                 c
             } else {
                 '_'
             }
         })
-        .collect();
+        .collect()
+}
+
+/// Prefix '_' when the stem collides with a Windows reserved device name.
+fn guard_windows_reserved(stem: &str) -> String {
+    if is_windows_reserved_stem(stem) {
+        format!("_{stem}")
+    } else {
+        stem.to_string()
+    }
+}
+
+pub fn sanitize_path_segment(raw: &str) -> String {
+    let cleaned = map_segment_chars(raw, "-");
     let trimmed = cleaned.trim_matches(|c| c == '.' || c == '_');
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         String::new()
     } else {
         let capped: String = trimmed.chars().take(80).collect();
-        if is_windows_reserved_stem(&capped) {
-            format!("_{capped}")
-        } else {
-            capped
-        }
+        guard_windows_reserved(&capped)
     }
 }
 
 pub fn build_source_filename_stem(username: &str, created_at: &str, video_id: &str) -> String {
-    let cleaned_user: String = username
-        .trim()
-        .trim_start_matches('@')
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let cleaned_user = map_segment_chars(username.trim().trim_start_matches('@'), "");
     let user_part = cleaned_user.trim_matches(|c| c == '.' || c == '_');
     let user = if user_part.is_empty() {
         "tiktok"
     } else {
         user_part
     };
-    let mut user_capped: String = user.chars().take(36).collect();
-    if is_windows_reserved_stem(&user_capped) {
-        user_capped = format!("_{user_capped}");
-    }
+    let user_capped: String = user.chars().take(36).collect();
+    let user_capped = guard_windows_reserved(&user_capped);
 
     let date_digits: String = created_at
         .chars()

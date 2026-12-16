@@ -8,7 +8,7 @@ use tauri::{
 /// unfocused (the user clicked the tray expecting the app to come forward).
 /// Only hide when it is visible AND focused (a true toggle).
 ///
-/// v2.1.0 UX fix: restoring NO LONGER resizes and re-centers the window.
+/// v2.1.0 UX fix: restoring NO LBẬTGER resizes and re-centers the window.
 /// The old code forced 1250×900 + `center()` on every restore, silently
 /// destroying a window the user had moved or resized.
 fn restore_window(main: &tauri::WebviewWindow) {
@@ -25,6 +25,22 @@ fn restore_window(main: &tauri::WebviewWindow) {
     let _ = main.eval("if (window.__resumeIfNeeded) window.__resumeIfNeeded();");
 }
 
+/// The tray menu itself takes focus away from the main window on Windows.
+/// Do not use is_focused() here: that made "Ẩn" behave like "Hiện" every time.
+/// A visible, non-minimized window is hidden; a hidden/minimized window is restored.
+fn toggle_main_window(app: &tauri::AppHandle) {
+    let Some(main) = app.get_webview_window("main") else {
+        return;
+    };
+    let minimized = main.is_minimized().unwrap_or(false);
+    let visible = main.is_visible().unwrap_or(false);
+    if minimized || !visible {
+        restore_window(&main);
+    } else {
+        hide_window(&main);
+    }
+}
+
 /// Hide-to-tray with the mandatory pause-first (deterministic ordering).
 fn hide_window(main: &tauri::WebviewWindow) {
     let _ = main.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
@@ -32,13 +48,57 @@ fn hide_window(main: &tauri::WebviewWindow) {
     crate::wake_watchdog();
 }
 
-/// Evaluate a full JS statement on the page unless we are on the Messages/DM
-/// view, so DM-page users never get stray feed actions (v2.1.0: playback
-/// items are inert there). Wrapped in an IIFE — WebView2's ExecuteScript
-/// rejects top-level `return`.
-fn eval_feed_helper(main: &tauri::WebviewWindow, statement: &str) {
+/// Invoke a helper exported by ui/src/tools.ts. Tray menus can be clicked while
+/// TikTok is still initializing, so retry briefly rather than silently doing
+/// nothing; every terminal failure is surfaced through the in-page toast.
+fn eval_page_helper(
+    main: &tauri::WebviewWindow,
+    helper: &str,
+    statement: &str,
+    allow_messages_page: bool,
+) {
+    let helper_name = serde_json::to_string(helper).unwrap_or_else(|_| "\"unknown\"".to_string());
+    let message_guard = if allow_messages_page {
+        String::new()
+    } else {
+        "if (typeof window.__tiktoklyte_is_dm === 'function' && window.__tiktoklyte_is_dm()) { notify('Thao tác này không khả dụng trong mục Tin nhắn'); return; }".to_string()
+    };
+    let script = format!(
+        r#"(function() {{
+            function notify(message) {{
+                if (typeof window.showToast === 'function') window.showToast(message);
+                else console.warn('[TikTok-Lyte] ' + message);
+            }}
+            var attempts = 0;
+            function run() {{
+                if (typeof window[{helper_name}] !== 'function') {{
+                    if (attempts++ < 20) {{
+                        window.setTimeout(run, 150);
+                        return;
+                    }}
+                    notify('Tính năng chưa sẵn sàng. Hãy chờ TikTok tải xong rồi thử lại.');
+                    return;
+                }}
+                {message_guard}
+                try {{
+                    {statement}
+                }} catch (error) {{
+                    notify('Thao tác thất bại: ' + String(error));
+                }}
+            }}
+            run();
+        }})();"#
+    );
+    let _ = main.eval(script);
+}
+
+/// Show a native-action result in the TikTok page without interpolating
+/// arbitrary error text into JavaScript source.
+fn notify_main(main: &tauri::WebviewWindow, message: &str) {
+    let encoded = serde_json::to_string(message)
+        .unwrap_or_else(|_| "\"TikTok-Lyte: thao tác hoàn tất\"".to_string());
     let _ = main.eval(format!(
-        "(function(){{ if (window.__tiktoklyte_is_dm && window.__tiktoklyte_is_dm()) return; {statement} }})()"
+        "if (typeof window.showToast === 'function') window.showToast({encoded}); else console.info({encoded});"
     ));
 }
 
@@ -53,38 +113,43 @@ fn sync_menu_state(
     if let Some(main) = app.get_webview_window("main") {
         let pinned = main.is_always_on_top().unwrap_or(false);
         let _ = always_top.set_text(if pinned {
-            "📌 Pinned Always-On-Top (click to unpin)"
+            "📌 Đang ghim trên cùng (nhấn để bỏ ghim)"
         } else {
-            "📌 Pin Always-On-Top"
+            "📌 Ghim cửa sổ trên cùng"
         });
     }
     use tauri_plugin_autostart::ManagerExt;
     let enabled = app.autolaunch().is_enabled().unwrap_or(false);
     let _ = autostart.set_text(if enabled {
-        "🚀 Launch on Startup: ON"
+        "🚀 Khởi chạy cùng Windows: BẬT"
     } else {
-        "🚀 Launch on Startup: OFF"
+        "🚀 Khởi chạy cùng Windows: TẮT"
     });
 }
 
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // ── Primary Window Controls ──
-    let show_hide = MenuItemBuilder::with_id("show_hide", "Show / Hide TikTok-Lyte").build(app)?;
-    let always_top = MenuItemBuilder::with_id("always_top", "📌 Pin Always-On-Top").build(app)?;
-    let reload_feed = MenuItemBuilder::with_id("reload_feed", "🔄 Refresh Feed (R)").build(app)?;
+    let show_hide = MenuItemBuilder::with_id("show_hide", "Hiện / Ẩn TikTok-Lyte").build(app)?;
+    let open_settings =
+        MenuItemBuilder::with_id("open_settings", "⚙️ Cài đặt TikTok-Lyte").build(app)?;
+    let always_top =
+        MenuItemBuilder::with_id("always_top", "📌 Ghim cửa sổ trên cùng").build(app)?;
+    let reload_feed =
+        MenuItemBuilder::with_id("reload_feed", "🔄 Làm mới bảng tin (R)").build(app)?;
     let sep0 = tauri::menu::PredefinedMenuItem::separator(app)?;
 
-    // ── TikTok Feeds Submenu ──
-    let for_you = MenuItemBuilder::with_id("for_you", "🔥 For You Feed").build(app)?;
-    let following = MenuItemBuilder::with_id("following", "👥 Following Feed").build(app)?;
-    let friends = MenuItemBuilder::with_id("friends", "🤝 Friends Feed").build(app)?;
-    let explore = MenuItemBuilder::with_id("explore", "🔍 Explore / Search").build(app)?;
-    let live = MenuItemBuilder::with_id("live", "🔴 Live Stream Feed").build(app)?;
-    // v2.1.0: TikTok's Direct Messages page is now a first-class destination.
-    let messages = MenuItemBuilder::with_id("messages", "💬 Direct Messages").build(app)?;
-    let upload = MenuItemBuilder::with_id("upload", "➕ Upload Video").build(app)?;
+    // ── Bảng tin TikTok Submenu ──
+    let for_you = MenuItemBuilder::with_id("for_you", "🔥 Bảng tin Dành cho bạn").build(app)?;
+    let following =
+        MenuItemBuilder::with_id("following", "👥 Bảng tin Đang theo dõi").build(app)?;
+    let friends = MenuItemBuilder::with_id("friends", "🤝 Bảng tin Bạn bè").build(app)?;
+    let explore = MenuItemBuilder::with_id("explore", "🔍 Khám phá / Tìm kiếm").build(app)?;
+    let live = MenuItemBuilder::with_id("live", "🔴 Phát trực tiếp").build(app)?;
+    // v2.1.0: TikTok's Tin nhắn trực tiếp page is now a first-class destination.
+    let messages = MenuItemBuilder::with_id("messages", "💬 Tin nhắn trực tiếp").build(app)?;
+    let upload = MenuItemBuilder::with_id("upload", "➕ Tải video lên").build(app)?;
 
-    let feeds_submenu = SubmenuBuilder::new(app, "🎵 TikTok Feeds")
+    let feeds_submenu = SubmenuBuilder::new(app, "🎵 Bảng tin TikTok")
         .item(&for_you)
         .item(&following)
         .item(&friends)
@@ -94,27 +159,31 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .item(&upload)
         .build()?;
 
-    // ── Playback Controls Submenu ──
+    // ── Điều khiển phát Submenu ──
     let toggle_play =
-        MenuItemBuilder::with_id("toggle_play", "⏯️ Play / Pause (Space)").build(app)?;
+        MenuItemBuilder::with_id("toggle_play", "⏯️ Phát / Tạm dừng (Space)").build(app)?;
     let next_video =
-        MenuItemBuilder::with_id("next_video", "⬇️ Next Video (J / Down)").build(app)?;
+        MenuItemBuilder::with_id("next_video", "⬇️ Video tiếp theo (J / Mũi tên xuống)")
+            .build(app)?;
     let prev_video =
-        MenuItemBuilder::with_id("prev_video", "⬆️ Previous Video (K / Up)").build(app)?;
-    let seek_back = MenuItemBuilder::with_id("seek_back", "⏪ Rewind 5s (Left)").build(app)?;
+        MenuItemBuilder::with_id("prev_video", "⬆️ Video trước đó (K / Mũi tên lên)").build(app)?;
+    let seek_back =
+        MenuItemBuilder::with_id("seek_back", "⏪ Tua lùi 5 giây (Mũi tên trái)").build(app)?;
     let seek_forward =
-        MenuItemBuilder::with_id("seek_forward", "⏩ Fast-Forward 5s (Right)").build(app)?;
-    let toggle_mute = MenuItemBuilder::with_id("toggle_mute", "🔇 Mute / Unmute (M)").build(app)?;
+        MenuItemBuilder::with_id("seek_forward", "⏩ Tua nhanh 5 giây (Mũi tên phải)")
+            .build(app)?;
+    let toggle_mute =
+        MenuItemBuilder::with_id("toggle_mute", "🔇 Tắt / Bật tiếng (M)").build(app)?;
     let toggle_autoscroll =
-        MenuItemBuilder::with_id("toggle_autoscroll", "📜 Toggle Auto-Scroll (A)").build(app)?;
-    let toggle_pip =
-        MenuItemBuilder::with_id("toggle_pip", "🖼️ Picture-in-Picture (P)").build(app)?;
+        MenuItemBuilder::with_id("toggle_autoscroll", "📜 Bật / Tắt tự động cuộn (A)")
+            .build(app)?;
+    let toggle_pip = MenuItemBuilder::with_id("toggle_pip", "🖼️ Hình trong hình (P)").build(app)?;
 
-    let speed_10 = MenuItemBuilder::with_id("speed_10", "⚡ 1.0x Normal Speed").build(app)?;
-    let speed_15 = MenuItemBuilder::with_id("speed_15", "⚡ 1.5x Speed").build(app)?;
-    let speed_20 = MenuItemBuilder::with_id("speed_20", "⚡ 2.0x Speed").build(app)?;
+    let speed_10 = MenuItemBuilder::with_id("speed_10", "⚡ Tốc độ bình thường 1.0x").build(app)?;
+    let speed_15 = MenuItemBuilder::with_id("speed_15", "⚡ Tốc độ 1.5x").build(app)?;
+    let speed_20 = MenuItemBuilder::with_id("speed_20", "⚡ Tốc độ 2.0x").build(app)?;
 
-    let playback_submenu = SubmenuBuilder::new(app, "⏯️ Playback Controls")
+    let playback_submenu = SubmenuBuilder::new(app, "⏯️ Điều khiển phát")
         .item(&toggle_play)
         .item(&next_video)
         .item(&prev_video)
@@ -130,18 +199,22 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     // ── App Settings & About ──
     let open_downloader =
-        MenuItemBuilder::with_id("open_downloader", "⬇️ Media Downloader").build(app)?;
-    let copy_url = MenuItemBuilder::with_id("copy_url", "📋 Copy Current Video Link").build(app)?;
+        MenuItemBuilder::with_id("open_downloader", "⬇️ Trình tải nội dung").build(app)?;
+    let copy_url =
+        MenuItemBuilder::with_id("copy_url", "📋 Sao chép liên kết video hiện tại").build(app)?;
     let capture_frame =
-        MenuItemBuilder::with_id("capture_frame", "📸 Capture Video Frame (S)").build(app)?;
-    let autostart = MenuItemBuilder::with_id("autostart", "🚀 Launch on Startup").build(app)?;
-    let clear_cache = MenuItemBuilder::with_id("clear_cache", "🧹 Clear Web Cache").build(app)?;
-    let about = MenuItemBuilder::with_id("about", "ℹ️ About TikTok-Lyte").build(app)?;
+        MenuItemBuilder::with_id("capture_frame", "📸 Chụp khung hình video (S)").build(app)?;
+    let autostart =
+        MenuItemBuilder::with_id("autostart", "🚀 Khởi chạy cùng hệ thống").build(app)?;
+    let clear_cache =
+        MenuItemBuilder::with_id("clear_cache", "🧹 Xóa bộ nhớ đệm web").build(app)?;
+    let about = MenuItemBuilder::with_id("about", "ℹ️ Thông tin TikTok-Lyte").build(app)?;
     let sep1 = tauri::menu::PredefinedMenuItem::separator(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "❌ Quit TikTok-Lyte").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "❌ Thoát TikTok-Lyte").build(app)?;
 
     let menu = MenuBuilder::new(app)
         .item(&show_hide)
+        .item(&open_settings)
         .item(&always_top)
         .item(&reload_feed)
         .item(&sep0)
@@ -160,54 +233,55 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Initial truth for the stateful labels.
     sync_menu_state(app, &always_top, &autostart);
 
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .expect("TikTok-Lyte bundle always ships a window icon");
-
     let always_top_for_events = always_top.clone();
     let autostart_for_events = autostart.clone();
+    let tray_icon = app.default_window_icon().cloned().ok_or_else(|| {
+        std::io::Error::other("Default application icon is missing from Tauri bundle configuration")
+    })?;
     let _tray = TrayIconBuilder::new()
-        .icon(icon)
+        .icon(tray_icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("TikTok-Lyte Desktop")
+        .tooltip("TikTok-Lyte trên máy tính")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show_hide" => {
-                if let Some(main) = app.get_webview_window("main") {
-                    // A minimized window is still "visible" per Win32 — so restore it
-                    // whenever it is minimized, hidden, or merely unfocused (the user
-                    // clicked the tray expecting the app to come to the front). Only
-                    // hide when it is visible AND focused (true toggle).
-                    let minimized = main.is_minimized().unwrap_or(false);
-                    let visible = main.is_visible().unwrap_or(false);
-                    let focused = main.is_focused().unwrap_or(false);
-                    if minimized || !visible || !focused {
+                toggle_main_window(app);
+            }
+            "open_settings" => {
+                if let Err(error) = crate::open_settings_window(app) {
+                    if let Some(main) = app.get_webview_window("main") {
                         restore_window(&main);
-                    } else {
-                        hide_window(&main);
+                        notify_main(&main, &format!("Không thể mở Cài đặt: {error}"));
                     }
                 }
             }
             "always_top" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let current = main.is_always_on_top().unwrap_or(false);
-                    let _ = main.set_always_on_top(!current);
-                    // v2.1.0 UX: previously a silent toggle — now the menu label
-                    // and an in-page toast both report the new state.
-                    let _ = always_top_for_events.set_text(if !current {
-                        "📌 Pinned Always-On-Top (click to unpin)"
-                    } else {
-                        "📌 Pin Always-On-Top"
-                    });
-                    let _ = main.eval(format!(
-                        "if (window.showToast) window.showToast('📌 Always-On-Top: {}');",
-                        if !current { "ON" } else { "OFF" }
-                    ));
+                    match main.set_always_on_top(!current) {
+                        Ok(()) => {
+                            let pinned = main.is_always_on_top().unwrap_or(!current);
+                            let _ = always_top_for_events.set_text(if pinned {
+                                "📌 Đang ghim trên cùng (nhấn để bỏ ghim)"
+                            } else {
+                                "📌 Ghim cửa sổ trên cùng"
+                            });
+                            notify_main(
+                                &main,
+                                if pinned { "Đã bật ghim cửa sổ trên cùng" } else { "Đã bỏ ghim cửa sổ" },
+                            );
+                        }
+                        Err(error) => notify_main(
+                            &main,
+                            &format!("Không thể thay đổi trạng thái ghim: {error}"),
+                        ),
+                    }
                 }
             }
             "reload_feed" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let _ = main.eval("window.location.reload();");
                 }
             }
@@ -226,130 +300,189 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             // ── Playback (inert on the Messages page — guarded per-call) ──
             "toggle_play" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(&main, "if (window.togglePlayPause) window.togglePlayPause();");
+                    restore_window(&main);
+                    eval_page_helper(&main, "togglePlayPause", "window.togglePlayPause();", false);
                 }
             }
             "next_video" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(
+                    restore_window(&main);
+                    eval_page_helper(
                         &main,
-                        "if (window.scrollFeedBy) window.scrollFeedBy(window.innerHeight * 0.85); else window.scrollBy({ top: window.innerHeight * 0.85, behavior: 'smooth' });",
+                        "scrollFeedBy",
+                        "window.scrollFeedBy(window.innerHeight * 0.85);",
+                        false,
                     );
                 }
             }
             "prev_video" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(
+                    restore_window(&main);
+                    eval_page_helper(
                         &main,
-                        "if (window.scrollFeedBy) window.scrollFeedBy(-window.innerHeight * 0.85); else window.scrollBy({ top: -window.innerHeight * 0.85, behavior: 'smooth' });",
+                        "scrollFeedBy",
+                        "window.scrollFeedBy(-window.innerHeight * 0.85);",
+                        false,
                     );
                 }
             }
             "seek_back" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(&main, "if (window.seekBy) window.seekBy(-5);");
+                    restore_window(&main);
+                    eval_page_helper(&main, "seekBy", "window.seekBy(-5);", false);
                 }
             }
             "seek_forward" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(&main, "if (window.seekBy) window.seekBy(5);");
+                    restore_window(&main);
+                    eval_page_helper(&main, "seekBy", "window.seekBy(5);", false);
                 }
             }
             "toggle_mute" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(&main, "if (window.toggleMute) window.toggleMute();");
+                    restore_window(&main);
+                    eval_page_helper(&main, "toggleMute", "window.toggleMute();", false);
                 }
             }
             "toggle_autoscroll" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(&main, "if (window.toggleAutoScroll) window.toggleAutoScroll();");
+                    restore_window(&main);
+                    eval_page_helper(&main, "toggleAutoScroll", "window.toggleAutoScroll();", false);
                 }
             }
             "toggle_pip" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    eval_feed_helper(&main, "if (window.togglePip) window.togglePip();");
+                    restore_window(&main);
+                    eval_page_helper(&main, "togglePip", "window.togglePip();", false);
                 }
             }
             "speed_10" | "speed_15" | "speed_20" => {
                 if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
                     let rate = match event.id.as_ref() {
                         "speed_15" => "1.5",
                         "speed_20" => "2.0",
                         _ => "1.0",
                     };
-                    eval_feed_helper(
+                    eval_page_helper(
                         &main,
-                        &format!(
-                            "var vids = document.querySelectorAll('video'); vids.forEach(function(v){{ v.playbackRate = {rate}; }});"
-                        ),
-                    );
-                    // The toast is feed-only too — a DM-page user would otherwise
-                    // get a speed confirmation for an action that never happened.
-                    eval_feed_helper(
-                        &main,
-                        &format!(
-                            "if (window.showToast) window.showToast('⚡ Playback speed: {rate}x');"
-                        ),
+                        "setPlaybackRate",
+                        &format!("window.setPlaybackRate({rate});"),
+                        false,
                     );
                 }
             }
             "open_downloader" => {
+                if let Some(main) = app.get_webview_window("main") {
+                    restore_window(&main);
+                }
                 let current_post_url = app
                     .get_webview_window("main")
                     .and_then(|m| m.url().ok())
                     .map(|u| u.to_string())
                     .filter(|u| u.contains("/video/") || u.contains("/photo/"));
-                let _ = crate::open_downloader_window_internal(
+                if let Err(error) = crate::open_downloader_window_internal(
                     app,
                     current_post_url,
                     None,
                     None,
                     None,
                     None,
-                );
+                ) {
+                    if let Some(main) = app.get_webview_window("main") {
+                        notify_main(&main, &format!("Không thể mở trình tải: {error}"));
+                    }
+                }
             }
             "copy_url" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.eval("if (window.copyCurrentUrl) window.copyCurrentUrl();");
+                    restore_window(&main);
+                    eval_page_helper(
+                        &main,
+                        "copyCurrentUrl",
+                        "window.copyCurrentUrl();",
+                        true,
+                    );
                 }
             }
             "capture_frame" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.eval("if (window.captureFrame) window.captureFrame();");
+                    restore_window(&main);
+                    eval_page_helper(
+                        &main,
+                        "captureFrame",
+                        "window.captureFrame();",
+                        true,
+                    );
                 }
             }
             "autostart" => {
                 use tauri_plugin_autostart::ManagerExt;
                 let autol = app.autolaunch();
                 let was_enabled = autol.is_enabled().unwrap_or(false);
-                if was_enabled {
-                    let _ = autol.disable();
+                let result = if was_enabled {
+                    autol.disable()
                 } else {
-                    let _ = autol.enable();
-                }
-                let now_enabled = !was_enabled;
+                    autol.enable()
+                };
+                let now_enabled = autol.is_enabled().unwrap_or(was_enabled);
                 let _ = autostart_for_events.set_text(if now_enabled {
-                    "🚀 Launch on Startup: ON"
+                    "🚀 Khởi chạy cùng Windows: BẬT"
                 } else {
-                    "🚀 Launch on Startup: OFF"
+                    "🚀 Khởi chạy cùng Windows: TẮT"
                 });
                 if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.eval(format!(
-                        "if (window.showToast) window.showToast('🚀 Launch on Startup: {}');",
-                        if now_enabled { "ON" } else { "OFF" }
-                    ));
+                    restore_window(&main);
+                    match result {
+                        Ok(()) => notify_main(
+                            &main,
+                            if now_enabled {
+                                "Đã bật khởi chạy cùng hệ thống"
+                            } else {
+                                "Đã tắt khởi chạy cùng hệ thống"
+                            },
+                        ),
+                        Err(error) => notify_main(
+                            &main,
+                            &format!("Không thể thay đổi khởi động cùng Windows: {error}"),
+                        ),
+                    }
                 }
             }
             "clear_cache" => {
                 if let Some(main) = app.get_webview_window("main") {
-                    // v2.1.0: also clears Cache Storage + service workers — the
-                    // old one-liner left them behind, so "Clear Web Cache" often
-                    // changed nothing. All three namespaces, then reload.
+                    restore_window(&main);
+                    // Clear Cache Storage and service-worker registrations before reloading.
+                    // Preserve cookies and local/session storage to avoid unexpectedly signing out.
                     let _ = main.eval(
-                        "(function(){ try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} \
-                         if (window.caches && caches.keys) { caches.keys().then(function(ks){ ks.forEach(function(k){ caches.delete(k); }); }); } \
-                         if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) { navigator.serviceWorker.getRegistrations().then(function(rs){ rs.forEach(function(r){ r.unregister(); }); }); } \
-                         window.location.reload(); })();",
+                        r#"(async function() {
+                            function notify(message) {
+                                if (typeof window.showToast === 'function') window.showToast(message);
+                            }
+                            try {
+                                var jobs = [];
+                                if (window.caches && typeof window.caches.keys === 'function') {
+                                    jobs.push(window.caches.keys().then(function(keys) {
+                                        return Promise.all(keys.map(function(key) {
+                                            return window.caches.delete(key);
+                                        }));
+                                    }));
+                                }
+                                if (navigator.serviceWorker &&
+                                    typeof navigator.serviceWorker.getRegistrations === 'function') {
+                                    jobs.push(navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                                        return Promise.all(registrations.map(function(registration) {
+                                            return registration.unregister();
+                                        }));
+                                    }));
+                                }
+                                await Promise.all(jobs);
+                                notify('Đã xóa Cache Storage và Service Worker. Đang tải lại TikTok...');
+                                window.setTimeout(function() { window.location.reload(); }, 450);
+                            } catch (error) {
+                                notify('Không thể xóa bộ nhớ đệm web: ' + String(error));
+                            }
+                        })();"#,
                     );
                 }
             }
@@ -419,15 +552,15 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   var h2 = el('h2', 'font-size:1.8rem;font-weight:800;margin-bottom:0.25rem;' +
     'background:linear-gradient(135deg,#00F2FE,#FF007F);' +
     '-webkit-background-clip:text;-webkit-text-fill-color:transparent;');
-  h2.textContent = 'TikTok-Lyte Desktop';
+  h2.textContent = 'TikTok-Lyte trên máy tính';
   card.appendChild(h2);
 
   var sub = el('p', 'color:#00F2FE;font-size:0.88rem;font-weight:bold;margin-bottom:0.2rem;');
-  sub.textContent = 'Your Ultimate Desktop Entertainment Hub \ud83c\udfac';
+  sub.textContent = 'Trung tâm giải trí TikTok trên máy tính của bạn \ud83c\udfac';
   card.appendChild(sub);
 
   var ver = el('p', 'color:#8e8ea0;font-size:0.78rem;margin-bottom:1.2rem;');
-  ver.textContent = 'v{VERSION} • Powered by Rust & Tauri v2';
+  ver.textContent = 'v{VERSION} • Vận hành bởi Rust & Tauri v2';
   card.appendChild(ver);
 
   // Author
@@ -445,12 +578,12 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
       window.open('https://github.com/benedictusrey', '_blank');
     }}
   }};
-  author.appendChild(document.createTextNode('Authored and maintained with \u2764\ufe0f by '));
+  author.appendChild(document.createTextNode('Được phát triển và duy trì với \u2764\ufe0f bởi '));
   author.appendChild(authorLink);
   card.appendChild(author);
 
   // Got It button
-  var gotit = btn('Got It!',
+  var gotit = btn('Đã hiểu!',
     'background:linear-gradient(135deg,#00F2FE,#FF007F);color:#000;font-weight:bold;' +
     'border:none;padding:0.7rem 2.4rem;border-radius:12px;cursor:pointer;' +
     'font-size:0.92rem;box-shadow:0 4px 15px rgba(0,242,254,0.3);');
@@ -481,19 +614,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             {
                 if button == MouseButton::Left {
                     let app = tray.app_handle();
-                    if let Some(main) = app.get_webview_window("main") {
-                        // Same restore-vs-hide rule as the Show/Hide menu item:
-                        // minimized OR hidden OR unfocused -> restore to the front;
-                        // visible AND focused -> hide to the tray (pause first).
-                        let minimized = main.is_minimized().unwrap_or(false);
-                        let visible = main.is_visible().unwrap_or(false);
-                        let focused = main.is_focused().unwrap_or(false);
-                        if minimized || !visible || !focused {
-                            restore_window(&main);
-                        } else {
-                            hide_window(&main);
-                        }
-                    }
+                    toggle_main_window(app);
                 }
             }
         })

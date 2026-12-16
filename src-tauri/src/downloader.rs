@@ -4,10 +4,8 @@
 
 use std::{
     collections::HashSet,
-    env,
-    ffi::OsStr,
-    fs,
-    io::{Read, Seek, SeekFrom, Write},
+    env, fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
@@ -32,7 +30,6 @@ pub use operations::*;
 mod metadata;
 pub use metadata::*;
 mod ffmpeg;
-use ffmpeg::read_file_head;
 pub use ffmpeg::*;
 mod inspect;
 pub use inspect::*;
@@ -40,7 +37,7 @@ mod storage;
 pub use storage::*;
 use storage::{
     collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_with_fallbacks,
-    media_extension, select_fallback_audio, target_path_in_downloads, validate_or_remove_mp4,
+    media_extension, target_path_in_downloads, validate_or_remove_mp4,
 };
 mod transport;
 pub use transport::*;
@@ -51,6 +48,68 @@ mod models;
 pub use models::*;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+pub(super) fn read_file_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = vec![0; max_bytes];
+    let count = file.read(&mut bytes).map_err(|error| error.to_string())?;
+    bytes.truncate(count);
+    Ok(bytes)
+}
+
+pub fn looks_like_html_error(bytes: &[u8]) -> bool {
+    let prefix = String::from_utf8_lossy(bytes)
+        .trim_start()
+        .to_ascii_lowercase();
+    prefix.starts_with("<!doctype")
+        || prefix.starts_with("<html")
+        || prefix.starts_with("<head")
+        || prefix.starts_with("<?xml")
+}
+
+pub fn is_valid_mp4_header(bytes: &[u8]) -> bool {
+    bytes.len() >= 8
+        && matches!(
+            &bytes[4..8],
+            b"ftyp" | b"styp" | b"wide" | b"free" | b"moov"
+        )
+}
+
+pub fn is_valid_m4a_header(bytes: &[u8]) -> bool {
+    is_valid_mp4_header(bytes) && !looks_like_html_error(bytes)
+}
+
+pub fn is_valid_audio_header(bytes: &[u8]) -> bool {
+    if looks_like_html_error(bytes) {
+        return false;
+    }
+    is_valid_m4a_header(bytes)
+        || bytes.starts_with(b"ID3")
+        || (bytes.len() >= 2 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0)
+}
+
+pub fn is_valid_download_video_header(bytes: &[u8]) -> bool {
+    !looks_like_html_error(bytes) && is_valid_mp4_header(bytes)
+}
+
+pub fn is_valid_image_header(bytes: &[u8]) -> bool {
+    if looks_like_html_error(bytes) {
+        return false;
+    }
+
+    let is_jpeg = bytes.len() >= 3 && bytes[..3] == [0xff, 0xd8, 0xff];
+    let is_webp = bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+    let is_png = bytes.len() >= 8 && &bytes[..8] == b"\x89PNG\r\n\x1a\n";
+    let is_iso_image = bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && (&bytes[8..12] == b"avif"
+            || &bytes[8..12] == b"avis"
+            || &bytes[8..12] == b"heic"
+            || &bytes[8..12] == b"heix"
+            || &bytes[8..12] == b"mif1"
+            || &bytes[8..12] == b"msf1");
+
+    is_jpeg || is_webp || is_png || is_iso_image
+}
 
 /// Live byte-progress sink for the downloader window. Registered by
 /// `download_post_selection` for single-file modes;
@@ -111,7 +170,7 @@ fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
 const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
-/// Hide child console windows on Windows when spawning `curl.exe` or `ffmpeg.exe`.
+/// Hide child console windows on Windows when spawning curl.exe.
 pub fn apply_no_window(cmd: &mut Command) {
     #[cfg(windows)]
     {

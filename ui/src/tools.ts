@@ -70,7 +70,10 @@
     savedTrackStyle: string | null;
   }
 
-  var isTikTokPage = location.hostname === 'tiktok.com' || location.hostname.endsWith('.tiktok.com');
+  function isTikTokHost(host: string): boolean {
+    return host === 'tiktok.com' || host.endsWith('.tiktok.com');
+  }
+  var isTikTokPage = isTikTokHost(location.hostname);
 
   // ── 0. Immediate Dark Canvas at Document Creation (No White Flash) ───────
   if (isTikTokPage) {
@@ -286,32 +289,33 @@
 
         const universal = asTikTokApiRecord(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
         const scope = asTikTokApiRecord(universal?.__DEFAULT_SCOPE__);
-        const appContext = asTikTokApiRecord(scope?.['webapp.app-context']);
-        const appHandle = getHandle(appContext?.user);
-        if (appHandle) return appHandle;
-
-        const userDetail = asTikTokApiRecord(scope?.['webapp.user-detail']);
-        const userInfo = asTikTokApiRecord(userDetail?.userInfo);
-        const detailHandle = getHandle(userInfo?.user);
-        if (detailHandle) return detailHandle;
-
         const legacyState = asTikTokApiRecord(window.SIGI_STATE);
-        const legacyContext = asTikTokApiRecord(legacyState?.AppContext);
-        const legacyHandle = getHandle(legacyContext?.user);
-        if (legacyHandle) return legacyHandle;
-
         const initialState = asTikTokApiRecord(window.__INITIAL_STATE__);
-        const initialContext = asTikTokApiRecord(initialState?.appContext);
-        const initialHandle = getHandle(initialContext?.user);
-        if (initialHandle) return initialHandle;
+        const userSources: unknown[] = [
+          asTikTokApiRecord(scope?.['webapp.app-context'])?.user,
+          asTikTokApiRecord(asTikTokApiRecord(scope?.['webapp.user-detail'])?.userInfo)?.user,
+          asTikTokApiRecord(legacyState?.AppContext)?.user,
+          asTikTokApiRecord(initialState?.appContext)?.user
+        ];
+        for (const source of userSources) {
+          const handle = getHandle(source);
+          if (handle) return handle;
+        }
 
         try {
-          const navProfile = document.querySelector('a[data-e2e="nav-profile"]')
-            || document.querySelector('a[data-e2e="profile-icon"]')
-            || document.querySelector('a[data-e2e="user-profile"]')
-            || document.querySelector('a[href^="/@"][class*="SideNav"]')
-            || document.querySelector('[class*="HeaderRight"] a[href*="/@"]')
-            || document.querySelector('[class*="DivHeaderRight"] a[href*="/@"]');
+          // Ordered by priority: first selector that matches wins.
+          let navProfile: Element | null = null;
+          for (const selector of [
+            'a[data-e2e="nav-profile"]',
+            'a[data-e2e="profile-icon"]',
+            'a[data-e2e="user-profile"]',
+            'a[href^="/@"][class*="SideNav"]',
+            '[class*="HeaderRight"] a[href*="/@"]',
+            '[class*="DivHeaderRight"] a[href*="/@"]'
+          ]) {
+            navProfile = document.querySelector(selector);
+            if (navProfile) break;
+          }
           if (navProfile) {
             const href = navProfile.getAttribute('href') || '';
             const match = href.match(/\/@([a-zA-Z0-9_.]+)/);
@@ -441,11 +445,14 @@
 
       window.toggleAutoScroll = function () {
         if (window.__tiktoklyte_is_dm()) {
-          showToast('Auto-Scroll is not available in Messages');
-          return;
+          showToast('Không thể tự động chuyển video trong mục Tin nhắn');
+          return false;
         }
         window.autoScrollEnabled = !window.autoScrollEnabled;
-        showToast(window.autoScrollEnabled ? 'Auto-Scroll: ENABLED' : 'Auto-Scroll: DISABLED');
+        showToast(window.autoScrollEnabled
+          ? 'Tự động chuyển video: BẬT (khi video kết thúc)'
+          : 'Tự động chuyển video: TẮT');
+        return true;
       };
 
       // ── 2. Desktop Styles, Double-Click Selection Fix & Stage Button CSS ──
@@ -523,6 +530,7 @@
         if (!t) return;
         if (t.closest(TEXT_EXEMPT_SEL)) return;
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
+          e.preventDefault();
           try {
             var sel = window.getSelection();
             if (sel) sel.removeAllRanges();
@@ -753,6 +761,9 @@
       function setupVideoListeners(v: HTMLVideoElement): void {
         if (!(v instanceof HTMLVideoElement)) return;
         mountGuardMark(v, false);
+        if (Number.isFinite(window.__tiktoklytePlaybackRate)) {
+          try { v.playbackRate = window.__tiktoklytePlaybackRate; } catch (_) {}
+        }
         observer.observe(v);
         if (!v.dataset.hasEndedListener) {
           v.dataset.hasEndedListener = 'true';
@@ -795,7 +806,7 @@
         if (!raw) return '';
         try {
           var u = new URL(raw, window.location.href);
-          if (u.hostname === 'tiktok.com' || u.hostname.endsWith('.tiktok.com')) {
+          if (isTikTokHost(u.hostname)) {
             return u.origin + u.pathname;
           }
         } catch (_) {}
@@ -1105,7 +1116,7 @@
         }
 
         if (!getInvoke()) {
-          showToast('TikTok-Lyte Downloader bridge unavailable');
+          showToast('Cầu nối Trình tải xuống TikTok-Lyte không khả dụng');
           return false;
         }
         try {
@@ -1170,7 +1181,12 @@
       // Fetch text with a hard deadline — the Rust probe budget is 15s and
       // sequential fetches must share ONE budget instead of each getting its
       // own timeout (worst case used to be 7+6=13s plus invoke latency).
-      function fetchTextWithTimeout(url: string, ms: number, deadline: number): Promise<string> {
+      function fetchTextWithTimeout(
+        url: string,
+        ms: number,
+        deadline: number,
+        forceRefresh: boolean = false
+      ): Promise<string> {
         return new Promise(function (resolve) {
           var remaining = deadline ? (deadline - Date.now()) : ms;
           if (remaining <= 200) { resolve(''); return; }
@@ -1187,10 +1203,19 @@
             try { if (ctrl) ctrl.abort(); } catch (_) {}
             finish('');
           }, ms);
-          window.fetch(url, {
+          var requestInit: RequestInit = {
             credentials: 'include',
             signal: ctrl ? ctrl.signal : undefined
-          }).then(function (res) {
+          };
+          if (forceRefresh) {
+            // Avoid a stale signed URL from the WebView HTTP cache.
+            requestInit.cache = 'no-store';
+            requestInit.headers = {
+              'Cache-Control': 'no-cache',
+              'Pragma': 'no-cache'
+            };
+          }
+          window.fetch(url, requestInit).then(function (res) {
             return res && res.ok ? res.text() : '';
           }).then(finish).catch(function () { finish(''); });
         });
@@ -1198,55 +1223,68 @@
 
       // Try a same-origin JSON endpoint, ingest it into the item cache, and
       // return whichever payload looks useful (cached aweme or raw body).
-      async function probeApiEndpoint(url: string, id: string, deadline: number): Promise<string> {
-        var txt = await fetchTextWithTimeout(url, 5000, deadline);
+      async function probeApiEndpoint(
+        url: string,
+        id: string,
+        deadline: number,
+        forceRefresh: boolean = false
+      ): Promise<string> {
+        var txt = await fetchTextWithTimeout(url, 5000, deadline, forceRefresh);
         if (!txt) return '';
         try { ingestTikTokJsonText(txt); } catch (_) {}
+        // During a forced refresh, never return an older cache entry.
+        if (forceRefresh) return payloadLooksUseful(txt) ? txt : '';
         var cached = id ? getCachedTikTokItem(id) : '';
         if (payloadLooksUseful(cached)) return cached;
         return payloadLooksUseful(txt) ? txt : '';
       }
 
-      async function probePostForDownloader(requestId: string, targetUrl: string): Promise<boolean> {
+      async function probePostForDownloader(
+        requestId: string,
+        targetUrl: string,
+        forceRefresh: boolean = false
+      ): Promise<boolean> {
         if (!requestId || !getInvoke()) return false;
         var id = videoIdFromUrl(targetUrl);
+        var canFetch = typeof window.fetch === 'function';
         // Stay under the 15s Rust-side probe budget with margin for invoke.
         var deadline = Date.now() + 13000;
-        var payloadJson = getCachedTikTokItem(id) || extractFromRehydration(id) || '';
-        if (!payloadJson && id && typeof window.fetch === 'function') {
-          payloadJson = await probeApiEndpoint(
-            'https://www.tiktok.com/api/item/detail/?itemId=' + encodeURIComponent(id),
-            id,
-            deadline
-          );
+        var payloadJson = forceRefresh
+          ? ''
+          : (getCachedTikTokItem(id) || extractFromRehydration(id) || '');
+
+        // Same-origin API endpoints are the only acceptable source for a
+        // forced refresh; cached React/re-hydration payloads may contain the
+        // exact expired signature that triggered this retry.
+        if (id && canFetch) {
+          var endpoints = [
+            'https://www.tiktok.com/api/item/detail/?itemId=',
+            'https://www.tiktok.com/node/share/item/detail/?itemId='
+          ];
+          for (var ei = 0; !payloadJson && ei < endpoints.length; ei++) {
+            payloadJson = await probeApiEndpoint(
+              endpoints[ei] + encodeURIComponent(id),
+              id,
+              deadline,
+              forceRefresh
+            );
+          }
         }
-        // Legacy share endpoint — sometimes answers unsigned where the modern
-        // /api/item/detail route is bot-walled.
-        if (!payloadJson && id && typeof window.fetch === 'function') {
-          payloadJson = await probeApiEndpoint(
-            'https://www.tiktok.com/node/share/item/detail/?itemId=' + encodeURIComponent(id),
-            id,
-            deadline
-          );
-        }
-        // React fiber / DOM seed: richest in-page source, run before the
-        // generic page fetch so a valid aweme is never masked by shell HTML.
-        if (!payloadJson) {
+        if (!payloadJson && !forceRefresh) {
           payloadJson = probeFiberPayload(id, targetUrl) || '';
         }
-        if (!payloadJson && /^https?:\/\//i.test(targetUrl || '') && typeof window.fetch === 'function') {
-          var html = await fetchTextWithTimeout(targetUrl, 5000, deadline);
-          if (payloadLooksUseful(html)) payloadJson = html;
-        }
-        // Embed page is the lightest same-origin document that still embeds
-        // the full aweme JSON — often survives where the app page is walled.
-        if (!payloadJson && id && typeof window.fetch === 'function') {
-          var embedHtml = await fetchTextWithTimeout(
-            'https://www.tiktok.com/embed/v2/' + encodeURIComponent(id),
-            4000,
-            deadline
+        // HTML fallbacks also use no-store headers on a forced refresh.
+        var pages: Array<[string, number]> = [];
+        if (/^https?:\/\//i.test(targetUrl || '')) pages.push([targetUrl, 5000]);
+        if (id) pages.push(['https://www.tiktok.com/embed/v2/' + encodeURIComponent(id), 4000]);
+        for (var pi = 0; canFetch && !payloadJson && pi < pages.length; pi++) {
+          var html = await fetchTextWithTimeout(
+            pages[pi][0],
+            pages[pi][1],
+            deadline,
+            forceRefresh
           );
-          if (payloadLooksUseful(embedHtml)) payloadJson = embedHtml;
+          if (payloadLooksUseful(html)) payloadJson = html;
         }
         try {
           await nativeInvoke('submit_downloader_probe', {
@@ -1605,52 +1643,111 @@
       };
 
       window.togglePlayPause = function () {
-        if (window.__tiktoklyte_is_dm()) return;
+        if (window.__tiktoklyte_is_dm()) {
+          showToast('Điều khiển phát không khả dụng trong mục Tin nhắn');
+          return false;
+        }
         var v = activeVideo || document.querySelector('video');
-        if (!v) return;
+        if (!v) {
+          showToast('Không tìm thấy video để phát hoặc tạm dừng');
+          return false;
+        }
         if (v.paused) {
           var p = v.play();
-          if (p && p.catch) p.catch(function () {});
+          if (p && p.catch) {
+            p.catch(function () { showToast('TikTok không cho phép phát video này'); });
+          }
           _intendedPlaying = true;
-        } else {
-          v.pause();
-          _intendedPlaying = false;
+          return true;
         }
+        v.pause();
+        _intendedPlaying = false;
+        return true;
       };
 
       window.toggleMute = function () {
-        var v = activeVideo || document.querySelector('video');
-        if (v) {
-          _userTouchedAudio = true;
-          v.dataset.ttnowUserAudio = '1';
-          v.muted = !v.muted;
-          showToast(v.muted ? 'Muted' : 'Unmuted');
+        if (window.__tiktoklyte_is_dm()) {
+          showToast('Điều khiển âm thanh không khả dụng trong mục Tin nhắn');
+          return false;
         }
+        var v = activeVideo || document.querySelector('video');
+        if (!v) {
+          showToast('Không tìm thấy video để bật hoặc tắt tiếng');
+          return false;
+        }
+        _userTouchedAudio = true;
+        v.dataset.ttnowUserAudio = '1';
+        v.muted = !v.muted;
+        showToast(v.muted ? 'Đã tắt tiếng' : 'Đã bật tiếng');
+        return true;
       };
 
       window.seekBy = function (delta) {
-        if (window.__tiktoklyte_is_dm()) return;
+        if (window.__tiktoklyte_is_dm()) {
+          showToast('Không thể tua video trong mục Tin nhắn');
+          return false;
+        }
         var v = activeVideo || document.querySelector('video');
         if (!v) {
-          var nextBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-next"]');
-          var prevBtn = document.querySelector<HTMLButtonElement>('[data-e2e="arrow-prev"]');
-          if (delta > 0 && nextBtn) nextBtn.click();
-          else if (delta < 0 && prevBtn) prevBtn.click();
-          return;
+          showToast('Không tìm thấy video để tua');
+          return false;
         }
-        if (isFinite(v.duration)) {
+        if (!isFinite(v.duration) || v.duration <= 0) {
+          showToast('Video này không hỗ trợ tua thời gian');
+          return false;
+        }
+        try {
           v.currentTime = Math.min(Math.max(0, v.currentTime + delta), v.duration);
+          showToast(delta > 0 ? 'Đã tua tới 5 giây' : 'Đã tua lùi 5 giây');
+          return true;
+        } catch (_) {
+          showToast('Không thể tua video tại thời điểm này');
+          return false;
         }
       };
 
       window.togglePip = function () {
         var v = activeVideo || document.querySelector('video');
-        if (!v) return;
-        if (document.pictureInPictureElement) {
-          document.exitPictureInPicture().catch(function () {});
-        } else if (v.requestPictureInPicture) {
-          v.requestPictureInPicture().catch(function () {});
+        if (!v) {
+          showToast('Không tìm thấy video để bật hình trong hình');
+          return false;
         }
+        if (document.pictureInPictureElement) {
+          document.exitPictureInPicture().then(function () {
+            showToast('Đã tắt hình trong hình');
+          }).catch(function () {
+            showToast('Không thể thoát chế độ hình trong hình');
+          });
+          return true;
+        }
+        if (!document.pictureInPictureEnabled || !v.requestPictureInPicture) {
+          showToast('Trình duyệt hoặc video này không hỗ trợ hình trong hình');
+          return false;
+        }
+        v.requestPictureInPicture().then(function () {
+          showToast('Đã bật hình trong hình');
+        }).catch(function () {
+          showToast('TikTok không cho phép mở hình trong hình cho video này');
+        });
+        return true;
+      };
+
+      window.setPlaybackRate = function (rate: number) {
+        if (!Number.isFinite(rate) || rate < 0.25 || rate > 4) {
+          showToast('Tốc độ phát không hợp lệ');
+          return false;
+        }
+        window.__tiktoklytePlaybackRate = rate;
+        var videos = document.querySelectorAll<HTMLVideoElement>('video');
+        videos.forEach(function (video) {
+          try { video.playbackRate = rate; } catch (_) {}
+        });
+        if (videos.length === 0) {
+          showToast('Đã lưu tốc độ ' + rate.toFixed(1) + 'x cho video tiếp theo');
+        } else {
+          showToast('Tốc độ phát: ' + rate.toFixed(1) + 'x');
+        }
+        return true;
       };
 
       function triggerPngDownload(dataUrl: string): void {
@@ -1660,13 +1757,13 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        showToast('Frame captured');
+        showToast('Đã chụp khung hình');
       }
 
       window.captureFrame = function () {
         const v = activeVideo || document.querySelector<HTMLVideoElement>('video');
         if (!v || !v.videoWidth || !v.videoHeight) {
-          showToast('No video frame available');
+          showToast('Không có khung hình video khả dụng');
           return;
         }
         try {
@@ -1681,7 +1778,7 @@
           // CORS-tainted video element fallback: retry via temporary CORS-enabled clone at currentTime
           var src = v.currentSrc || v.src;
           if (!src || src.indexOf('blob:') === 0) {
-            showToast('Frame capture blocked by TikTok CORS');
+            showToast('TikTok CORS đã chặn thao tác chụp khung hình');
             return;
           }
           try {
@@ -1698,7 +1795,7 @@
               if (!done) {
                 done = true;
                 cleanup();
-                showToast('Frame capture blocked by TikTok CORS');
+                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
               }
             }, 3500);
             tmp.addEventListener('seeked', function () {
@@ -1714,7 +1811,7 @@
                 context.drawImage(tmp, 0, 0);
                 triggerPngDownload(c2.toDataURL('image/png'));
               } catch (_) {
-                showToast('Frame capture blocked by TikTok CORS');
+                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
               } finally {
                 cleanup();
               }
@@ -1727,12 +1824,12 @@
                 done = true;
                 clearTimeout(timer);
                 cleanup();
-                showToast('Frame capture blocked by TikTok CORS');
+                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
               }
             }, { once: true });
             tmp.src = src;
           } catch (_) {
-            showToast('Frame capture blocked by TikTok CORS');
+            showToast('TikTok CORS đã chặn thao tác chụp khung hình');
           }
         }
       };
@@ -1753,15 +1850,15 @@
         }
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(url).then(function () {
-            showToast('URL copied');
+            showToast('Đã sao chép URL');
           }, function () {
             fallbackCopy(function (ok) {
-              showToast(ok ? 'URL copied' : 'Copy blocked — select the address bar instead');
+              showToast(ok ? 'Đã sao chép URL' : 'Không thể sao chép — hãy chọn và sao chép URL trên thanh địa chỉ');
             });
           });
         } else {
           fallbackCopy(function (ok) {
-            showToast(ok ? 'URL copied' : 'Copy blocked — select the address bar instead');
+            showToast(ok ? 'Đã sao chép URL' : 'Không thể sao chép — hãy chọn và sao chép URL trên thanh địa chỉ');
           });
         }
       };
@@ -1892,9 +1989,7 @@
         const invoke = getInvoke();
         if (invoke) {
           invoke('open_external_url', { url: url }).catch(function () {
-            invoke('jump_to_external', { url: url }).catch(function () {
-              window.open(url, '_blank');
-            });
+            window.open(url, '_blank');
           });
         } else {
           window.open(url, '_blank');
@@ -1913,10 +2008,19 @@
         try {
           var u = new URL(href, window.location.href);
           var host = u.hostname.toLowerCase();
-          var isTikTok = host === 'tiktok.com' || host.endsWith('.tiktok.com');
+          var isTikTok = isTikTokHost(host);
           var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
             || host === 'tauri.localhost' || host === 'ipc.localhost' || host.endsWith('.localhost')
             || u.protocol === 'file:' || u.protocol === 'tauri:';
+
+          // Keep relationship links in this WebView without forcing a
+          // document navigation. TikTok owns these client-side routes; a
+          // location.assign() can be redirected back to the profile after
+          // the SPA hydrates. Let TikTok's router process the click normally.
+          var isRelationshipRoute = /^\/@[^/]+\/(?:followers|following)\/?$/i.test(u.pathname);
+          if (isTikTok && isRelationshipRoute && a.target.toLowerCase() === '_blank') {
+            a.target = '_self';
+          }
           if (!isTikTok && !isLocal && (u.protocol === 'http:' || u.protocol === 'https:')) {
             isExternal = true;
           }

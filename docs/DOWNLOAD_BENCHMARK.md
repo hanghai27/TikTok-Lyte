@@ -33,4 +33,4 @@ Optional environment variables:
 
 Use the exact same media URL, machine, network, referer, user-agent, and round count before and after a change. Run at least three rounds and compare the median MiB/s, not a single fastest run. Avoid comparing different CDN hosts or different media sizes.
 
-The benchmark measures direct download throughput only. It does not measure TikTok page inspection, FFmpeg muxing/transcoding, bundle concurrency, UI responsiveness, or peak memory. Those need separate workload-specific measurements. Do not claim a speed improvement unless repeated runs show a repeatable gain without regressions in file validation or download success.
+The benchmark measures direct MP4 download throughput only. It does not measure TikTok page inspection, bundle concurrency, UI responsiveness, or peak memory. Those need separate workload-specific measurements. Do not claim a speed improvement unless repeated runs show a repeatable gain without regressions in file validation or download success.

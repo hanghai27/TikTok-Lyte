@@ -6,7 +6,7 @@ use std::time::Instant;
 /// Manual network benchmark for the exact curl download helper used by the app.
 ///
 /// Example:
-/// TIKTOK_LYTE_BENCH_URL=https://... cargo test --manifest-path src-tauri/Cargo.toml --test download_benchmark -- --ignored --nocapture
+/// TIKTOK_LYTE_BENCH_URL=https://... cargo test --manifest-path src-tauri/Cargo.toml --features download-benchmark --test download_benchmark -- --ignored --nocapture
 #[test]
 #[ignore = "requires a reachable media URL; set TIKTOK_LYTE_BENCH_URL"]
 fn benchmark_direct_media_download() {

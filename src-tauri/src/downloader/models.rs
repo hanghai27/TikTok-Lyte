@@ -15,15 +15,24 @@ pub struct MediaFormat {
     #[serde(default)]
     pub codecs: String,
     pub ext: String,
+    #[serde(default)]
     pub requires_mux: bool,
     pub video_url: String,
+    #[serde(default)]
     pub audio_url: Option<String>,
     #[serde(default)]
     pub fallback_urls: Vec<String>,
 }
 
-#[allow(dead_code)]
-pub type VideoFormat = MediaFormat;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DashTrack {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub bandwidth: u64,
+    pub codecs: String,
+    pub is_audio: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -33,9 +42,6 @@ pub struct MediaItem {
     pub thumbnail_url: Option<String>,
     pub formats: Vec<MediaFormat>,
 }
-
-#[allow(dead_code)]
-pub type MediaItemSpec = MediaItem;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -52,8 +58,39 @@ pub struct InspectedPost {
     pub music_author: Option<String>,
     #[serde(default)]
     pub music_url: Option<String>,
+    #[serde(default)]
     pub ffmpeg_available: bool,
     pub items: Vec<MediaItem>,
+}
+
+impl InspectedPost {
+    /// Post with caller-supplied metadata; extractors populate media items afterwards.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn with_metadata(
+        video_id: String,
+        username: String,
+        display_name: String,
+        post_url: String,
+        created_at: String,
+        caption: String,
+        music_title: Option<String>,
+        music_author: Option<String>,
+        music_url: Option<String>,
+    ) -> Self {
+        Self {
+            video_id,
+            username,
+            display_name,
+            post_url,
+            created_at,
+            caption,
+            music_title,
+            music_author,
+            music_url,
+            ffmpeg_available: super::ffmpeg_available(),
+            items: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -80,16 +117,6 @@ pub struct DownloaderContext {
 }
 
 pub type PendingDownloadOpen = DownloaderContext;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DashTrack {
-    pub url: String,
-    pub width: u32,
-    pub height: u32,
-    pub bandwidth: u64,
-    pub codecs: String,
-    pub is_audio: bool,
-}
 
 #[derive(Default)]
 pub struct DownloaderProbeState {

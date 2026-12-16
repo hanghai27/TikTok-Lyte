@@ -1,6 +1,142 @@
 use super::*;
 
 #[test]
+fn mp4_header_accepts_ftyp_and_fragmented_mp4_boxes() {
+    assert!(is_valid_mp4_header(b"\0\0\0\x18stypmsdh"));
+    assert!(is_valid_download_video_header(b"\0\0\0\x18stypmsdh"));
+    assert!(is_valid_download_video_header(b"\0\0\0\x18ftypisom"));
+}
+
+#[test]
+fn parses_dash_video_and_audio_tracks_and_prefers_h264() {
+    let manifest = r#"<MPD><Period>
+      <AdaptationSet mimeType="video/mp4">
+        <Representation id="hevc" codecs="hvc1.1.6.L93.B0" width="2160" height="3840" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc.mp4</BaseURL></Representation>
+        <Representation id="avc" codecs="avc1.640028" width="1080" height="1920" bandwidth="2500000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc.mp4</BaseURL></Representation>
+      </AdaptationSet>
+      <AdaptationSet mimeType="audio/mp4">
+        <Representation id="aac" codecs="mp4a.40.2" bandwidth="128000"><BaseURL>https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a</BaseURL></Representation>
+      </AdaptationSet>
+    </Period></MPD>"#;
+
+    let (videos, audios) = parse_dash_manifest(manifest);
+    assert_eq!(videos.len(), 2);
+    assert_eq!(videos[0].codecs, "avc1.640028");
+    assert!(videos.iter().all(|track| !track.is_audio));
+    assert_eq!(audios.len(), 1);
+    assert!(audios[0].is_audio);
+    assert_eq!(audios[0].codecs, "mp4a.40.2");
+}
+
+#[test]
+fn video_formats_keep_dash_audio_attached_and_choose_avc_first() {
+    let manifest = r#"<MPD><Period>
+      <AdaptationSet mimeType="video/mp4">
+        <Representation codecs="hvc1" width="2160" height="3840" bandwidth="5000000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/hevc.mp4</BaseURL></Representation>
+        <Representation codecs="avc1.640028" width="1080" height="1920" bandwidth="2500000"><BaseURL>https://v16-webapp-prime.tiktok.com/dash/avc.mp4</BaseURL></Representation>
+      </AdaptationSet>
+      <AdaptationSet mimeType="audio/mp4">
+        <Representation codecs="mp4a.40.2" bandwidth="128000"><BaseURL>https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a</BaseURL></Representation>
+      </AdaptationSet>
+    </Period></MPD>"#;
+    let node = serde_json::json!({
+        "video": {
+            "width": 1080,
+            "height": 1920,
+            "bitrateInfo": [{
+                "CodecType": "h264",
+                "PlayAddr": "https://v16-webapp-prime.tiktok.com/progressive/clip.mp4"
+            }],
+            "video_dash_manifest": manifest
+        }
+    });
+
+    let item = extract_tiktok_video_item(&node, false).expect("video item");
+    // The progressive MP4 is self-contained and must not be mislabeled as
+    // DASH/mux-required merely because the manifest also exposes DASH audio.
+    assert_eq!(item.formats[0].codecs, "avc1");
+    assert!(!item.formats[0].requires_mux);
+    assert!(item.formats[0].audio_url.is_none());
+    let dash_format = item
+        .formats
+        .iter()
+        .find(|format| format.requires_mux)
+        .expect("DASH format");
+    assert_eq!(
+        dash_format.audio_url.as_deref(),
+        Some("https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a")
+    );
+}
+
+#[test]
+fn default_video_format_prefers_1080p_before_higher_resolution() {
+    let mut formats = vec![
+        MediaFormat {
+            id: "4k-h264".to_string(),
+            label: "2160p".to_string(),
+            width: 2160,
+            height: 3840,
+            bandwidth: 8_000_000,
+            codecs: "avc1".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/4k.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
+        MediaFormat {
+            id: "1080-hevc".to_string(),
+            label: "1080p".to_string(),
+            width: 1080,
+            height: 1920,
+            bandwidth: 4_000_000,
+            codecs: "hvc1".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/1080.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
+    ];
+    sort_and_annotate_video_formats(&mut formats, false);
+    assert_eq!(formats[0].id, "1080-hevc");
+}
+
+#[test]
+fn mp4_validation_does_not_require_ffmpeg_when_unavailable() {
+    let path = unique_temp_media_path("mp4-no-ffmpeg", "mp4");
+    fs::write(&path, b"\0\0\0\x18ftypisom").expect("write MP4 header");
+    validate_or_remove_mp4(&path, None).expect("header-valid MP4 should be saved without FFmpeg");
+    assert!(path.is_file());
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn validates_standalone_audio_headers_without_accepting_html() {
+    assert!(is_valid_m4a_header(b"\0\0\0\x18ftypM4A "));
+    assert!(is_valid_audio_header(b"ID3\x04\0\0"));
+    assert!(is_valid_audio_header(&[0xff, 0xf1, 0x50, 0x80]));
+    assert!(!is_valid_audio_header(b"<!doctype html><html>403</html>"));
+    assert!(!is_valid_m4a_header(b"ID3"));
+}
+
+fn extract_post_from_html(
+    html: &str,
+    hint: Option<&str>,
+    legacy_flag: bool,
+) -> Option<InspectedPost> {
+    extract_post_from_html_with_user(html, hint, None, legacy_flag)
+}
+
+fn extract_post_from_json_text(
+    raw: &str,
+    hint: Option<&str>,
+    legacy_flag: bool,
+) -> Option<InspectedPost> {
+    extract_post_from_json_text_with_user(raw, hint, None, legacy_flag)
+}
+
+#[test]
 fn parses_tiktok_video_photo_shortlink_and_rejects_foreign_hosts() {
     assert_eq!(
         video_id_from_url(
@@ -72,35 +208,6 @@ fn enforces_tiktok_host_boundaries_and_userinfo_bypass_protection() {
 }
 
 #[test]
-fn strips_mse_range_params_and_parses_dash_manifest() {
-    let stripped = strip_media_range_params(
-        "https://v16-webapp-prime.tiktok.com/v/clip.mp4?x-expires=999&amp;bytestart=0&amp;byteend=512000&range=0-100",
-    );
-    assert_eq!(
-        stripped,
-        "https://v16-webapp-prime.tiktok.com/v/clip.mp4?x-expires=999"
-    );
-
-    let xml = r#"<MPD><Period>
-      <AdaptationSet mimeType="video/mp4">
-        <Representation codecs="av01.0.08M.08" bandwidth="3800000" width="1080" height="1920"><BaseURL>https://v16-webapp-prime.tiktok.com/v/av1.mp4</BaseURL></Representation>
-        <Representation codecs="avc1.64002a" bandwidth="2200000" width="1080" height="1920"><BaseURL>https://v16-webapp-prime.tiktok.com/v/h264.mp4?bytestart=0&amp;byteend=99</BaseURL></Representation>
-      </AdaptationSet>
-      <AdaptationSet mimeType="audio/mp4">
-        <Representation codecs="opus" bandwidth="192000"><BaseURL>https://v16-webapp-prime.tiktok.com/v/a.opus</BaseURL></Representation>
-        <Representation codecs="mp4a.40.2" bandwidth="128000"><BaseURL>https://v16-webapp-prime.tiktok.com/v/a.m4a</BaseURL></Representation>
-      </AdaptationSet>
-    </Period></MPD>"#;
-    let (videos, audios) = parse_dash_manifest(xml);
-    assert_eq!(videos.len(), 2);
-    assert_eq!(
-        videos[0].url,
-        "https://v16-webapp-prime.tiktok.com/v/h264.mp4"
-    );
-    assert_eq!(audios[0].url, "https://v16-webapp-prime.tiktok.com/v/a.m4a");
-}
-
-#[test]
 fn extracts_universal_rehydration_video_sorting_h264_and_music() {
     let html = r#"<html><body><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{
       "__DEFAULT_SCOPE__": {
@@ -114,7 +221,7 @@ fn extracts_universal_rehydration_video_sorting_h264_and_music() {
               "music": {
                 "title": "Rainy Loop",
                 "authorName": "Lofi Artist",
-                "playUrl": "https://sf16-ies-music-va.tiktokcdn.com/obj/music/rain.mp3"
+                "playUrl": "https://sf16-ies-music-va.tiktokcdn.com/obj/music/rain-track"
               },
               "video": {
                 "width": 1080,
@@ -161,7 +268,6 @@ fn extracts_universal_rehydration_video_sorting_h264_and_music() {
         post.items[0].formats[0].fallback_urls,
         vec!["https://v19-webapp-prime.tiktok.com/v/h264_1080_mirror.mp4"]
     );
-    assert!(post.items[0].formats.iter().any(|f| f.ext == "gif"));
 }
 
 #[test]
@@ -241,6 +347,47 @@ fn oembed_and_merge_inspected_post_combine_sparse_http_and_rich_seed() {
 }
 
 #[test]
+fn media_cookie_is_attached_only_to_session_bound_tiktok_media_urls() {
+    let token = Some("tt_chain_token=browser-session-token");
+
+    // A direct CDN media URL is session-bound when the browser token exists.
+    assert!(should_attach_media_cookie(
+        "https://p16-sign-va.tiktokcdn.com/video.mp4?x-expires=123",
+        token
+    ));
+
+    // Both web and app API play mirrors explicitly mark session binding in the URL.
+    assert!(should_attach_media_cookie(
+        "https://www.tiktok.com/aweme/v1/play/?video_id=abc&tk=tt_chain_token",
+        token
+    ));
+    assert!(should_attach_media_cookie(
+        "https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/play/?video_id=abc&tk=tt_chain_token",
+        token
+    ));
+
+    // Unbound mirrors must be requested without cookies, even on TikTok-owned hosts.
+    assert!(!should_attach_media_cookie(
+        "https://www.tiktok.com/aweme/v1/play/?video_id=abc",
+        token
+    ));
+    assert!(!should_attach_media_cookie(
+        "https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/play/?video_id=abc",
+        token
+    ));
+
+    // Ordinary TikTok application pages never receive the media cookie.
+    assert!(!should_attach_media_cookie(
+        "https://www.tiktok.com/@creator/video/123",
+        token
+    ));
+    assert!(!should_attach_media_cookie(
+        "https://p16-sign-va.tiktokcdn.com/video.mp4?x-expires=123",
+        None
+    ));
+}
+
+#[test]
 fn authenticated_tiktok_curl_requests_do_not_follow_redirects() {
     // Custom Cookie headers supplied through curl config are forwarded by curl
     // across redirects. Authenticated TikTok requests must therefore fail closed.
@@ -287,61 +434,14 @@ fn sanitizes_windows_reserved_stems_and_escapes_curl_stdin_headers() {
 }
 
 #[test]
-fn validates_magic_bytes_rejects_html_and_detects_mp4_layout() {
+fn validates_mp4_and_image_headers_and_rejects_html() {
     assert!(looks_like_html_error(b"  <!DOCTYPE html><html>403</html>"));
-    assert!(!is_valid_download_video_header(
-        b"<html>denied</html>",
-        true
-    ));
-    assert!(is_valid_download_video_header(
-        b"\x00\x00\x00\x18ftypisom",
-        false
-    ));
-    assert!(!is_valid_download_video_header(
-        &[0x1a, 0x45, 0xdf, 0xa3, 0x9f],
-        false
-    ));
-    assert!(is_valid_download_video_header(
-        &[0x1a, 0x45, 0xdf, 0xa3, 0x9f],
-        true
-    ));
-
-    assert_eq!(
-        detect_image_format(b"\xFF\xD8\xFF\xE0\x00\x10JFIF").map(|f| f.kind),
-        Some(ImageFormatKind::Jpg)
-    );
-    assert_eq!(
-        detect_image_format(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0d").map(|f| f.kind),
-        Some(ImageFormatKind::Png)
-    );
-    assert_eq!(
-        detect_image_format(b"RIFF\x24\x00\x00\x00WEBPVP8L")
-            .map(|f| (f.kind, f.is_lossless_or_alpha)),
-        Some((ImageFormatKind::Webp, true))
-    );
-    assert_eq!(
-        detect_image_format(b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00mif1").map(|f| f.kind),
-        Some(ImageFormatKind::Avif)
-    );
-    assert_eq!(
-        detect_image_format(b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1").map(|f| f.kind),
-        Some(ImageFormatKind::Heic)
-    );
-    assert!(detect_image_format(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isom").is_none());
-    assert!(detect_image_format(b"<!doctype html>").is_none());
-
-    let fast = unique_temp_media_path("tt-layout-fast", "mp4");
-    let mut fast_bytes = Vec::new();
-    fast_bytes.extend_from_slice(&20u32.to_be_bytes());
-    fast_bytes.extend_from_slice(b"ftypisom\x00\x00\x02\x00isom");
-    fast_bytes.extend_from_slice(&8u32.to_be_bytes());
-    fast_bytes.extend_from_slice(b"moov");
-    fast_bytes.extend_from_slice(&8u32.to_be_bytes());
-    fast_bytes.extend_from_slice(b"mdat");
-    fs::write(&fast, &fast_bytes).unwrap();
-    let layout = inspect_mp4_layout(&fast);
-    let _ = fs::remove_file(&fast);
-    assert!(layout.is_mp4 && layout.is_faststart && !layout.is_fragmented);
+    assert!(!is_valid_download_video_header(b"<html>denied</html>"));
+    assert!(is_valid_download_video_header(b"\x00\x00\x00\x18ftypisom"));
+    assert!(!is_valid_download_video_header(&[0x1a, 0x45, 0xdf, 0xa3]));
+    assert!(is_valid_image_header(b"\xFF\xD8\xFF\xE0\x00\x10JFIF"));
+    assert!(is_valid_image_header(b"RIFF\x24\x00\x00\x00WEBPVP8L"));
+    assert!(!is_valid_image_header(b"<!doctype html>"));
 }
 
 #[test]
@@ -372,153 +472,192 @@ fn probe_state_and_cancel_guard_and_atomic_replace_work() {
 }
 
 #[test]
-fn ffmpeg_normalizes_video_extracts_m4a_exports_gif_and_converts_webp() {
-    let Some(ffmpeg) = find_ffmpeg_binary() else {
-        return;
-    };
-    let native = unique_temp_media_path("tt-native", "mp4");
-    let native_out = unique_temp_media_path("tt-native-out", "mp4");
-    let m4a_out = unique_temp_media_path("tt-audio", "m4a");
-    let gif_out = unique_temp_media_path("tt-anim", "gif");
+fn temporary_media_paths_share_generator_and_preserve_visibility() {
+    let guard = TempDirGuard::new("temp-path-generator");
+    let target = guard.0.join("target.mp4");
 
-    let mut c1 = Command::new(&ffmpeg);
-    apply_no_window(&mut c1);
-    let s1 = c1
-        .args([
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=blue:s=64x64:d=0.3",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:duration=0.3",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&native)
-        .status()
-        .expect("spawn ffmpeg");
-    assert!(s1.success());
+    let global = unique_temp_media_path("shared", "tmp");
+    let near = unique_temp_media_path_near(&target, "shared", "tmp");
+    let near_again = unique_temp_media_path_near(&target, "shared", "tmp");
 
-    normalize_video_mp4(&ffmpeg, &native, None, &native_out).expect("passthrough");
-    assert_eq!(fs::read(&native).unwrap(), fs::read(&native_out).unwrap());
+    assert!(global
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("ttnow-shared-"));
+    assert!(near
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with(".ttnow-shared-"));
+    assert_eq!(near.parent(), Some(guard.0.as_path()));
+    assert_ne!(near, near_again);
+}
 
-    extract_audio_aac_m4a_ffmpeg(&ffmpeg, &native, &m4a_out).expect("extract m4a");
-    let m4a_streams = probe_media_streams(&ffmpeg, &m4a_out);
-    assert!(m4a_streams.video_codec.is_empty());
-    assert_eq!(m4a_streams.audio_state, Mp4AudioState::Aac);
+struct TempDirGuard(PathBuf);
 
-    convert_mp4_to_gif_ffmpeg(&ffmpeg, &native, &gif_out).expect("export gif");
-    assert_eq!(
-        detect_image_format(&fs::read(&gif_out).unwrap()).map(|f| f.kind),
-        Some(ImageFormatKind::Gif)
-    );
+impl TempDirGuard {
+    fn new(tag: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            env::temp_dir().join(format!("ttlyte-alloc-{tag}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).expect("create temp test dir");
+        Self(dir)
+    }
+}
 
-    for p in [native, native_out, m4a_out, gif_out] {
-        let _ = fs::remove_file(p);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
 #[test]
-fn muxes_video_only_mp4_with_music_url_fallback() {
-    let formats = vec![MediaFormat {
-        id: "v-only".to_string(),
-        label: "720p MP4 HEVC".to_string(),
-        width: 720,
-        height: 1280,
-        bandwidth: 11_000,
-        codecs: "hvc1".to_string(),
-        ext: "mp4".to_string(),
-        requires_mux: false,
-        video_url: "https://example.invalid/video.mp4".to_string(),
-        audio_url: None,
-        fallback_urls: Vec::new(),
-    }];
-    let picked = select_fallback_audio(
-        &formats,
-        None,
-        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.mp3"),
-    );
-    assert_eq!(
-        picked.as_deref(),
-        Some("https://sf16-ies-music.tiktokcdn.com/obj/audio.mp3")
-    );
+fn allocate_unique_file_path_suffixes_and_overwrite_flag() {
+    let guard = TempDirGuard::new("suffix");
+    let dir = &guard.0;
 
-    let Some(ffmpeg) = find_ffmpeg_binary() else {
-        return;
-    };
-    let vid_only = unique_temp_media_path("tt-vidonly", "mp4");
-    let aud_only = unique_temp_media_path("tt-audonly", "m4a");
-    let muxed_out = unique_temp_media_path("tt-muxed", "mp4");
+    // Free name → base path, nothing exists yet.
+    let p =
+        storage::allocate_unique_file_path(dir, "clip", "mp4", false).expect("allocate free name");
+    assert_eq!(p.file_name().unwrap(), "clip.mp4");
+    assert!(!p.exists());
 
-    let mut cv = Command::new(&ffmpeg);
-    apply_no_window(&mut cv);
-    assert!(cv
-        .args([
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=64x64:d=0.3",
-            "-an",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&vid_only)
-        .status()
-        .expect("spawn ffmpeg video")
-        .success());
+    // Occupied base → -2 suffix.
+    fs::write(dir.join("clip.mp4"), b"x").unwrap();
+    let p =
+        storage::allocate_unique_file_path(dir, "clip", "mp4", false).expect("allocate -2 suffix");
+    assert_eq!(p.file_name().unwrap(), "clip-2.mp4");
+    assert!(!p.exists());
 
-    let mut ca = Command::new(&ffmpeg);
-    apply_no_window(&mut ca);
-    assert!(ca
-        .args([
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=520:duration=0.3",
-            "-vn",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-        ])
-        .arg(&aud_only)
-        .status()
-        .expect("spawn ffmpeg audio")
-        .success());
+    // allow_overwrite intentionally returns the existing base path.
+    let p =
+        storage::allocate_unique_file_path(dir, "clip", "mp4", true).expect("allocate overwrite");
+    assert_eq!(p.file_name().unwrap(), "clip.mp4");
+    assert!(p.exists());
+}
 
-    let pre = probe_media_streams(&ffmpeg, &vid_only);
-    assert_eq!(pre.audio_state, Mp4AudioState::Missing);
-
-    let warn = normalize_video_mp4_with_streams(
-        &ffmpeg,
-        &vid_only,
-        Some(&aud_only),
-        &muxed_out,
-        Some(&pre),
-    )
-    .expect("mux fallback audio");
-    assert!(warn.is_none());
-
-    let out_streams = probe_media_streams(&ffmpeg, &muxed_out);
-    assert_eq!(out_streams.video_codec, "h264");
-    assert_eq!(out_streams.audio_state, Mp4AudioState::Aac);
-
-    for p in [vid_only, aud_only, muxed_out] {
-        let _ = fs::remove_file(p);
+#[test]
+fn allocate_unique_file_path_timestamp_fallback_after_numeric_exhaustion() {
+    let guard = TempDirGuard::new("ts-fallback");
+    let dir = &guard.0;
+    let ts = 1_700_000_000_000u64;
+    fs::write(dir.join("full.mp4"), b"x").unwrap();
+    for n in 2..1000u32 {
+        fs::write(dir.join(format!("full-{n}.mp4")), b"x").unwrap();
     }
+    let p = storage::allocate_unique_file_path_with_ts(dir, "full", "mp4", false, ts)
+        .expect("timestamp fallback");
+    assert_eq!(
+        p.file_name().unwrap().to_string_lossy(),
+        format!("full-{ts}.mp4")
+    );
+    assert!(!p.exists());
+}
+
+#[test]
+fn allocate_unique_file_path_errors_when_every_candidate_exists() {
+    let guard = TempDirGuard::new("exhausted");
+    let dir = &guard.0;
+    let ts = 1_700_000_000_000u64;
+    fs::write(dir.join("full.mp4"), b"x").unwrap();
+    for n in 2..1000u32 {
+        fs::write(dir.join(format!("full-{n}.mp4")), b"x").unwrap();
+    }
+    for k in 0..1000u32 {
+        let suffix = if k == 0 {
+            format!("{ts}")
+        } else {
+            format!("{ts}-{k}")
+        };
+        fs::write(dir.join(format!("full-{suffix}.mp4")), b"x").unwrap();
+    }
+    let res = storage::allocate_unique_file_path_with_ts(dir, "full", "mp4", false, ts);
+    assert!(res.is_err());
+}
+
+// ---------------------------------------------------------------------------
+// pick_richer_inspected_post — video_id identity gate before merging
+// ---------------------------------------------------------------------------
+
+fn inspected_post_stub(video_id: &str) -> InspectedPost {
+    InspectedPost::with_metadata(
+        video_id.to_string(),
+        "http_user".to_string(),
+        "Http User".to_string(),
+        "https://www.tiktok.com/".to_string(),
+        String::new(),
+        String::new(),
+        None,
+        None,
+        None,
+    )
+}
+
+fn media_item_stub() -> MediaItem {
+    MediaItem {
+        index: 0,
+        kind: "video".to_string(),
+        thumbnail_url: None,
+        formats: vec![MediaFormat {
+            id: "v0".to_string(),
+            label: "720p".to_string(),
+            width: 720,
+            height: 1280,
+            bandwidth: 1_000_000,
+            codecs: String::new(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/v/clip.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        }],
+    }
+}
+
+#[test]
+fn pick_richer_inspected_post_rejects_merge_when_exactly_one_id_empty() {
+    // HTTP side has an ID, seed does not → cannot prove same post → no merge.
+    let http = inspected_post_stub("111");
+    let mut seed = inspected_post_stub("");
+    seed.username = "seed_user".to_string();
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http.clone(), seed);
+    assert_eq!(picked.video_id, "111");
+    assert_eq!(picked.username, "http_user");
+    assert!(picked.items.is_empty());
+
+    // Symmetric: HTTP side empty, seed has an ID → still no merge.
+    let http = inspected_post_stub("");
+    let mut seed = inspected_post_stub("222");
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http.clone(), seed);
+    assert!(picked.video_id.is_empty());
+    assert!(picked.items.is_empty());
+}
+
+#[test]
+fn pick_richer_inspected_post_rejects_merge_when_ids_differ() {
+    let http = inspected_post_stub("111");
+    let mut seed = inspected_post_stub("222");
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http.clone(), seed);
+    assert_eq!(picked.video_id, "111");
+    assert!(picked.items.is_empty());
+}
+
+#[test]
+fn pick_richer_inspected_post_merges_when_both_ids_empty() {
+    // Seed is scraped from the same page being inspected, so two empty IDs
+    // still allow the merge (richer seed supplies the media items).
+    let http = inspected_post_stub("");
+    let mut seed = inspected_post_stub("");
+    seed.username = "seed_user".to_string();
+    seed.items = vec![media_item_stub()];
+    let picked = pick_richer_inspected_post(http, seed);
+    assert_eq!(picked.items.len(), 1);
+    assert_eq!(picked.username, "seed_user");
 }

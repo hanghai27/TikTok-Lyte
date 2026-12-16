@@ -797,7 +797,7 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
                     label,
                     WebviewUrl::External(url.clone()),
                 )
-                .title("TikTok-Lyte — Sign in")
+                .title("TikTok-Lyte — Đăng nhập")
                 .inner_size(w.max(500.0), h.max(600.0))
                 .center()
                 .background_color(Color(13, 14, 21, 255))
@@ -1001,7 +1001,7 @@ pub(crate) fn open_downloader_window_internal(
         DOWNLOADER_WINDOW_LABEL,
         WebviewUrl::App("downloader.html".into()),
     )
-    .title("TikTok-Lyte Downloader")
+    .title("TikTok-Lyte — Trình tải xuống")
     .inner_size(DOWNLOADER_WINDOW_WIDTH, DOWNLOADER_WINDOW_HEIGHT)
     .min_inner_size(DOWNLOADER_MIN_WIDTH, DOWNLOADER_MIN_HEIGHT)
     .resizable(true)
@@ -1011,16 +1011,17 @@ pub(crate) fn open_downloader_window_internal(
     .data_directory(downloader_data_dir)
     .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
     .build()
-    .map_err(|e| format!("Failed to build TikTok-Lyte Downloader window: {e}"))?;
+    .map_err(|e| format!("Failed to build TikTok-Lyte — Trình tải xuống window: {e}"))?;
 
     let Some(dl_win) = app.get_webview_window(DOWNLOADER_WINDOW_LABEL) else {
         return Err(
-            "TikTok-Lyte Downloader window failed to initialize (missing after build).".to_string(),
+            "TikTok-Lyte — Trình tải xuống window failed to initialize (missing after build)."
+                .to_string(),
         );
     };
     #[cfg(windows)]
     dl_win.hwnd().map_err(|e| {
-        format!("TikTok-Lyte Downloader window has no native HWND after build: {e}")
+        format!("TikTok-Lyte — Trình tải xuống window has no native HWND after build: {e}")
     })?;
 
     fit_window_to_work_area_on_monitor(
@@ -1073,14 +1074,16 @@ async fn inspect_tiktok_post(
     url: String,
     seed_payload_json: Option<String>,
 ) -> Result<downloader::InspectedPost, String> {
-    downloader::inspect_tiktok_post_http(
+    let mut post = downloader::inspect_tiktok_post_http(
         &app,
         &probe_state,
         MAIN_WINDOW_LABEL,
         url,
         seed_payload_json,
     )
-    .await
+    .await?;
+    post.ffmpeg_available = downloader::find_ffmpeg_binary_with_app(&app).is_some();
+    Ok(post)
 }
 
 #[tauri::command]
@@ -1094,32 +1097,84 @@ async fn save_caption_file(
     downloader::save_caption_file(&app, post, custom_caption, subfolder, file_stem).await
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn download_post_selection(
     app: AppHandle,
+    probe_state: tauri::State<'_, downloader::DownloaderProbeState>,
     post: downloader::InspectedPost,
     item_index: usize,
     format_id: Option<String>,
     mode: String,
     custom_caption: Option<String>,
+    user_agent: Option<String>,
 ) -> Result<downloader::DownloadOutcome, String> {
     let cookie_header = downloader::tiktok_auth_cookies(&app, MAIN_WINDOW_LABEL);
-    downloader::download_post_selection(
+    let post_url = post.post_url.clone();
+    let first_attempt = downloader::download_post_selection(
         &app,
         post,
         item_index,
-        format_id,
-        mode,
-        custom_caption,
-        cookie_header,
+        format_id.clone(),
+        mode.clone(),
+        custom_caption.clone(),
+        cookie_header.clone(),
+        user_agent.clone(),
         Some(DOWNLOADER_WINDOW_LABEL),
     )
-    .await
+    .await;
+
+    match first_attempt {
+        Ok(outcome) => Ok(outcome),
+        Err(first_error)
+            if first_error.contains("403")
+                || first_error.to_ascii_lowercase().contains("forbidden") =>
+        {
+            // TikTok media URLs are signed and short-lived. Re-inspect the
+            // canonical post once to obtain fresh CDN URLs before giving up.
+            let refreshed_post = downloader::refresh_tiktok_post_http(
+                &app,
+                &probe_state,
+                MAIN_WINDOW_LABEL,
+                post_url,
+            )
+            .await
+            .map_err(|refresh_error| {
+                format!(
+                    "{first_error}\n\nKhông thể lấy URL CDN mới khi phân tích lại bài đăng: {refresh_error}"
+                )
+            })?;
+
+            // TikTok may rotate tt_chain_token while the refreshed page/API
+            // request is running. Re-read the WebView cookie jar immediately
+            // before the second CDN request.
+            let refreshed_cookie_header =
+                downloader::tiktok_auth_cookies(&app, MAIN_WINDOW_LABEL).or(cookie_header);
+            downloader::download_post_selection(
+                &app,
+                refreshed_post,
+                item_index,
+                format_id,
+                mode,
+                custom_caption,
+                refreshed_cookie_header,
+                user_agent,
+                Some(DOWNLOADER_WINDOW_LABEL),
+            )
+            .await
+            .map_err(|retry_error| {
+                format!(
+                    "Tải lại sau khi làm mới URL CDN vẫn thất bại. Lần đầu: {first_error}. Lần thử lại: {retry_error}"
+                )
+            })
+        }
+        Err(error) => Err(error),
+    }
 }
 
 // ---- TikTok-Lyte additions: settings, sync, updater ------------------------
 // Media downloading is handled exclusively by downloader.rs (curl-based,
-// ffmpeg post-processing, HLS/image support) — no parallel download path.
+// direct MP4 and original-image support) — no parallel download path.
 
 #[tauri::command]
 fn settings_get(state: tauri::State<settings::SettingsState>) -> serde_json::Value {
@@ -1137,25 +1192,65 @@ fn settings_set(
     Ok(result)
 }
 
-fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+fn settings_data_directory<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
+    let base = app.path().app_local_data_dir()?;
+    let dir = base.join("settings-profile");
+    fs::create_dir_all(&dir).map_err(|error| {
+        tauri::Error::Io(std::io::Error::other(format!(
+            "Failed to create Settings WebView profile '{}': {error}",
+            dir.display()
+        )))
+    })?;
+    Ok(dir)
+}
+
+pub(crate) fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        // Reload on every open so a failed/stale Settings document cannot leave
+        // the user with a permanently blank window.
+        let _ = window.eval("window.location.reload();");
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("TikTok-Lyte — Settings")
-        .inner_size(460.0, 560.0)
-        .resizable(true)
-        .min_inner_size(400.0, 400.0)
-        .center()
-        .build()?;
+
+    let profile = settings_data_directory(app).map_err(|e| e.to_string())?;
+    // Match the downloader window lifecycle: build hidden on Windows, verify
+    // the native window exists, then show + focus.
+    let settings_visible_now = cfg!(target_os = "linux");
+    let _built_settings_win =
+        WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+            .title("TikTok-Lyte — Cài đặt")
+            .inner_size(460.0, 560.0)
+            .min_inner_size(400.0, 400.0)
+            .resizable(true)
+            .center()
+            .visible(settings_visible_now)
+            .background_color(Color(18, 18, 18, 255))
+            .data_directory(profile)
+            .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
+            .build()
+            .map_err(|e| format!("Failed to build Settings window: {e}"))?;
+
+    let Some(settings_win) = app.get_webview_window("settings") else {
+        return Err("Không thể khởi tạo cửa sổ cài đặt (không tìm thấy sau khi tạo).".to_string());
+    };
+    #[cfg(windows)]
+    settings_win
+        .hwnd()
+        .map_err(|e| format!("Settings window has no native HWND after build: {e}"))?;
+
+    if !settings_visible_now {
+        let _ = settings_win.show();
+    }
+    let _ = settings_win.set_focus();
     Ok(())
 }
 
 #[tauri::command]
-fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
-    open_settings_window(&app).map_err(|e| e.to_string())
+async fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
+    open_settings_window(&app)
 }
 
 #[tauri::command]
@@ -1284,7 +1379,6 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
-            commands::auth::jump_to_external,
             commands::auth::open_external_url,
             open_downloads_folder,
             open_downloader_window,

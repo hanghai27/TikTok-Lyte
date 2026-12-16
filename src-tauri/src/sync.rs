@@ -61,13 +61,24 @@ fn settings_map(app: &AppHandle) -> serde_json::Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// Merge `patch` into the settings map and persist it (quiet — no side effects).
-fn settings_patch(app: &AppHandle, patch: serde_json::Map<String, Value>) {
-    if let Ok(mut map) = app.state::<SettingsState>().0.lock() {
-        for (k, v) in patch {
-            map.insert(k, v);
-        }
-        let _ = crate::settings::save_settings(app, &map);
+/// Persist a settings update before publishing it to the in-memory state.
+fn settings_patch(app: &AppHandle, patch: serde_json::Map<String, Value>) -> Result<(), String> {
+    let settings = app.state::<SettingsState>();
+    let mut map = settings.0.lock().map_err(|_| "settings lock poisoned")?;
+    let mut next = map.clone();
+    next.extend(patch);
+    crate::settings::save_settings(app, &next)?;
+    *map = next;
+    Ok(())
+}
+
+fn try_acquire_sync_slot(busy: &Mutex<bool>) -> bool {
+    let mut busy = busy.lock().unwrap_or_else(|error| error.into_inner());
+    if *busy {
+        false
+    } else {
+        *busy = true;
+        true
     }
 }
 
@@ -118,15 +129,14 @@ pub async fn sync_check(app: AppHandle, manual: bool) -> Result<Value, String> {
         return Ok(json!({ "state": "disabled" }));
     }
     if manifest_url.is_empty() {
-        return Ok(json!({ "state": "error", "message": "No manifest URL configured." }));
+        return Ok(json!({ "state": "error", "message": "Chưa cấu hình URL tệp manifest." }));
     }
 
     {
         let state = app.state::<SyncState>();
-        if state.busy.lock().map(|b| *b).unwrap_or(false) {
-            return Ok(json!({ "state": "busy", "message": "Sync already running." }));
+        if !try_acquire_sync_slot(&state.busy) {
+            return Ok(json!({ "state": "busy", "message": "Đang có tiến trình đồng bộ." }));
         }
-        *state.busy.lock().unwrap_or_else(|e| e.into_inner()) = true;
     }
     let _busy_guard = BusyGuard(app.clone());
 
@@ -158,23 +168,23 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
         Err(e) => {
             return json!({
                 "state": "error",
-                "message": if e.is_timeout() { "Sync timed out.".into() } else { e.to_string() }
+                "message": if e.is_timeout() { "Đồng bộ quá thời gian chờ.".into() } else { e.to_string() }
             })
         }
     };
 
     if response.status().as_u16() == 304 {
-        return json!({ "state": "current", "message": "Sync manifest unchanged." });
+        return json!({ "state": "current", "message": "Tệp manifest đồng bộ không thay đổi." });
     }
     if !response.status().is_success() {
-        return json!({ "state": "error", "message": format!("Manifest HTTP {}", response.status()) });
+        return json!({ "state": "error", "message": format!("Lỗi HTTP từ manifest: {}", response.status()) });
     }
 
-    if let Some(tag) = response.headers().get("etag").and_then(|v| v.to_str().ok()) {
-        if let Ok(mut e) = state.etag.lock() {
-            *e = Some(tag.to_string());
-        }
-    }
+    let response_etag = response
+        .headers()
+        .get("etag")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
 
     let body = match response.text().await {
         Ok(t) => t,
@@ -182,9 +192,19 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
     };
     let manifest: Manifest = match serde_json::from_str(&body) {
         Ok(m) => m,
-        Err(e) => return json!({ "state": "error", "message": format!("Bad manifest: {e}") }),
+        Err(e) => {
+            return json!({ "state": "error", "message": format!("Tệp manifest không hợp lệ: {e}") })
+        }
     };
-    apply_manifest(app, manifest).await
+    let result = apply_manifest(app, manifest).await;
+    if result.get("state").and_then(Value::as_str) != Some("error") {
+        if let Some(tag) = response_etag {
+            if let Ok(mut etag) = state.etag.lock() {
+                *etag = Some(tag);
+            }
+        }
+    }
+    result
 }
 
 async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
@@ -195,30 +215,32 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
     if let Some(min_shell) = &manifest.min_shell {
         if semver_gt(min_shell, env!("CARGO_PKG_VERSION")) {
             let msg = format!(
-                "TikTok Lyte {min_shell}+ required by the current site build. Update the app."
+                "Phiên bản TikTok-Lyte {min_shell}+ được yêu cầu cho bản dựng trang hiện tại. Vui lòng cập nhật ứng dụng."
             );
             return json!({ "state": "outdated", "message": msg });
         }
     }
 
     if epoch <= previous {
-        return json!({ "state": "current", "message": "Already synced with the latest manifest." });
+        return json!({ "state": "current", "message": "Đã đồng bộ với manifest mới nhất." });
     }
 
     let mut patch = serde_json::Map::new();
     patch.insert("syncEpoch".into(), json!(epoch));
-    settings_patch(app, patch);
-
-    if manifest.purge_service_workers.unwrap_or(false) {
-        reload_tabs(app);
+    if let Err(error) = settings_patch(app, patch) {
+        return json!({
+            "state": "error",
+            "message": format!("Không thể lưu trạng thái đồng bộ: {error}")
+        });
     }
-    if manifest.reload.unwrap_or(true) {
+
+    if manifest.purge_service_workers.unwrap_or(false) || manifest.reload.unwrap_or(true) {
         reload_tabs(app);
     }
 
     let message = manifest
         .message
-        .unwrap_or_else(|| format!("Synced TikTok build {epoch}."));
+        .unwrap_or_else(|| format!("Đã đồng bộ bản dựng TikTok {epoch}."));
     let _ = app.emit(
         "sync-result",
         json!({ "state": "updated", "message": message, "epoch": epoch }),
@@ -259,7 +281,7 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
         .trim_end_matches('/')
         .to_string();
     if feed.is_empty() {
-        return Ok(json!({ "state": "disabled", "message": "No update feed configured." }));
+        return Ok(json!({ "state": "disabled", "message": "Chưa cấu hình nguồn cập nhật." }));
     }
 
     let yml_url = if feed.ends_with(".yml") || feed.ends_with(".yaml") {
@@ -289,7 +311,7 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
         })
         .unwrap_or_default();
     if remote_version.is_empty() {
-        return Ok(json!({ "state": "error", "message": "Could not parse latest.yml" }));
+        return Ok(json!({ "state": "error", "message": "Không thể đọc tệp latest.yml" }));
     }
 
     if semver_gt(&remote_version, env!("CARGO_PKG_VERSION")) {
@@ -298,7 +320,7 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
             "version": remote_version,
             "current": env!("CARGO_PKG_VERSION"),
             "feedUrl": feed,
-            "message": format!("Update to v{remote_version} available — download from the feed."),
+            "message": format!("Đã có phiên bản v{remote_version} — hãy tải xuống từ nguồn cập nhật."),
         });
         let _ = app.emit("update-available", &result);
         Ok(result)
@@ -307,7 +329,37 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
             "state": "latest",
             "version": remote_version,
             "current": env!("CARGO_PKG_VERSION"),
-            "message": format!("Up to date (v{}).", env!("CARGO_PKG_VERSION")),
+            "message": format!("Bạn đang sử dụng phiên bản mới nhất (v{}).", env!("CARGO_PKG_VERSION")),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    #[test]
+    fn sync_slot_is_acquired_by_only_one_concurrent_caller() {
+        let busy = Arc::new(Mutex::new(false));
+        let barrier = Arc::new(Barrier::new(12));
+        let workers = (0..12)
+            .map(|_| {
+                let busy = Arc::clone(&busy);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    try_acquire_sync_slot(&busy)
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let acquired = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("sync worker"))
+            .filter(|acquired| *acquired)
+            .count();
+        assert_eq!(acquired, 1);
     }
 }

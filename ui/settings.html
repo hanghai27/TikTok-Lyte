@@ -1,47 +1,31 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c0e15">
   <title>TikTok-Lyte — Settings</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #121212; color: #eee;
-      font: 14px/1.5 system-ui, -apple-system, sans-serif; }
-    #app { max-width: 520px; margin: 0 auto; padding: 28px 20px 40px; }
-    h1 { font-size: 20px; margin: 0 0 2px; }
-    h2 { font-size: 13px; color: #aaa; text-transform: uppercase;
-      letter-spacing: .05em; margin: 22px 0 4px; border-top: 1px solid #2a2a2a; padding-top: 16px; }
-    .subtitle { color: #999; margin: 0 0 20px; font-size: 13px; }
-    .form { display: flex; flex-direction: column; gap: 14px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .row-label { font-weight: 500; }
-    .row input[type="checkbox"] { width: 18px; height: 18px; accent-color: #fe2c55; }
-    .field { display: flex; flex-direction: column; gap: 6px; }
-    .field-label { font-size: 12px; color: #aaa; text-transform: uppercase; letter-spacing: .04em; }
-    .field-hint { font-size: 11px; color: #777; }
-    input[type="text"], input[type="number"], select {
-      background: #1e1e1e; color: #eee; border: 1px solid #333;
-      border-radius: 8px; padding: 8px 10px; font: inherit; outline: none; width: 100%;
-    }
-    input:focus, select:focus { border-color: #fe2c55; }
-    button {
-      background: #fe2c55; color: #fff; border: none; border-radius: 8px;
-      padding: 10px 22px; font: 600 14px/1 system-ui, sans-serif; cursor: pointer;
-    }
-    button.ghost { background: #2a2a2a; padding: 8px 14px; font-weight: 500; }
-    button:disabled { opacity: .6; cursor: wait; }
-    .status { margin-top: 10px; font-size: 12px; color: #8f8; min-height: 16px; }
-  </style>
+  <link rel="stylesheet" href="./css/settings.css">
 </head>
 <body>
-  <div id="app">
-    <h1>TikTok-Lyte</h1>
-    <p class="subtitle">Settings</p>
-    <div class="form" id="form"></div>
-    <button id="save" style="margin-top:18px">Save</button>
-    <div class="status" id="status"></div>
-  </div>
+  <main class="settings-shell">
+    <header class="settings-header">
+      <img class="brand-mark" src="./assets/brand.svg" alt="">
+      <div>
+        <p class="eyebrow">Cá nhân hóa không gian làm việc</p>
+        <h1>Cài đặt TikTok-Lyte</h1>
+        <p class="subtitle">Tùy chỉnh giao diện, cách ứng dụng hoạt động và cập nhật phiên bản mới.</p>
+      </div>
+    </header>
+    <section class="settings-card" aria-label="Tùy chọn ứng dụng">
+      <div class="form" id="form"></div>
+      <footer class="settings-footer">
+        <div class="status" id="status" role="status" aria-live="polite"></div>
+        <button id="save" type="button">Lưu thay đổi</button>
+      </footer>
+    </section>
+  </main>
   <script type="module" src="/src/settings.ts"></script>
 </body>
 </html>

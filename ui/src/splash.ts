@@ -1,16 +1,14 @@
-// Splash/bootstrap page — TypeScript. Shows the animated splash while warming
-// the connection to TikTok, then redirects into the feed.
-
+// Splash/bootstrap page. The main TikTok WebView uses the full window.
 const statusText = document.getElementById("status-text");
 const retryBtn = document.getElementById("retry-btn") as HTMLButtonElement | null;
 const taglineText = document.getElementById("tagline-text");
 
 const CAPTIONS = [
-  "Bringing the beat to your desktop",
-  "Infinite scroll, zero clutter",
-  "Ready for your daily dose of dopamine?",
-  "Fast, lightweight & powered by Rust",
-  "Experience TikTok at peak performance",
+  "Mang âm nhạc đến màn hình máy tính của bạn",
+  "Lướt vô tận, giao diện gọn gàng",
+  "Sẵn sàng cho trải nghiệm giải trí mỗi ngày?",
+  "Nhanh, nhẹ và vận hành bởi Rust",
+  "Trải nghiệm TikTok với hiệu suất tối ưu",
 ];
 
 let captionIdx = 0;
@@ -41,35 +39,28 @@ function launch(): void {
     window.clearTimeout(swapTimer);
     swapTimer = null;
   }
-  window.removeEventListener("online", launch);
+  window.removeEventListener("online", onOnline);
   onlineListenerAdded = false;
-  if (statusText) statusText.textContent = "Redirecting to TikTok...";
-  // `location.replace` keeps the splash out of session history so Back never
-  // lands on a page that immediately re-redirects.
-  window.setTimeout(() => {
-    window.location.replace("https://www.tiktok.com/");
-  }, 350);
+  if (statusText) statusText.textContent = "Đang chuyển đến TikTok...";
+  window.setTimeout(() => window.location.replace("https://www.tiktok.com/"), 350);
 }
 
-function checkOnlineAndRedirect(): void {
-  if (isOnline()) {
-    launch();
+function prepareAndLaunch(): void {
+  if (!isOnline()) {
+    if (statusText) statusText.textContent = "Không phát hiện kết nối Internet.";
+    if (retryBtn) retryBtn.style.display = "inline-block";
+    if (!onlineListenerAdded) {
+      onlineListenerAdded = true;
+      window.addEventListener("online", onOnline);
+    }
     return;
   }
-  if (statusText) statusText.textContent = "No internet connection detected.";
-  if (retryBtn) retryBtn.style.display = "inline-block";
-  if (!onlineListenerAdded) {
-    onlineListenerAdded = true;
-    window.addEventListener("online", launch);
-  }
+  launch();
 }
 
-if (retryBtn) {
-  retryBtn.addEventListener("click", () => {
-    if (launched) return;
-    if (statusText) statusText.textContent = "Checking connection...";
-    checkOnlineAndRedirect();
-  });
+function onOnline(): void {
+  prepareAndLaunch();
 }
 
-checkOnlineAndRedirect();
+if (retryBtn) retryBtn.addEventListener("click", prepareAndLaunch);
+prepareAndLaunch();

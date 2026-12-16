@@ -1,67 +1,113 @@
 use super::*;
 
-pub fn unique_temp_media_path(tag: &str, ext: &str) -> PathBuf {
+/// Build a collision-resistant temporary path in the supplied directory.
+/// The near-target variant uses a hidden filename so atomic renames stay on the
+/// same filesystem without exposing intermediate files in normal directory views.
+fn unique_temp_media_path_in(dir: PathBuf, tag: &str, ext: &str, hidden: bool) -> PathBuf {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
+        .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    env::temp_dir().join(format!("ttnow-{tag}-{ts}-{seq}.{ext}"))
+    let sequence = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let prefix = if hidden { ".ttnow" } else { "ttnow" };
+    dir.join(format!("{prefix}-{tag}-{ts}-{sequence}.{ext}"))
+}
+
+pub fn unique_temp_media_path(tag: &str, ext: &str) -> PathBuf {
+    unique_temp_media_path_in(env::temp_dir(), tag, ext, false)
 }
 
 pub fn unique_temp_media_path_near(target: &Path, tag: &str, ext: &str) -> PathBuf {
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = target
         .parent()
-        .filter(|p| !p.as_os_str().is_empty())
+        .filter(|parent| !parent.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(env::temp_dir);
-    dir.join(format!(".ttnow-{tag}-{ts}-{seq}.{ext}"))
+    unique_temp_media_path_in(dir, tag, ext, true)
+}
+
+/// Write bytes to a unique temporary file beside the destination.
+/// A failed write removes the partial file before returning the error.
+pub(super) fn write_bytes_to_temp_near(
+    target: &Path,
+    tag: &str,
+    ext: &str,
+    data: &[u8],
+) -> Result<PathBuf, String> {
+    let temp_path = unique_temp_media_path_near(target, tag, ext);
+    if let Err(error) = fs::write(&temp_path, data) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error.to_string());
+    }
+    Ok(temp_path)
 }
 
 pub fn replace_file_atomically(temp_path: &Path, target_path: &Path) -> Result<(), String> {
     if fs::rename(temp_path, target_path).is_ok() {
         return Ok(());
     }
+
+    let target_exists = match fs::symlink_metadata(target_path) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            return Err(format!(
+                "Không thể kiểm tra tệp đích trước khi thay thế: {error}"
+            ));
+        }
+    };
+
     let backup = unique_temp_media_path_near(target_path, "bak", "tmp");
-    let had_backup = target_path.exists() && fs::rename(target_path, &backup).is_ok();
-    let res = match fs::rename(temp_path, target_path) {
+    if target_exists {
+        fs::rename(target_path, &backup).map_err(|error| {
+            format!("Không thể sao lưu tệp đích; giữ nguyên tệp hiện tại và hủy thay thế: {error}")
+        })?;
+    }
+
+    let replace_result = match fs::rename(temp_path, target_path) {
         Ok(()) => Ok(()),
-        Err(rename_err) => match fs::copy(temp_path, target_path) {
+        Err(rename_error) => match fs::copy(temp_path, target_path) {
             Ok(_) => Ok(()),
-            Err(copy_err) => Err(format!(
-                "Failed to replace destination file ({rename_err}; {copy_err})"
+            Err(copy_error) => Err(format!(
+                "Không thể thay thế tệp đích ({rename_error}; {copy_error})"
             )),
         },
     };
+
     let _ = fs::remove_file(temp_path);
-    if res.is_ok() {
-        if had_backup {
-            let _ = fs::remove_file(&backup);
+    match replace_result {
+        Ok(()) => {
+            if target_exists {
+                let _ = fs::remove_file(&backup);
+            }
+            Ok(())
         }
-    } else if had_backup {
-        let _ = fs::rename(&backup, target_path);
+        Err(replace_error) => {
+            // Remove only the partial replacement. The original is already
+            // preserved at the backup path whenever a destination existed.
+            let cleanup_error = fs::remove_file(target_path).err();
+            if target_exists {
+                match fs::rename(&backup, target_path) {
+                    Ok(()) => Err(replace_error),
+                    Err(restore_error) => Err(format!(
+                        "{replace_error}. Không thể khôi phục bản sao lưu tại {}: {restore_error}",
+                        backup.display()
+                    )),
+                }
+            } else if let Some(cleanup_error) = cleanup_error {
+                Err(format!(
+                    "{replace_error}. Không thể dọn tệp thay thế chưa hoàn chỉnh: {cleanup_error}"
+                ))
+            } else {
+                Err(replace_error)
+            }
+        }
     }
-    res
 }
 
 pub(super) fn media_extension(media_type: &str) -> &'static str {
     if media_type.eq_ignore_ascii_case("video") {
         "mp4"
-    } else if media_type.eq_ignore_ascii_case("gif") {
-        "gif"
-    } else if media_type.eq_ignore_ascii_case("audio")
-        || media_type.eq_ignore_ascii_case("audio-m4a")
-        || media_type.eq_ignore_ascii_case("m4a")
-    {
-        "m4a"
-    } else if media_type.eq_ignore_ascii_case("mp3") || media_type.eq_ignore_ascii_case("audio-mp3")
-    {
-        "mp3"
     } else if media_type.eq_ignore_ascii_case("text")
         || media_type.eq_ignore_ascii_case("caption")
         || media_type.eq_ignore_ascii_case("txt")
@@ -89,6 +135,67 @@ pub fn open_downloads_folder(app: &AppHandle) -> Result<(), String> {
     open::that(&dir).map_err(|e| e.to_string())
 }
 
+/// Pick a non-existing `stem.ext` path inside `dir`, suffixing `-2`, `-3`, …
+/// until a free name is found. When every numeric suffix up to 999 is taken,
+/// falls back to a millisecond-timestamp suffix so the result never points at
+/// an existing file (unless `allow_overwrite` is set, which intentionally
+/// returns the base path even when it exists).
+pub(super) fn allocate_unique_file_path(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    allow_overwrite: bool,
+) -> Result<PathBuf, String> {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    allocate_unique_file_path_with_ts(dir, stem, ext, allow_overwrite, ts)
+}
+
+pub(super) fn allocate_unique_file_path_with_ts(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    allow_overwrite: bool,
+    ts: u64,
+) -> Result<PathBuf, String> {
+    let clean_ext = ext.trim_start_matches('.');
+    let mut candidate = dir.join(format!("{stem}.{clean_ext}"));
+    if allow_overwrite || !candidate.exists() {
+        return Ok(candidate);
+    }
+    let mut n = 2u32;
+    while candidate.exists() && n < 1000 {
+        candidate = dir.join(format!("{stem}-{n}.{clean_ext}"));
+        n += 1;
+    }
+    if !candidate.exists() {
+        return Ok(candidate);
+    }
+    // All -2..-999 suffixes are taken: fall back to a timestamp suffix and
+    // keep probing so we never hand back a path that already exists.
+    let mut k = 0u32;
+    loop {
+        let suffix = if k == 0 {
+            format!("{ts}")
+        } else {
+            format!("{ts}-{k}")
+        };
+        candidate = dir.join(format!("{stem}-{suffix}.{clean_ext}"));
+        if !candidate.exists() || k >= 999 {
+            break;
+        }
+        k += 1;
+    }
+    if candidate.exists() {
+        return Err(format!(
+            "Could not allocate a unique file name for {stem}.{clean_ext}."
+        ));
+    }
+    Ok(candidate)
+}
+
 pub(super) fn target_path_in_downloads(
     app: &AppHandle,
     ext: &str,
@@ -114,335 +221,358 @@ pub(super) fn target_path_in_downloads(
                 .unwrap_or(0);
             format!("TikTok-Lyte-{ts}")
         });
-    let clean_ext = ext.trim_start_matches('.');
-    let mut candidate = dir.join(format!("{stem}.{clean_ext}"));
-    if !allow_overwrite && candidate.exists() {
-        let mut n = 2u32;
-        while candidate.exists() && n < 1000 {
-            candidate = dir.join(format!("{stem}-{n}.{clean_ext}"));
-            n += 1;
-        }
-    }
-    Ok(candidate)
+    allocate_unique_file_path(&dir, &stem, ext, allow_overwrite)
 }
 
-pub(super) fn validate_or_remove_video_input(path: &Path, allow_webm: bool) -> Result<(), String> {
+/// Validate a temporary media file and remove it whenever reading or validation fails.
+fn validate_file_header_or_remove(
+    path: &Path,
+    valid: impl FnOnce(&[u8]) -> bool,
+    message: &str,
+) -> Result<(), String> {
     let head = read_file_head(path, 64).inspect_err(|_| {
         let _ = fs::remove_file(path);
     })?;
-    if !is_valid_download_video_header(&head, allow_webm) {
+    if valid(&head) {
+        return Ok(());
+    }
+    let _ = fs::remove_file(path);
+    Err(message.to_string())
+}
+
+pub(super) fn validate_or_remove_video_input(path: &Path) -> Result<(), String> {
+    validate_file_header_or_remove(
+        path,
+        is_valid_download_video_header,
+        "TikTok returned an invalid MP4 stream or HTML error page.",
+    )
+}
+
+pub(super) fn validate_or_remove_mp4(path: &Path, ffmpeg: Option<&Path>) -> Result<(), String> {
+    // Always reject HTML/error payloads and malformed MP4 headers. FFmpeg is
+    // an optional deep validator, never a prerequisite for saving progressive MP4.
+    validate_or_remove_video_input(path)?;
+    let Some(ffmpeg) = ffmpeg else {
+        return Ok(());
+    };
+    if !ffmpeg_has_video_stream(ffmpeg, path) {
         let _ = fs::remove_file(path);
         return Err(
-            "TikTok returned an invalid video stream (media fragment or HTML error page)."
+            "MP4 tải về không có video track hợp lệ (0:v:0); nguồn có thể là DASH audio-only."
                 .to_string(),
         );
     }
     Ok(())
 }
 
-pub(super) fn validate_or_remove_mp4(path: &Path) -> Result<(), String> {
-    validate_or_remove_video_input(path, false)
-}
-
 pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {
-    let head = read_file_head(path, 64).inspect_err(|_| {
-        let _ = fs::remove_file(path);
-    })?;
-    if !is_valid_image_header(&head) {
-        let _ = fs::remove_file(path);
-        return Err(
-            "TikTok returned a non-image response (expired link or HTML error page).".to_string(),
-        );
-    }
-    Ok(())
+    validate_file_header_or_remove(
+        path,
+        is_valid_image_header,
+        "TikTok returned a non-image response (expired link or HTML error page).",
+    )
 }
 
 pub(super) fn collect_item_fallback_candidates(
     item: &MediaItem,
     primary_url: &str,
-) -> Vec<(String, Option<String>)> {
-    let mut list = Vec::new();
-    for fmt in &item.formats {
-        if fmt.ext == "gif" {
+    ffmpeg_available: bool,
+) -> Vec<String> {
+    let mut urls = Vec::new();
+    for format in &item.formats {
+        // Never fall back from a progressive MP4 to a video-only DASH stream
+        // when no local FFmpeg exists to mux its separate audio track.
+        if format.requires_mux && !ffmpeg_available {
             continue;
         }
-        if fmt.video_url != primary_url {
-            list.push((fmt.video_url.clone(), fmt.audio_url.clone()));
+        if format.video_url != primary_url && !urls.contains(&format.video_url) {
+            urls.push(format.video_url.clone());
         }
-        for fb in &fmt.fallback_urls {
-            if fb != primary_url && !list.iter().any(|(u, _)| u == fb) {
-                list.push((fb.clone(), fmt.audio_url.clone()));
+        for url in &format.fallback_urls {
+            if url != primary_url && !urls.contains(url) {
+                urls.push(url.clone());
             }
         }
     }
-    list
+    urls
 }
 
-pub(super) fn select_fallback_audio(
-    formats: &[MediaFormat],
-    chosen_audio: Option<&str>,
+/// If TikTok supplied a separate music.playUrl and the MP4 has no audio,
+/// mux that stream into the MP4 using lossless stream copy. A mux failure does
+/// not discard the original video download.
+fn mux_missing_video_audio(
+    video_path: &Path,
     music_url: Option<&str>,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+    ffmpeg_override: Option<&Path>,
 ) -> Option<String> {
-    formats
-        .iter()
-        .filter_map(|f| f.audio_url.as_deref())
-        .chain(music_url)
-        .map(str::trim)
-        .find(|fb| !fb.is_empty() && chosen_audio != Some(*fb))
-        .map(str::to_string)
+    let music_url = music_url.filter(|url| is_tiktok_media_url(url))?;
+    let Some(ffmpeg) = ffmpeg_override
+        .map(Path::to_path_buf)
+        .or_else(find_ffmpeg_binary)
+    else {
+        return Some(
+            "Không tìm thấy FFmpeg để ghép DASH audio vào MP4; video track được giữ riêng."
+                .to_string(),
+        );
+    };
+    if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
+        return None;
+    }
+
+    let temp_audio = unique_temp_media_path_near(video_path, "music", "audio");
+    if let Err(error) = curl_download_file(music_url, referer, ua, cookie_header, &temp_audio) {
+        let _ = fs::remove_file(&temp_audio);
+        return Some(format!("Không thể tải luồng nhạc để ghép vào MP4: {error}"));
+    }
+    let head = read_file_head(&temp_audio, 64).unwrap_or_default();
+    if !is_valid_audio_header(&head) {
+        let _ = fs::remove_file(&temp_audio);
+        return Some("TikTok trả về luồng nhạc không hợp lệ; video gốc vẫn được giữ.".to_string());
+    }
+
+    let temp_mp4 = unique_temp_media_path_near(video_path, "muxed", "mp4");
+    let result = mux_video_audio_ffmpeg(&ffmpeg, video_path, &temp_audio, &temp_mp4)
+        .and_then(|_| replace_file_atomically(&temp_mp4, video_path));
+    let _ = fs::remove_file(&temp_audio);
+    let _ = fs::remove_file(&temp_mp4);
+    result
+        .err()
+        .map(|error| format!("Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"))
+}
+
+/// Save a standalone TikTok music stream directly when it is already M4A.
+/// Other supported audio containers are remuxed to M4A with stream copy. If
+/// music.playUrl is unavailable or fails, extract AAC from the selected MP4.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fetch_audio_only_to_path(
+    video_url: Option<&str>,
+    dash_audio_url: Option<&str>,
+    music_url: Option<&str>,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+    target_path: &Path,
+    ffmpeg_override: Option<&Path>,
+) -> Result<(), String> {
+    let mut direct_errors = Vec::new();
+    let mut tried_urls = Vec::new();
+    for url in [music_url, dash_audio_url].into_iter().flatten() {
+        if !is_tiktok_media_url(url) || tried_urls.contains(&url) {
+            continue;
+        }
+        tried_urls.push(url);
+        let temp_audio = unique_temp_media_path_near(target_path, "music-source", "audio");
+        match curl_download_file(url, referer, ua, cookie_header, &temp_audio) {
+            Ok(_) => {
+                let head = read_file_head(&temp_audio, 64).unwrap_or_default();
+                if is_valid_m4a_header(&head) {
+                    let is_audio_only = ffmpeg_override
+                        .map(Path::to_path_buf)
+                        .or_else(find_ffmpeg_binary)
+                        .map_or(true, |ffmpeg| {
+                            ffmpeg_has_aac_audio_stream(&ffmpeg, &temp_audio)
+                                && !ffmpeg_has_video_stream(&ffmpeg, &temp_audio)
+                        });
+                    if is_audio_only && replace_file_atomically(&temp_audio, target_path).is_ok() {
+                        return Ok(());
+                    }
+                }
+                if is_valid_audio_header(&head) {
+                    if let Some(ffmpeg) = ffmpeg_override
+                        .map(Path::to_path_buf)
+                        .or_else(find_ffmpeg_binary)
+                    {
+                        match extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_audio, target_path) {
+                            Ok(()) => {
+                                let output_head =
+                                    read_file_head(target_path, 64).unwrap_or_default();
+                                if is_valid_m4a_header(&output_head)
+                                    && ffmpeg_has_aac_audio_stream(&ffmpeg, target_path)
+                                    && !ffmpeg_has_video_stream(&ffmpeg, target_path)
+                                {
+                                    let _ = fs::remove_file(&temp_audio);
+                                    return Ok(());
+                                }
+                                direct_errors.push(
+                                    "FFmpeg chạy xong nhưng đầu ra không phải M4A hợp lệ."
+                                        .to_string(),
+                                );
+                            }
+                            Err(error) => direct_errors.push(error),
+                        }
+                    } else {
+                        direct_errors.push(
+                            "Không tìm thấy FFmpeg để đóng gói luồng audio thành M4A.".to_string(),
+                        );
+                    }
+                } else {
+                    direct_errors.push(format!("Nguồn audio {url} trả về dữ liệu không hợp lệ."));
+                }
+            }
+            Err(error) => direct_errors.push(format!("Không tải được nguồn audio {url}: {error}")),
+        }
+        let _ = fs::remove_file(&temp_audio);
+    }
+
+    let video_url = video_url
+        .filter(|url| is_tiktok_media_url(url))
+        .ok_or_else(|| {
+            let detail = if direct_errors.is_empty() {
+                String::new()
+            } else {
+                format!(" Chi tiết nguồn audio: {}", direct_errors.join(" | "))
+            };
+            format!("Không có music.playUrl hoặc luồng MP4 hợp lệ để trích xuất.{detail}")
+        })?;
+    let ffmpeg = ffmpeg_override
+        .map(Path::to_path_buf)
+        .or_else(find_ffmpeg_binary)
+        .ok_or_else(|| {
+            let detail = if direct_errors.is_empty() {
+                String::new()
+            } else {
+                format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+            };
+            format!("Không tìm thấy FFmpeg để trích xuất M4A.{detail}")
+        })?;
+    let temp_video = unique_temp_media_path_near(target_path, "audio-video", "mp4");
+    let download_result = curl_download_file(video_url, referer, ua, cookie_header, &temp_video);
+    if let Err(error) = download_result {
+        let _ = fs::remove_file(&temp_video);
+        let detail = if direct_errors.is_empty() {
+            String::new()
+        } else {
+            format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+        };
+        return Err(format!("{error}{detail}"));
+    }
+    let validation = validate_or_remove_mp4(&temp_video, Some(&ffmpeg));
+    if let Err(error) = validation {
+        let _ = fs::remove_file(&temp_video);
+        let detail = if direct_errors.is_empty() {
+            String::new()
+        } else {
+            format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+        };
+        return Err(format!("{error}{detail}"));
+    }
+    let extraction = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_video, target_path);
+    let _ = fs::remove_file(&temp_video);
+    if let Err(error) = extraction {
+        let detail = if direct_errors.is_empty() {
+            String::new()
+        } else {
+            format!(" Lỗi nguồn audio: {}", direct_errors.join(" | "))
+        };
+        return Err(format!("{error}{detail}"));
+    }
+    let head = read_file_head(target_path, 64).unwrap_or_default();
+    if !is_valid_m4a_header(&head)
+        || !ffmpeg_has_aac_audio_stream(&ffmpeg, target_path)
+        || ffmpeg_has_video_stream(&ffmpeg, target_path)
+    {
+        let _ = fs::remove_file(target_path);
+        return Err("FFmpeg không tạo được tệp M4A chỉ chứa track AAC hợp lệ.".to_string());
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_media_to_path(
     url: &str,
     media_type: &str,
-    target_ext: &str,
-    audio_url: Option<&str>,
+    _target_ext: &str,
     fallback_audio_url: Option<&str>,
     referer: &str,
     ua: &str,
     cookie_header: Option<&str>,
     target_path: &Path,
+    ffmpeg_override: Option<&Path>,
 ) -> Result<(PathBuf, Option<String>), String> {
-    let clean_audio = audio_url.map(str::trim).filter(|s| is_tiktok_media_url(s));
-    let clean_fallback = fallback_audio_url
-        .map(str::trim)
-        .filter(|s| is_tiktok_media_url(s));
-
-    if media_type.eq_ignore_ascii_case("gif") || target_ext.eq_ignore_ascii_case("gif") {
-        let ffmpeg = find_ffmpeg_binary()
-            .ok_or_else(|| "FFmpeg is required to export Animated GIF (.gif) files.".to_string())?;
-        let temp_v = unique_temp_media_path("gif-src", "bin");
-        if url.contains(".m3u8") {
-            download_hls_to_mp4_ffmpeg(&ffmpeg, url, &temp_v)?;
-        } else if let Err(err) = curl_download_file(url, referer, ua, cookie_header, &temp_v) {
-            let _ = fs::remove_file(&temp_v);
-            return Err(err);
-        }
-        validate_or_remove_video_input(&temp_v, true)?;
-        let res = convert_mp4_to_gif_ffmpeg(&ffmpeg, &temp_v, target_path);
-        let _ = fs::remove_file(&temp_v);
-        res?;
-        return Ok((target_path.to_path_buf(), None));
+    if !is_tiktok_media_url(url) {
+        return Err("URL media không thuộc CDN TikTok hợp lệ.".into());
     }
 
     if media_type.eq_ignore_ascii_case("video") {
-        let ffmpeg = find_ffmpeg_binary();
-        if url.contains(".m3u8") {
-            let ff = ffmpeg
-                .ok_or_else(|| "FFmpeg is required to download HLS video streams.".to_string())?;
-            download_hls_to_mp4_ffmpeg(&ff, url, target_path)?;
-            validate_or_remove_mp4(target_path)?;
-            return Ok((target_path.to_path_buf(), None));
+        if url.to_ascii_lowercase().contains(".m3u8") {
+            return Err("Nguồn này là HLS; chỉ hỗ trợ tải video MP4 trực tiếp.".into());
         }
-        if let Some(a_url) = clean_audio {
-            if let Some(ref ff) = ffmpeg {
-                let temp_v = unique_temp_media_path("video", "bin");
-                let temp_a = unique_temp_media_path("audio", "bin");
-                curl_download_file(url, referer, ua, cookie_header, &temp_v)?;
-                validate_or_remove_video_input(&temp_v, true)?;
-                let audio_ok = curl_download_file(a_url, referer, ua, cookie_header, &temp_a);
-                let mux_ok = if audio_ok.is_ok() {
-                    mux_video_audio_ffmpeg(ff, &temp_v, &temp_a, target_path)
-                } else {
-                    Err("Audio stream download failed".to_string())
-                };
-                let _ = fs::remove_file(&temp_a);
-                if mux_ok.is_ok() {
-                    let _ = fs::remove_file(&temp_v);
-                    validate_or_remove_mp4(target_path)?;
-                    return Ok((target_path.to_path_buf(), None));
-                }
-                let mut temp_fb: Option<PathBuf> = None;
-                if let Some(fb_url) = clean_fallback.filter(|fb| *fb != a_url) {
-                    let candidate = unique_temp_media_path("fallback-audio", "bin");
-                    if curl_download_file(fb_url, referer, ua, cookie_header, &candidate).is_ok() {
-                        temp_fb = Some(candidate);
-                    } else {
-                        let _ = fs::remove_file(&candidate);
-                    }
-                }
-                let norm_res = normalize_video_mp4(ff, &temp_v, temp_fb.as_deref(), target_path);
-                let _ = fs::remove_file(&temp_v);
-                if let Some(ref p) = temp_fb {
-                    let _ = fs::remove_file(p);
-                }
-                let warn = norm_res?;
-                validate_or_remove_mp4(target_path)?;
-                return Ok((
-                    target_path.to_path_buf(),
-                    warn.map(|_| {
-                        "Saved .mp4 video stream only; DASH audio muxing failed.".to_string()
-                    }),
-                ));
-            }
-            curl_download_file(url, referer, ua, cookie_header, target_path)?;
-            validate_or_remove_mp4(target_path)?;
-            return Ok((
-                target_path.to_path_buf(),
-                Some(
-                    "Saved .mp4 video stream only; install ffmpeg to combine DASH audio."
-                        .to_string(),
-                ),
-            ));
-        }
-
-        if let Some(ref ff) = ffmpeg {
-            let temp_v = unique_temp_media_path("video", "bin");
-            if let Err(err) = curl_download_file(url, referer, ua, cookie_header, &temp_v) {
-                let _ = fs::remove_file(&temp_v);
-                return Err(err);
-            }
-            validate_or_remove_video_input(&temp_v, true)?;
-            let mut temp_fb: Option<PathBuf> = None;
-            let preprobed = if let Some(fb_url) = clean_fallback {
-                let streams = probe_media_streams(ff, &temp_v);
-                if streams.audio_state == Mp4AudioState::Missing {
-                    let candidate = unique_temp_media_path("fallback-audio", "bin");
-                    if curl_download_file(fb_url, referer, ua, cookie_header, &candidate).is_ok() {
-                        temp_fb = Some(candidate);
-                    } else {
-                        let _ = fs::remove_file(&candidate);
-                    }
-                }
-                Some(streams)
-            } else {
-                None
-            };
-            let ensure_res = normalize_video_mp4_with_streams(
-                ff,
-                &temp_v,
-                temp_fb.as_deref(),
-                target_path,
-                preprobed.as_ref(),
-            );
-            let _ = fs::remove_file(&temp_v);
-            if let Some(ref p) = temp_fb {
-                let _ = fs::remove_file(p);
-            }
-            let warn = ensure_res?;
-            validate_or_remove_mp4(target_path)?;
-            return Ok((target_path.to_path_buf(), warn));
-        }
-
         curl_download_file(url, referer, ua, cookie_header, target_path)?;
-        validate_or_remove_mp4(target_path)?;
-        return Ok((target_path.to_path_buf(), None));
+        validate_or_remove_mp4(target_path, ffmpeg_override)?;
+        let warning = mux_missing_video_audio(
+            target_path,
+            fallback_audio_url,
+            referer,
+            ua,
+            cookie_header,
+            ffmpeg_override,
+        );
+        return Ok((target_path.to_path_buf(), warning));
     }
 
     if media_type.eq_ignore_ascii_case("image") {
-        let temp_img = unique_temp_media_path_near(target_path, "imgdl", "tmp");
-        if let Err(err) = curl_download_file(url, referer, ua, cookie_header, &temp_img) {
-            let _ = fs::remove_file(&temp_img);
-            return Err(err);
+        let temp = unique_temp_media_path_near(target_path, "imgdl", "tmp");
+        if let Err(error) = curl_download_file(url, referer, ua, cookie_header, &temp) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
         }
-        validate_or_remove_image(&temp_img)?;
-        let res = normalize_image_file(find_ffmpeg_binary().as_deref(), &temp_img, target_path);
-        let _ = fs::remove_file(&temp_img);
-        let final_path = res?;
-        return Ok((final_path, None));
+        validate_or_remove_image(&temp)?;
+        replace_file_atomically(&temp, target_path)?;
+        return Ok((target_path.to_path_buf(), None));
     }
 
-    curl_download_file(url, referer, ua, cookie_header, target_path)?;
-    Ok((target_path.to_path_buf(), None))
+    Err("Loại nội dung không được hỗ trợ.".into())
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_media_with_fallbacks(
     primary_url: &str,
-    fallback_candidates: &[(String, Option<String>)],
+    fallbacks: &[String],
     media_type: &str,
     target_ext: &str,
-    audio_url: Option<&str>,
     fallback_audio_url: Option<&str>,
     referer: &str,
     ua: &str,
     cookie_header: Option<&str>,
     target_path: &Path,
+    ffmpeg_override: Option<&Path>,
 ) -> Result<(PathBuf, Option<String>), String> {
-    let primary = fetch_media_to_path(
-        primary_url,
-        media_type,
-        target_ext,
-        audio_url,
-        fallback_audio_url,
-        referer,
-        ua,
-        cookie_header,
-        target_path,
-    );
-    if primary.is_ok() {
-        return primary;
-    }
-    for (alt_url, alt_audio) in fallback_candidates {
-        let _ = fs::remove_file(target_path);
-        let alt_fb_audio = alt_audio.as_deref().or(fallback_audio_url);
-        if let Ok(outcome) = fetch_media_to_path(
-            alt_url,
+    let ext = target_path
+        .extension()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "tmp".to_string());
+    let mut first_error = None;
+
+    for url in std::iter::once(primary_url).chain(fallbacks.iter().map(String::as_str)) {
+        let candidate = unique_temp_media_path_near(target_path, "candidate", &ext);
+        match fetch_media_to_path(
+            url,
             media_type,
             target_ext,
-            alt_audio.as_deref(),
-            alt_fb_audio,
+            fallback_audio_url,
             referer,
             ua,
             cookie_header,
-            target_path,
+            &candidate,
+            ffmpeg_override,
         ) {
-            return Ok(outcome);
-        }
-    }
-    primary
-}
-
-pub(super) fn fetch_audio_only_to_path(
-    video_url: Option<&str>,
-    audio_url: Option<&str>,
-    music_url: Option<&str>,
-    referer: &str,
-    ua: &str,
-    cookie_header: Option<&str>,
-    target_path: &Path,
-) -> Result<(), String> {
-    let ffmpeg = find_ffmpeg_binary()
-        .ok_or_else(|| "FFmpeg is required to extract Audio Only (.m4a) files.".to_string())?;
-
-    for candidate in [audio_url, music_url].into_iter().flatten() {
-        let clean = candidate.trim();
-        if !is_tiktok_media_url(clean) {
-            continue;
-        }
-        let temp_a = unique_temp_media_path("audio-src", "bin");
-        if curl_download_file(clean, referer, ua, cookie_header, &temp_a).is_ok() {
-            let ext_res = extract_audio_aac_m4a_ffmpeg(&ffmpeg, &temp_a, target_path);
-            let _ = fs::remove_file(&temp_a);
-            if ext_res.is_ok() {
-                validate_or_remove_mp4(target_path)?;
-                return Ok(());
+            Ok((path, warning)) => {
+                if let Err(error) = replace_file_atomically(&path, target_path) {
+                    let _ = fs::remove_file(path);
+                    first_error.get_or_insert(error);
+                    continue;
+                }
+                return Ok((target_path.to_path_buf(), warning));
             }
-        } else {
-            let _ = fs::remove_file(&temp_a);
+            Err(error) => {
+                let _ = fs::remove_file(&candidate);
+                first_error.get_or_insert(error);
+            }
         }
     }
 
-    let Some(v_url) = video_url.map(str::trim).filter(|s| is_safe_http_url(s)) else {
-        return Err("No downloadable audio or video source found for .m4a extraction.".to_string());
-    };
-    let temp_v = unique_temp_media_path("audio-vid", "bin");
-    if v_url.contains(".m3u8") {
-        download_hls_to_mp4_ffmpeg(&ffmpeg, v_url, &temp_v)?;
-    } else {
-        curl_download_file(v_url, referer, ua, cookie_header, &temp_v)?;
-    }
-    validate_or_remove_video_input(&temp_v, true)?;
-    let streams = probe_media_streams(&ffmpeg, &temp_v);
-    if streams.audio_state == Mp4AudioState::Missing {
-        let _ = fs::remove_file(&temp_v);
-        return Err("This TikTok video stream has no audio track to extract.".to_string());
-    }
-    let res =
-        extract_audio_aac_m4a_ffmpeg_with_streams(&ffmpeg, &temp_v, target_path, Some(&streams));
-    let _ = fs::remove_file(&temp_v);
-    res?;
-    validate_or_remove_mp4(target_path)?;
-    Ok(())
+    Err(first_error.unwrap_or_else(|| "Không có nguồn tải xuống khả dụng.".into()))
 }

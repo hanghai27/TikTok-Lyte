@@ -12,8 +12,7 @@ Not affiliated with, endorsed by, or sponsored by TikTok Ltd. or ByteDance Ltd.
   to the app automatically on reload.
 - **Lyte Glass-Cyber HUD** — a single floating pill (bottom-right) that detects the video
   currently playing in the viewport and opens the native downloader. `Ctrl+Shift+D` works too.
-- **Native downloader window** — quality/format selection, image posts, HLS/DASH → MP4 via a
-  bundled ffmpeg, caption + metadata sidecar files, saved to `Downloads/TikTok-Lyte/`.
+- **Native downloader window** — original-resolution MP4, M4A audio (direct `music.playUrl` when available, otherwise FFmpeg AAC stream-copy), photo carousels (`JPG`/`WEBP`/`PNG`/`AVIF`/`HEIC`), and full-post bundles with `caption.txt` + `metadata.json` in `Downloads/TikTok-Lyte/`. Animated GIF export is intentionally not supported.
 - **Ad & tracker filtering** — same-origin feed JSON scrubbing, sponsored-card DOM sweep,
   cosmetic CSS hiding. Toggleable in Settings.
 - **System tray** — show/hide, always-on-top, feed shortcuts (For You / Following / Explore /
@@ -37,14 +36,18 @@ cargo build --manifest-path src-tauri/Cargo.toml   # debug binary
 ```
 
 Requires Node 20+, Rust stable, and the Tauri v2 system prerequisites for your OS
-(WebView2 on Windows is preinstalled on Windows 10/11).
+(WebView2 on Windows is preinstalled on Windows 10/11). Windows installers and the portable ZIP
+bundle FFmpeg; on macOS/Linux, install FFmpeg on `PATH`. A standalone M4A `music.playUrl` can
+be saved directly when TikTok provides one.
 
 ## Release
 
 Releases are built by `.github/workflows/release.yml` on `v*.*.*` tags (or manual dispatch).
-The workflow produces a NSIS `-setup.exe`, an MSI, a portable `.exe`, and `checksums.txt`
-(SHA-256 for every artifact), then publishes them to GitHub Releases. ffmpeg is bundled as a
-Tauri resource so downloads work out of the box.
+The workflow produces a NSIS `-setup.exe`, an MSI, a standalone portable `.exe`, a portable ZIP
+(with `resources/ffmpeg.exe`), and `checksums.txt` (SHA-256 for every artifact). Windows installers
+bundle FFmpeg; the bare portable `.exe` needs FFmpeg beside it or on `PATH`. macOS/Linux users
+install FFmpeg on `PATH`. FFmpeg is launched by the Rust backend, so no broad Tauri shell-plugin
+permission is required.
 
 Local packaging: `npm run tauri:build`.
 
@@ -60,15 +63,17 @@ ui/
     tools.ts             TikTok-page probe, item cache and React-fiber extraction
     global.d.ts          Typed contracts for browser globals and the Tauri bridge
     downloader.ts        Native downloader page and UI workflow
+  assets/brand.svg       Shared app mark used by the local windows
+  css/                   Splash and Settings window styles
 src-tauri/
   src/lib.rs             Window lifecycle, navigation policy and IPC registration
+  icons/                 PNG and ICO app icons
   src/downloader.rs      Stable public facade and re-exports for downloader operations
   src/downloader/
     models.rs            Shared downloader data types
     urls.rs              URL parsing and TikTok host validation
     inspect.rs           Page payload and media inspection
     transport.rs         HTTP/curl process lifecycle and transfer progress
-    ffmpeg.rs            FFmpeg probing and media conversion
     metadata.rs          Caption and metadata sidecars
     auth.rs              Authenticated request support
     storage.rs           Download paths and atomic file operations
@@ -104,7 +109,7 @@ TikTok website changes cannot be guaranteed to self-repair automatically. Keep t
 - Non-HTTP(S) schemes (`file:`, `javascript:`, custom) can never navigate inside the webview.
 - `settings_set` accepts a fixed key whitelist with per-key validation — the tiktok.com origin
   cannot plant arbitrary config.
-- Local pages ship a strict CSP; ffmpeg/media URLs are validated against TikTok CDN allowlists
+- Local pages ship a strict CSP; media URLs are validated against TikTok CDN allowlists
   before any shell command runs.
 - No telemetry. Diagnostics are opt-in (`diag!` logs in debug builds only).
 

@@ -9,15 +9,15 @@ declare global {
     bandwidth: number;
     codecs: string;
     ext: string;
-    requiresMux: boolean;
+    requiresMux?: boolean;
     videoUrl: string;
-    audioUrl: string | null;
+    audioUrl?: string | null;
     fallbackUrls: string[];
   }
 
   interface TikTokLyteMediaItem {
     index: number;
-    kind: "video" | "image" | "gif" | string;
+    kind: "video" | "image" | string;
     thumbnailUrl: string | null;
     formats: TikTokLyteMediaFormat[];
   }
@@ -60,6 +60,13 @@ declare global {
 
   type TikTokLyteUnlisten = () => void;
 
+  interface TiktokLyteTools {
+    openDownloader?: (initialUrl: string | null, targetMedia: Element | null, stage: Element | null) => Promise<boolean> | boolean;
+    probePostForDownloader?: (requestId: string, targetUrl: string, forceRefresh?: boolean) => Promise<boolean>;
+  }
+
+  // All webview/page globals are declared in one interface to avoid
+  // fragmented Window augmentation across frontend entry points.
   interface Window {
     __TAURI__?: {
       core?: {
@@ -76,14 +83,9 @@ declare global {
       };
     };
     __tiktoklyteLoadDownloaderContext?: () => Promise<void>;
-  }
-  interface TiktokLyteTools {
-    openDownloader?: (initialUrl: string | null, targetMedia: Element | null, stage: Element | null) => Promise<boolean> | boolean;
-    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
-  }
+    __tiktoklyteInjectEntryInstalled?: boolean;
 
-  interface Window {
-    // TikTok's page-owned state is undocumented and changes independently of this app.
+    // TikTok's page-owned state is undocumented and changes independently.
     __UNIVERSAL_DATA_FOR_REHYDRATION__?: unknown;
     SIGI_STATE?: unknown;
     __INITIAL_STATE__?: unknown;
@@ -96,7 +98,7 @@ declare global {
     __tiktoklyteEngineStarted?: boolean;
     __tiktoklyte_is_dm: () => boolean;
     __tiktoklyteTools?: TiktokLyteTools;
-    probePostForDownloader?: (requestId: string, targetUrl: string) => Promise<boolean>;
+    probePostForDownloader?: (requestId: string, targetUrl: string, forceRefresh?: boolean) => Promise<boolean>;
     __tiktoklyteActiveVideo: () => HTMLVideoElement | null;
     __tiktoklyteStartupTick: () => void;
     __tiktoklyteEnsureForegroundAudio: () => string;
@@ -106,15 +108,17 @@ declare global {
     __tiktoklyte_open: (url: string) => void;
     __tiktoklyte_typing: boolean;
     autoScrollEnabled: boolean;
+    __tiktoklytePlaybackRate: number;
     _toastTimeout: number;
     showToast: (message: string) => void;
-    toggleAutoScroll: () => void;
+    toggleAutoScroll: () => boolean;
     scrollFeedBy: (deltaY: number) => void;
     pauseAllVideos: () => void;
-    togglePlayPause: () => void;
-    toggleMute: () => void;
-    seekBy: (delta: number) => void;
-    togglePip: () => void;
+    togglePlayPause: () => boolean;
+    toggleMute: () => boolean;
+    seekBy: (delta: number) => boolean;
+    togglePip: () => boolean;
+    setPlaybackRate: (rate: number) => boolean;
     captureFrame: () => void;
     copyCurrentUrl: () => void;
   }

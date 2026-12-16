@@ -9,11 +9,19 @@
   "permissions": [
     "core:default",
     "allow-open-external-url",
-    "allow-jump-to-external",
     "allow-settings-get",
     "allow-settings-set",
     "allow-open-settings",
     "allow-sync-check",
-    "allow-update-check"
+    "allow-update-check",
+    "core:webview:allow-create-webview",
+    "core:webview:allow-set-webview-position",
+    "core:webview:allow-set-webview-size",
+    "allow-open-downloader-window",
+    "allow-open-downloads-folder"
+  ],
+  "webviews": [
+    "main",
+    "settings"
   ]
 }
