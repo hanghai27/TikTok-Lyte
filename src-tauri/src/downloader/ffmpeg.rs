@@ -164,7 +164,9 @@ fn is_ffmpeg_aac_codec(codec: &str) -> bool {
 
 impl ProbedMediaStreams {
     pub(super) fn is_h264_video(&self) -> bool {
-        self.video_codec.as_deref().is_some_and(is_ffmpeg_h264_codec)
+        self.video_codec
+            .as_deref()
+            .is_some_and(is_ffmpeg_h264_codec)
     }
 
     pub(super) fn is_aac_audio(&self) -> bool {

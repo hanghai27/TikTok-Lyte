@@ -161,8 +161,10 @@ pub(crate) fn show_all_windows(app: &AppHandle) {
 
 pub(crate) fn restore_hidden_windows_or_open_new(app: &AppHandle) {
     let windows = tiktok_app_windows(app);
-    let hidden_windows: Vec<WebviewWindow> =
-        windows.into_iter().filter(is_window_hidden_in_tray).collect();
+    let hidden_windows: Vec<WebviewWindow> = windows
+        .into_iter()
+        .filter(is_window_hidden_in_tray)
+        .collect();
 
     if should_open_new_window_on_relaunch(hidden_windows.len()) {
         let _ = create_new_window(app);
@@ -1335,15 +1337,19 @@ async fn download_post_selection(
             if first_error.contains("403")
                 || first_error.to_ascii_lowercase().contains("forbidden") =>
         {
-            let refreshed_post =
-                downloader::refresh_tiktok_post_http(&app, &probe_state, &source_label, post_url)
-                    .await
-                    .map_err(|refresh_error| {
-                        format!(
-                            "{first_error}\n\nKhông thể lấy URL CDN mới khi phân tích lại bài đăng: \
-                             {refresh_error}"
-                        )
-                    })?;
+            let refreshed_post = downloader::refresh_tiktok_post_http(
+                &app,
+                &probe_state,
+                &source_label,
+                post_url,
+            )
+            .await
+            .map_err(|refresh_error| {
+                format!(
+                    "{first_error}\n\nKhông thể lấy URL CDN mới khi phân tích lại bài đăng: \
+                     {refresh_error}"
+                )
+            })?;
 
             let refreshed_cookie_header =
                 downloader::tiktok_auth_cookies(&app, &source_label).or(cookie_header);
@@ -1507,7 +1513,8 @@ pub fn run() {
                     api.prevent_close();
                     wake_watchdog();
                     if let Some(target) = window.get_webview_window(window.label()) {
-                        let _ = target.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
+                        let _ =
+                            target.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
                         let _ = target.hide();
                     }
                 }
