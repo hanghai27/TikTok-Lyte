@@ -18,7 +18,7 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../tools/ffmpeg.exe": "resources/ffmpeg.exe"
+      "../tools/ffmpeg.exe": "ffmpeg.exe"
     },
     "icon": [
       "icons/icon.png",
