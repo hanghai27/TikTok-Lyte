@@ -167,7 +167,7 @@ jobs:
           $checksumLines | Set-Content -Encoding ascii "release-files/checksums-windows.txt"
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: release-files/*
@@ -243,7 +243,7 @@ jobs:
           shasum -a 256 "$BIN" > checksums-macos.txt
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
@@ -315,7 +315,7 @@ jobs:
           sha256sum "$DST" > checksums-linux.txt
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: |
@@ -336,7 +336,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download all platform artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           path: dist/
           merge-multiple: true

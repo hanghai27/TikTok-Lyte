@@ -37,13 +37,14 @@ jobs:
       - name: Type-check and build frontend
         run: npm run build
 
+      - name: Archive generated frontend assets
+        run: tar -czf tauri-frontend-build.tar.gz frontend src-tauri/inject.js
+
       - name: Upload generated frontend assets for Rust checks
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: tauri-frontend-build
-          path: |
-            frontend/
-            src-tauri/inject.js
+          path: tauri-frontend-build.tar.gz
+          archive: false
           if-no-files-found: error
           retention-days: 1
 
@@ -70,10 +71,15 @@ jobs:
           touch tools/ffmpeg.exe
 
       - name: Download generated frontend assets
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
-          name: tauri-frontend-build
+          name: tauri-frontend-build.tar.gz
           path: .
+
+      - name: Extract generated frontend assets
+        run: |
+          tar -xzf tauri-frontend-build.tar.gz
+          rm -f tauri-frontend-build.tar.gz
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -115,10 +121,16 @@ jobs:
           Set-Content -Path tools/ffmpeg.exe -Value "" -NoNewline
 
       - name: Download generated frontend assets
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
-          name: tauri-frontend-build
+          name: tauri-frontend-build.tar.gz
           path: .
+
+      - name: Extract generated frontend assets
+        shell: pwsh
+        run: |
+          tar -xzf tauri-frontend-build.tar.gz
+          Remove-Item -LiteralPath tauri-frontend-build.tar.gz -Force
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
