@@ -249,10 +249,12 @@ pub(super) fn validate_or_remove_video_input(path: &Path) -> Result<(), String> 
 }
 
 pub(super) fn validate_or_remove_mp4(path: &Path, ffmpeg: Option<&Path>) -> Result<(), String> {
+    // Always reject HTML/error payloads and malformed MP4 headers. FFmpeg is
+    // an optional deep validator, never a prerequisite for saving progressive MP4.
     validate_or_remove_video_input(path)?;
-    let ffmpeg = ffmpeg.ok_or_else(|| {
-        "Không tìm thấy FFmpeg để xác minh video track MP4. Hãy cài FFmpeg hoặc dùng bản Windows có kèm FFmpeg.".to_string()
-    })?;
+    let Some(ffmpeg) = ffmpeg else {
+        return Ok(());
+    };
     if !ffmpeg_has_video_stream(ffmpeg, path) {
         let _ = fs::remove_file(path);
         return Err(
