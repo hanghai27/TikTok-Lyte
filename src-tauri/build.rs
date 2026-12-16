@@ -14,8 +14,8 @@ fn main() {
     let is_windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
 
-    let mut attributes = tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&[
+    let mut attributes =
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "open_external_url",
             "open_downloads_folder",
             "open_downloader_window",
@@ -29,8 +29,7 @@ fn main() {
             "open_settings",
             "sync_check",
             "update_check",
-        ]),
-    );
+        ]));
     if is_windows_msvc {
         let win = tauri_build::WindowsAttributes::new_without_app_manifest();
         attributes = attributes.windows_attributes(win);
