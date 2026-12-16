@@ -57,7 +57,11 @@ fn video_formats_keep_dash_audio_attached_and_choose_avc_first() {
     assert_eq!(item.formats[0].codecs, "avc1");
     assert!(!item.formats[0].requires_mux);
     assert!(item.formats[0].audio_url.is_none());
-    let dash_format = item.formats.iter().find(|format| format.requires_mux).expect("DASH format");
+    let dash_format = item
+        .formats
+        .iter()
+        .find(|format| format.requires_mux)
+        .expect("DASH format");
     assert_eq!(
         dash_format.audio_url.as_deref(),
         Some("https://sf16-ies-music-va.tiktokcdn.com/dash/audio.m4a")

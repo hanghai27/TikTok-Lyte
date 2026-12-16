@@ -69,13 +69,20 @@ fn is_usable_ffmpeg_file(path: &Path) -> bool {
 fn log_ffmpeg_search_failure(candidates: &[PathBuf]) {
     eprintln!(
         "[TikTok-Lyte] FFmpeg not found. Searched paths:\n{}",
-        candidates.iter().map(|path| format!("  - {}", path.display())).collect::<Vec<_>>().join("\n")
+        candidates
+            .iter()
+            .map(|path| format!("  - {}", path.display()))
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
 pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
     let candidates = ffmpeg_search_candidates_with_app(Some(app));
-    let found = candidates.iter().find(|path| is_usable_ffmpeg_file(path)).cloned();
+    let found = candidates
+        .iter()
+        .find(|path| is_usable_ffmpeg_file(path))
+        .cloned();
     if found.is_none() {
         log_ffmpeg_search_failure(&candidates);
     }
