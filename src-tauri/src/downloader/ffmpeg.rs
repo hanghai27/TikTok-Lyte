@@ -84,30 +84,11 @@ pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
 
 pub fn find_ffmpeg_binary() -> Option<PathBuf> {
     let candidates = ffmpeg_search_candidates_with_app(None);
-    let found = candidates.iter().find(|path| path.is_file()).cloned();
+    let found = candidates.iter().find(|path| is_usable_ffmpeg_file(path)).cloned();
     if found.is_none() {
         log_ffmpeg_search_failure(&candidates);
     }
     found
-}
-
-fn find_ffmpeg_binary_fallbacks() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    let tools = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools");
-    for name in ffmpeg_names() {
-        candidates.push(tools.join(name));
-    }
-    #[cfg(windows)]
-    {
-        candidates.push(PathBuf::from(r"C:\ProgramData\chocolatey\bin\ffmpeg.exe"));
-        if let Ok(local) = env::var("LOCALAPPDATA") {
-            candidates.push(PathBuf::from(local).join(r"Microsoft\WinGet\Links\ffmpeg.exe"));
-        }
-        if let Ok(profile) = env::var("USERPROFILE") {
-            candidates.push(PathBuf::from(profile).join(r"scoop\shims\ffmpeg.exe"));
-        }
-    }
-    candidates.into_iter().find(|path| path.is_file())
 }
 
 pub fn ffmpeg_available() -> bool {
