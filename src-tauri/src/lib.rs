@@ -11,7 +11,9 @@ mod tray;
 mod webview_sleep;
 
 #[cfg(not(target_os = "linux"))]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(windows)]
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "linux"))]
