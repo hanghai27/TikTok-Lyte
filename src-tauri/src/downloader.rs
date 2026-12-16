@@ -37,7 +37,8 @@ mod storage;
 pub use storage::*;
 use storage::{
     collect_item_fallback_candidates, fetch_audio_only_to_path, fetch_media_with_fallbacks,
-    media_extension, target_path_in_downloads, validate_or_remove_mp4, TempFileGuard,
+    media_extension, target_path_in_downloads, validate_or_remove_mp4, MediaCandidate,
+    TempFileGuard,
 };
 mod transport;
 pub use transport::*;

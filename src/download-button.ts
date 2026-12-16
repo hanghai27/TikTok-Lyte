@@ -1,9 +1,7 @@
-// TikTok-Lyte — floating HUD pill injected into tiktok.com.
-// Exactly ONE control exists per window: #tiktok-lyte-hud, fixed bottom-right.
-// Click resolves the video actually playing in the viewport and hands off to
-// the TikTok-Lyte downloader bridge (window.__tiktoklyteTools.openDownloader),
-// which opens the native downloader window with quality selection.
-// Keyboard shortcuts live in inject.ts (single keydown listener).
+// TikTok-Lyte — floating HUD button injected into tiktok.com.
+// Anchored to the top-right corner of the active video/photo stage container
+// (avoiding TikTok's right action rail and visible Comments drawer) with a
+// safe fixed top-right fallback when no stage is visible.
 
 const HUD_ID = "tiktok-lyte-hud";
 const HUD_STYLE_ID = "tiktok-lyte-hud-style";
@@ -15,14 +13,14 @@ const EMERALD = "#10d9a0";
 const CSS = `
 #${HUD_ID} {
   position: fixed;
-  bottom: 24px;
+  top: 76px;
   right: 24px;
   z-index: 2147483647;
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 46px;
-  padding: 0 18px 0 14px;
+  height: 44px;
+  padding: 0 16px 0 13px;
   border-radius: 999px;
   cursor: pointer;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -31,16 +29,16 @@ const CSS = `
   letter-spacing: 0.02em;
   color: #fff;
   background:
-    linear-gradient(rgba(10, 10, 14, 0.72), rgba(10, 10, 14, 0.72)) padding-box,
+    linear-gradient(rgba(10, 10, 14, 0.78), rgba(10, 10, 14, 0.78)) padding-box,
     linear-gradient(120deg, ${CYAN}, ${PINK}) border-box;
   border: 1.5px solid transparent;
   box-shadow:
     0 6px 24px rgba(0, 0, 0, 0.5),
     0 0 0 1px rgba(255, 255, 255, 0.04) inset,
-    0 0 18px rgba(0, 242, 234, 0.12);
+    0 0 18px rgba(0, 242, 234, 0.14);
   backdrop-filter: blur(16px) saturate(1.4);
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  transition: transform 0.16s ease, box-shadow 0.2s ease;
+  transition: transform 0.16s ease, box-shadow 0.2s ease, top 0.12s ease-out, left 0.12s ease-out;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -68,7 +66,7 @@ const CSS = `
 #${HUD_ID}.tt-lyte-busy { cursor: wait; }
 #${HUD_ID}.tt-lyte-ok {
   background:
-    linear-gradient(rgba(6, 26, 22, 0.78), rgba(6, 26, 22, 0.78)) padding-box,
+    linear-gradient(rgba(6, 26, 22, 0.82), rgba(6, 26, 22, 0.82)) padding-box,
     linear-gradient(120deg, ${EMERALD}, ${CYAN}) border-box;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5), 0 0 22px rgba(16, 217, 160, 0.4);
 }
@@ -102,11 +100,26 @@ const ICON_CHECK =
 type HudState = "idle" | "busy" | "ok" | "none";
 
 const LABELS: Record<HudState, string> = {
-  idle: "Tải video",
+  idle: "Tải bài đăng",
   busy: "Đang tải...",
   ok: "Đã lưu ✓",
-  none: "Không có video",
+  none: "Không tìm thấy",
 };
+
+const POST_CONTAINER_SELECTOR =
+  'article, [data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="user-post-item"], [class*="DivItemContainer"], [class*="DivBrowserModeContainer"]';
+
+const COMMENT_DRAWER_SELECTOR =
+  '[data-e2e="comment-container"], [data-e2e="browse-comment-container"], [class*="DivCommentListContainer"], [class*="DivCommentContainer"]';
+
+const ACTION_RAIL_SELECTOR =
+  '[class*="DivActionItemContainer"], [data-e2e="browse-like-icon"], [data-e2e="like-icon"], [data-e2e="comment-icon"]';
+
+let busy = false;
+let revertTimer: number | undefined;
+let positionRaf: number | undefined;
+let domObserver: MutationObserver | null = null;
+let cleanupBound = false;
 
 function ensureStyles(): void {
   if (document.getElementById(HUD_STYLE_ID)) return;
@@ -123,8 +136,8 @@ function ensureHud(): HTMLButtonElement {
   const hud = document.createElement("button");
   hud.id = HUD_ID;
   hud.type = "button";
-  hud.title = "Tải video đang phát";
-  hud.setAttribute("aria-label", "Tải video đang phát");
+  hud.title = "Tải bài đăng hiện tại";
+  hud.setAttribute("aria-label", "Tải bài đăng hiện tại");
   hud.innerHTML =
     `<span class="tt-lyte-spinner" aria-hidden="true"></span>` +
     `<span class="tt-lyte-icon">${ICON_DOWNLOAD}</span>` +
@@ -145,54 +158,153 @@ function setState(hud: HTMLButtonElement, state: HudState): void {
   const iconEl = hud.querySelector<HTMLElement>(".tt-lyte-icon");
   if (labelEl) labelEl.textContent = LABELS[state];
   if (iconEl) iconEl.innerHTML = state === "ok" ? ICON_CHECK : ICON_DOWNLOAD;
+  schedulePositionUpdate();
 }
 
-// Return the HUD to idle after a short confirmation beat (unless a new
-// download started in the meantime).
 function revertToIdle(hud: HTMLButtonElement, delayMs: number): void {
-  window.setTimeout(() => {
+  if (revertTimer !== undefined) window.clearTimeout(revertTimer);
+  revertTimer = window.setTimeout(() => {
+    revertTimer = undefined;
     if (!busy) setState(hud, "idle");
   }, delayMs);
 }
 
-function isInViewport(el: Element): boolean {
+function visibleIntersectionArea(el: Element): number {
   const rect = el.getBoundingClientRect();
-  return (
-    rect.width > 0 &&
-    rect.height > 0 &&
-    rect.bottom > 0 &&
-    rect.right > 0 &&
-    rect.top < window.innerHeight &&
-    rect.left < window.innerWidth
-  );
+  if (rect.width <= 0 || rect.height <= 0) return 0;
+  const left = Math.max(0, rect.left);
+  const top = Math.max(0, rect.top);
+  const right = Math.min(window.innerWidth, rect.right);
+  const bottom = Math.min(window.innerHeight, rect.bottom);
+  if (right <= left || bottom <= top) return 0;
+  return (right - left) * (bottom - top);
 }
 
-function findPlayingVideo(): HTMLVideoElement | null {
-  const candidates = Array.from(document.querySelectorAll("video")).filter(
-    (v) => !v.paused && !v.ended && v.readyState > 1 && isInViewport(v)
+function isPostImageCandidate(img: Element): img is HTMLImageElement {
+  if (!(img instanceof HTMLImageElement) || !img.isConnected) return false;
+  const src = img.currentSrc || img.src || "";
+  if (!src || src.startsWith("data:") || img.getAttribute("aria-hidden") === "true") {
+    return false;
+  }
+  if (
+    img.closest(
+      'header, nav, [class*="Comment"], [class*="SideNav"], [class*="Avatar"], [data-e2e*="avatar"], #__tiktoklyte_about'
+    )
+  ) {
+    return false;
+  }
+  if (!img.closest('main, [role="dialog"], [class*="DivBrowserModeContainer"]')) {
+    return false;
+  }
+  const style = getComputedStyle(img);
+  if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+    return false;
+  }
+  const nw = img.naturalWidth || 0;
+  const nh = img.naturalHeight || 0;
+  if (nw > 0 && (nw < 160 || nh < 160)) return false;
+  const rect = img.getBoundingClientRect();
+  return rect.width >= 180 && rect.height >= 150 && visibleIntersectionArea(img) > 0;
+}
+
+function findActiveMedia(): Element | null {
+  const videos = Array.from(document.querySelectorAll("video"));
+
+  const playing = videos
+    .filter((v) => !v.paused && !v.ended && v.readyState > 1 && visibleIntersectionArea(v) > 0)
+    .sort((a, b) => visibleIntersectionArea(b) - visibleIntersectionArea(a));
+  if (playing.length) return playing[0];
+
+  const visibleVideos = videos
+    .filter((v) => v.readyState > 0 && visibleIntersectionArea(v) > 0)
+    .sort((a, b) => visibleIntersectionArea(b) - visibleIntersectionArea(a));
+  if (visibleVideos.length) return visibleVideos[0];
+
+  const postImages = Array.from(document.querySelectorAll("img"))
+    .filter(isPostImageCandidate)
+    .sort((a, b) => visibleIntersectionArea(b) - visibleIntersectionArea(a));
+  return postImages[0] ?? null;
+}
+
+function updateHudPosition(): void {
+  const hud = document.getElementById(HUD_ID);
+  if (!(hud instanceof HTMLButtonElement)) return;
+
+  const media = findActiveMedia();
+  if (!media) {
+    hud.style.top = "76px";
+    hud.style.left = "auto";
+    hud.style.right = "24px";
+    return;
+  }
+
+  const stage = media.closest(POST_CONTAINER_SELECTOR) || media.parentElement;
+  const mediaRect = media.getBoundingClientRect();
+  const stageRect = stage ? stage.getBoundingClientRect() : mediaRect;
+
+  const baseRect =
+    mediaRect.width >= 200 && mediaRect.height >= 150 ? mediaRect : stageRect;
+  let rightEdge = Math.min(baseRect.right, window.innerWidth - 16);
+  const topEdge = Math.max(baseRect.top, 60);
+
+  if (stage) {
+    const drawers = stage.querySelectorAll(COMMENT_DRAWER_SELECTOR);
+    for (const drawer of drawers) {
+      if (visibleIntersectionArea(drawer) <= 0) continue;
+      const dr = drawer.getBoundingClientRect();
+      if (dr.left > baseRect.left + 180 && dr.left < rightEdge + 24) {
+        rightEdge = Math.min(rightEdge, dr.left - 12);
+      }
+    }
+
+    const rails = stage.querySelectorAll(ACTION_RAIL_SELECTOR);
+    for (const rail of rails) {
+      if (visibleIntersectionArea(rail) <= 0) continue;
+      const rr = rail.getBoundingClientRect();
+      const overlapsTop = rr.top < topEdge + 72 && rr.bottom > topEdge;
+      if (overlapsTop && rr.left > baseRect.left + 160 && rr.left < rightEdge + 12) {
+        rightEdge = Math.min(rightEdge, rr.left - 12);
+      }
+    }
+  }
+
+  const hudRect = hud.getBoundingClientRect();
+  const hudWidth = hudRect.width > 0 ? hudRect.width : 144;
+  const hudHeight = hudRect.height > 0 ? hudRect.height : 44;
+
+  const left = Math.max(
+    16,
+    Math.min(rightEdge - hudWidth - 12, window.innerWidth - hudWidth - 16)
   );
-  if (!candidates.length) return null;
-  // Prefer the largest visible frame — that is the video the user is watching.
-  candidates.sort((a, b) => {
-    const ra = a.getBoundingClientRect();
-    const rb = b.getBoundingClientRect();
-    return rb.width * rb.height - ra.width * ra.height;
+  const top = Math.max(
+    72,
+    Math.min(topEdge + 12, window.innerHeight - hudHeight - 16)
+  );
+
+  hud.style.right = "auto";
+  hud.style.left = `${Math.round(left)}px`;
+  hud.style.top = `${Math.round(top)}px`;
+}
+
+function schedulePositionUpdate(): void {
+  if (positionRaf !== undefined) return;
+  positionRaf = window.requestAnimationFrame(() => {
+    positionRaf = undefined;
+    try {
+      updateHudPosition();
+    } catch {
+      // Layout measurements can fail during transient DOM detachments.
+    }
   });
-  return candidates[0];
 }
-
-const POST_CONTAINER_SELECTOR =
-  'article, [data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="user-post-item"], [class*="DivItemContainer"], [class*="DivBrowserModeContainer"]';
-
-let busy = false;
 
 export async function activateDownload(): Promise<void> {
   const hud = document.getElementById(HUD_ID);
   if (!(hud instanceof HTMLButtonElement) || busy) return;
 
   const tools = window.__tiktoklyteTools;
-  const video = findPlayingVideo();
-  if (!tools || typeof tools.openDownloader !== "function" || !video) {
+  const media = findActiveMedia();
+  if (!tools || typeof tools.openDownloader !== "function" || !media) {
     setState(hud, "none");
     revertToIdle(hud, 1600);
     return;
@@ -201,10 +313,8 @@ export async function activateDownload(): Promise<void> {
   busy = true;
   setState(hud, "busy");
   try {
-    // Hand the post container as `stage` too — it widens URL/id/payload
-    // detection inside the downloader bridge (feed items have no /video/ link).
-    const stage = video.closest(POST_CONTAINER_SELECTOR);
-    const opened = await tools.openDownloader(null, video, stage);
+    const stage = media.closest(POST_CONTAINER_SELECTOR) || media.parentElement;
+    const opened = await tools.openDownloader(null, media, stage);
     setState(hud, opened ? "ok" : "none");
   } catch {
     setState(hud, "none");
@@ -219,6 +329,37 @@ export function installDownloadButton(): void {
   const mount = (): void => {
     ensureStyles();
     ensureHud();
+    schedulePositionUpdate();
+    if (cleanupBound) return;
+    cleanupBound = true;
+
+    const onViewportChange = (): void => schedulePositionUpdate();
+    window.addEventListener("scroll", onViewportChange, { capture: true, passive: true });
+    window.addEventListener("resize", onViewportChange, { passive: true });
+
+    if (document.documentElement) {
+      domObserver = new MutationObserver(onViewportChange);
+      domObserver.observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    window.addEventListener(
+      "beforeunload",
+      () => {
+        window.removeEventListener("scroll", onViewportChange, true);
+        window.removeEventListener("resize", onViewportChange);
+        domObserver?.disconnect();
+        domObserver = null;
+        if (revertTimer !== undefined) {
+          window.clearTimeout(revertTimer);
+          revertTimer = undefined;
+        }
+        if (positionRaf !== undefined) {
+          window.cancelAnimationFrame(positionRaf);
+          positionRaf = undefined;
+        }
+      },
+      { once: true }
+    );
   };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", mount, { once: true });

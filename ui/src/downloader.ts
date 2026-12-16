@@ -68,6 +68,8 @@
   let previewPanY = 0;
   let lastAutoClipboardUrl = "";
   let queuedContext: TikTokLyteDownloaderContext | null = null;
+  let pasteTimer: number | null = null;
+  let copyStemTimer: number | null = null;
 
   function getErrorMessage(error: unknown): string {
     if (typeof error === "string") return error;
@@ -149,13 +151,17 @@
     captionCount.textContent = `${len.toLocaleString()} ký tự`;
   }
 
+  const RESERVED_WINDOWS_STEM_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
   function formatOutputPattern(post: TikTokLyteInspectedPost | null, item: TikTokLyteMediaItem | null, slideIndex: number) {
     if (!post || !item) return "username-YYYYMMDD-videoId.mp4";
-    const user = String(post.username || "tiktok")
+    const rawUser = String(post.username || "tiktok")
       .trim()
       .replace(/[^A-Za-z0-9._]+/g, "_")
       .replace(/^[._]+|[._]+$/g, "")
       .slice(0, 36) || "tiktok";
+    const baseStem = rawUser.split(".")[0] || rawUser;
+    const user = RESERVED_WINDOWS_STEM_RE.test(baseStem) ? `_${rawUser}` : rawUser;
     const isoDigits = String(post.createdAt || "").slice(0, 10).replace(/\D+/g, "");
     const datePart = isoDigits.length === 8
       ? isoDigits
@@ -707,7 +713,9 @@
   urlInput.addEventListener("input", updateUrlControls);
 
   urlInput.addEventListener("paste", () => {
-    window.setTimeout(() => {
+    if (pasteTimer !== null) window.clearTimeout(pasteTimer);
+    pasteTimer = window.setTimeout(() => {
+      pasteTimer = null;
       updateUrlControls();
       const pasted = urlInput.value.trim();
       if (pasted && !busy && isTikTokPostLink(pasted)) {
@@ -857,7 +865,11 @@
     try {
       await navigator.clipboard?.writeText?.(stem);
       copyStemBtn.textContent = "Đã sao chép";
-      window.setTimeout(() => { copyStemBtn.textContent = "Sao chép"; }, 1200);
+      if (copyStemTimer !== null) window.clearTimeout(copyStemTimer);
+      copyStemTimer = window.setTimeout(() => {
+        copyStemTimer = null;
+        copyStemBtn.textContent = "Sao chép";
+      }, 1200);
     } catch {
       setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
     }
@@ -969,6 +981,14 @@
       progressPageUnloading = true;
       unlistenProgress?.();
       unlistenProgress = null;
+      if (pasteTimer !== null) {
+        window.clearTimeout(pasteTimer);
+        pasteTimer = null;
+      }
+      if (copyStemTimer !== null) {
+        window.clearTimeout(copyStemTimer);
+        copyStemTimer = null;
+      }
     }, { once: true });
 
     void tauriEvent.listen<TikTokLyteDownloaderProgress>("downloader-progress", event => {

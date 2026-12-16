@@ -350,6 +350,10 @@
 
       // ── 0c. Captcha & Slider Dragging Fix ────────────────────────────────
       document.addEventListener('dragstart', function (e) {
+        if (_carouselDrag) {
+          e.preventDefault();
+          return;
+        }
         const target = asElement(e.target);
         if (!target) return;
         if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
@@ -465,11 +469,13 @@
           'div[class*="tiktok-download"] {\n' +
           '  display: none !important;\n' +
           '}\n' +
-          '/* Prevent double-click-to-like blue selection highlight on video/player surfaces */\n' +
+          '/* Prevent double-click-to-like blue selection highlight on video/photo player surfaces */\n' +
           'video,\n' +
           '[class*="DivPlayerContainer"],\n' +
           '[class*="DivVideoWrapper"],\n' +
           '[class*="DivBasicPlayerWrapper"],\n' +
+          '[class*="DivPhotoContainer"],\n' +
+          '[class*="DivImageContainer"],\n' +
           '[data-e2e="feed-video"] {\n' +
           '  -webkit-user-select: none !important;\n' +
           '  user-select: none !important;\n' +
@@ -508,7 +514,7 @@
       }
 
       // Capture selectstart + dblclick selection cleanup for clean double-click-to-like
-      var PLAYER_SEL = 'video, [class*="DivPlayerContainer"], [class*="DivVideoWrapper"], [class*="DivBasicPlayerWrapper"], [data-e2e="feed-video"]';
+      var PLAYER_SEL = 'video, [class*="DivPlayerContainer"], [class*="DivVideoWrapper"], [class*="DivBasicPlayerWrapper"], [class*="DivPhotoContainer"], [class*="DivImageContainer"], [data-e2e="feed-video"]';
       var TEXT_EXEMPT_SEL = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [data-e2e*="comment"], [data-e2e*="desc"], [class*="Comment"], [class*="Caption"], [class*="Description"], [class*="Message"]';
 
       document.addEventListener('selectstart', function (e) {
@@ -1100,10 +1106,23 @@
           payloadJson = extractSeedFromDom(container, targetMedia, detectedUrl, id) || '';
         }
 
-        var itemIndex = null;
+        var itemIndex: number | null = null;
         var itemHint = '';
         if (targetMedia instanceof HTMLImageElement) {
           itemHint = targetMedia.currentSrc || targetMedia.src || '';
+          var mediaScope = stage || container;
+          if (mediaScope) {
+            var slideImgs = Array.from(mediaScope.querySelectorAll('img')).filter(isPostImage);
+            var matchedIdx = slideImgs.indexOf(targetMedia);
+            if (matchedIdx < 0 && itemHint) {
+              matchedIdx = slideImgs.findIndex(function (im) {
+                return (im.currentSrc || im.src || '') === itemHint;
+              });
+            }
+            if (matchedIdx >= 0 && slideImgs.length > 1) {
+              itemIndex = matchedIdx;
+            }
+          }
         } else if (targetMedia instanceof HTMLVideoElement) {
           itemHint = targetMedia.poster || '';
         }
@@ -1437,10 +1456,6 @@
           e.preventDefault();
           e.stopPropagation();
         }
-      }, true);
-
-      document.addEventListener('dragstart', function (e) {
-        if (_carouselDrag) e.preventDefault();
       }, true);
 
       // ── Unified Debounced MutationObserver (Zero full-page innerText) ────
@@ -1859,15 +1874,29 @@
       };
 
       // ── 6. Native Desktop Navigation Engine ──────────────────────────────
-      window.addEventListener('keydown', function (e) {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (window.__tiktoklyte_typing) return;
+      function isTextField(el: Element | null): boolean {
+        return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
+          || (el instanceof HTMLElement
+            && (el.isContentEditable || el.getAttribute('contenteditable') === 'true')));
+      }
 
+      window.addEventListener('keydown', function (e) {
         var ae = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        var activeTag = ae?.tagName || '';
-        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'BUTTON' || activeTag === 'SELECT'
-          || (ae && (ae.isContentEditable || (ae.getAttribute && ae.getAttribute('contenteditable') === 'true')))) {
-          if (e.key === 'Escape') { try { ae?.blur(); } catch (_) {} }
+        if (isTextField(ae) || isTextField(asElement(e.target))) {
+          window.__tiktoklyte_typing = true;
+          if (e.key === 'Escape' && ae) {
+            try { ae.blur(); } catch (_) {}
+            window.__tiktoklyte_typing = false;
+          }
+          return;
+        }
+        window.__tiktoklyte_typing = false;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+        if (ae?.tagName === 'BUTTON') {
+          if (e.key === 'Escape') {
+            try { ae.blur(); } catch (_) {}
+          }
           return;
         }
 
@@ -1894,16 +1923,8 @@
         } else if (key === 'r') {
           window.location.reload();
         }
-      });
-
-      function isTextField(el: Element | null): boolean {
-        return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el instanceof HTMLElement && el.isContentEditable));
-      }
-      window.addEventListener('keydown', function () {
-        if (isTextField(document.activeElement)) {
-          window.__tiktoklyte_typing = true;
-        }
       }, true);
+
       window.addEventListener('focusout', function (e) {
         if (isTextField(asElement(e.target)) && !isTextField(asElement(document.activeElement))) {
           window.__tiktoklyte_typing = false;

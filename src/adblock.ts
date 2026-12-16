@@ -146,6 +146,8 @@ export function installAdblock(enabled = true): void {
     };
     sweepThrottled();
     let timer: number | null = null;
+    const warmupTimers: number[] = [];
+    let adObserver: MutationObserver | null = null;
     const schedule = (): void => {
       if (timer !== null) return;
       timer = window.setTimeout(() => {
@@ -154,16 +156,32 @@ export function installAdblock(enabled = true): void {
       }, 250);
     };
     try {
-      new MutationObserver(schedule).observe(document.documentElement, {
+      adObserver = new MutationObserver(schedule);
+      adObserver.observe(document.documentElement, {
         childList: true,
         subtree: true,
       });
     } catch {
       // ignore
     }
-    window.setTimeout(schedule, 1000);
-    window.setTimeout(schedule, 3000);
-    window.setTimeout(schedule, 8000);
+    warmupTimers.push(window.setTimeout(schedule, 1000));
+    warmupTimers.push(window.setTimeout(schedule, 3000));
+    warmupTimers.push(window.setTimeout(schedule, 8000));
+    window.addEventListener(
+      "beforeunload",
+      () => {
+        adObserver?.disconnect();
+        adObserver = null;
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        for (const id of warmupTimers.splice(0)) {
+          window.clearTimeout(id);
+        }
+      },
+      { once: true }
+    );
   };
 
   if (document.documentElement) startDom();

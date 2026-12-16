@@ -147,12 +147,31 @@ pub(super) fn media_extension(media_type: &str) -> &'static str {
     }
 }
 
+pub(super) fn resolve_download_dir_with_custom(
+    default_downloads: PathBuf,
+    custom_dir: Option<&str>,
+) -> Result<PathBuf, String> {
+    if let Some(raw) = custom_dir.map(str::trim).filter(|s| !s.is_empty()) {
+        return crate::settings::validate_custom_download_dir(raw).ok_or_else(|| {
+            "Thư mục tải xuống tùy chỉnh không hợp lệ (cần đường dẫn tuyệt đối, không chứa '..')."
+                .to_string()
+        });
+    }
+    Ok(default_downloads.join("TikTok-Lyte"))
+}
+
 fn prepare_download_folder(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .download_dir()
-        .map_err(|e| e.to_string())?
-        .join("TikTok-Lyte");
+    let custom_dir = app
+        .try_state::<crate::settings::SettingsState>()
+        .and_then(|state| {
+            state
+                .0
+                .lock()
+                .ok()
+                .and_then(|map| map.get("downloadDir").and_then(|v| v.as_str()).map(str::to_string))
+        });
+    let default_downloads = app.path().download_dir().map_err(|e| e.to_string())?;
+    let dir = resolve_download_dir_with_custom(default_downloads, custom_dir.as_deref())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
@@ -291,31 +310,135 @@ pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct MediaCandidate {
+    pub url: String,
+    pub requires_mux: bool,
+    pub audio_url: Option<String>,
+}
+
 pub(super) fn collect_item_fallback_candidates(
     item: &MediaItem,
-    primary_url: &str,
+    chosen: &MediaFormat,
     ffmpeg_available: bool,
-) -> Vec<String> {
-    let mut urls = Vec::new();
+    fallback_music_url: Option<&str>,
+) -> Vec<MediaCandidate> {
+    let mut candidates = Vec::new();
+    let mut seen_urls = HashSet::new();
+    seen_urls.insert(chosen.video_url.clone());
+
+    let push_candidate = |list: &mut Vec<MediaCandidate>,
+                          seen: &mut HashSet<String>,
+                          url: &str,
+                          requires_mux: bool,
+                          audio_url: Option<String>| {
+        if url.trim().is_empty() || !seen.insert(url.to_string()) {
+            return;
+        }
+        list.push(MediaCandidate {
+            url: url.to_string(),
+            requires_mux,
+            audio_url,
+        });
+    };
+
+    if !chosen.requires_mux || ffmpeg_available {
+        let chosen_audio = chosen
+            .audio_url
+            .clone()
+            .or_else(|| fallback_music_url.map(str::to_string));
+        for url in &chosen.fallback_urls {
+            push_candidate(
+                &mut candidates,
+                &mut seen_urls,
+                url,
+                chosen.requires_mux,
+                chosen_audio.clone(),
+            );
+        }
+    }
+
     for format in &item.formats {
         if format.requires_mux && !ffmpeg_available {
             continue;
         }
-        if format.video_url != primary_url && !urls.contains(&format.video_url) {
-            urls.push(format.video_url.clone());
-        }
+        let fmt_audio = format
+            .audio_url
+            .clone()
+            .or_else(|| fallback_music_url.map(str::to_string));
+        push_candidate(
+            &mut candidates,
+            &mut seen_urls,
+            &format.video_url,
+            format.requires_mux,
+            fmt_audio.clone(),
+        );
         for url in &format.fallback_urls {
-            if url != primary_url && !urls.contains(url) {
-                urls.push(url.clone());
-            }
+            push_candidate(
+                &mut candidates,
+                &mut seen_urls,
+                url,
+                format.requires_mux,
+                fmt_audio.clone(),
+            );
         }
     }
-    urls
+    candidates
 }
 
-/// If TikTok supplied a separate music.playUrl and the MP4 has no audio,
-/// mux that stream into the MP4 using lossless stream copy. A mux failure does
-/// not discard the original video download.
+fn mux_audio_stream_into_mp4(
+    ffmpeg: &Path,
+    video_path: &Path,
+    audio_url: &str,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+) -> Result<(), String> {
+    let temp_audio = TempFileGuard::new(unique_temp_media_path_near(video_path, "music", "audio"));
+    curl_download_file(audio_url, referer, ua, cookie_header, temp_audio.path())
+        .map_err(|error| format!("Không thể tải luồng audio để ghép vào MP4: {error}"))?;
+    let head = read_file_head(temp_audio.path(), 64).unwrap_or_default();
+    if !is_valid_audio_header(&head) {
+        return Err("TikTok trả về luồng audio không hợp lệ để ghép vào MP4.".to_string());
+    }
+
+    let temp_mp4 = TempFileGuard::new(unique_temp_media_path_near(video_path, "muxed", "mp4"));
+    mux_video_audio_ffmpeg(ffmpeg, video_path, temp_audio.path(), temp_mp4.path())?;
+    if !ffmpeg_has_video_stream(ffmpeg, temp_mp4.path())
+        || !ffmpeg_has_audio_stream(ffmpeg, temp_mp4.path())
+    {
+        return Err("FFmpeg ghép xong nhưng tệp MP4 thiếu track hình hoặc tiếng.".to_string());
+    }
+    replace_file_atomically(temp_mp4.path(), video_path)?;
+    let _ = temp_mp4.disarm();
+    Ok(())
+}
+
+/// Strictly require valid video + audio tracks when saving a DASH video-only stream.
+fn mux_required_dash_audio(
+    video_path: &Path,
+    audio_url: Option<&str>,
+    referer: &str,
+    ua: &str,
+    cookie_header: Option<&str>,
+    ffmpeg_override: Option<&Path>,
+) -> Result<(), String> {
+    let ffmpeg = resolve_ffmpeg(ffmpeg_override)
+        .ok_or_else(|| "Không tìm thấy FFmpeg để ghép DASH audio vào MP4.".to_string())?;
+    if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
+        return Ok(());
+    }
+    let audio_url = audio_url
+        .filter(|url| is_tiktok_media_url(url))
+        .ok_or_else(|| {
+            "Luồng DASH chỉ có video nhưng thiếu URL audio hợp lệ; đã hủy để không lưu MP4 mất \
+             tiếng."
+                .to_string()
+        })?;
+    mux_audio_stream_into_mp4(ffmpeg.as_path(), video_path, audio_url, referer, ua, cookie_header)
+}
+
+/// Best-effort audio mux for progressive MP4 streams when FFmpeg detects no audio track.
 fn mux_missing_video_audio(
     video_path: &Path,
     music_url: Option<&str>,
@@ -325,29 +448,11 @@ fn mux_missing_video_audio(
     ffmpeg_override: Option<&Path>,
 ) -> Option<String> {
     let music_url = music_url.filter(|url| is_tiktok_media_url(url))?;
-    let Some(ffmpeg) = resolve_ffmpeg(ffmpeg_override) else {
-        return Some(
-            "Không tìm thấy FFmpeg để ghép DASH audio vào MP4; video track được giữ riêng."
-                .to_string(),
-        );
-    };
+    let ffmpeg = resolve_ffmpeg(ffmpeg_override)?;
     if ffmpeg_has_audio_stream(&ffmpeg, video_path) {
         return None;
     }
-
-    let temp_audio = TempFileGuard::new(unique_temp_media_path_near(video_path, "music", "audio"));
-    if let Err(error) = curl_download_file(music_url, referer, ua, cookie_header, temp_audio.path())
-    {
-        return Some(format!("Không thể tải luồng nhạc để ghép vào MP4: {error}"));
-    }
-    let head = read_file_head(temp_audio.path(), 64).unwrap_or_default();
-    if !is_valid_audio_header(&head) {
-        return Some("TikTok trả về luồng nhạc không hợp lệ; video gốc vẫn được giữ.".to_string());
-    }
-
-    let temp_mp4 = TempFileGuard::new(unique_temp_media_path_near(video_path, "muxed", "mp4"));
-    mux_video_audio_ffmpeg(&ffmpeg, video_path, temp_audio.path(), temp_mp4.path())
-        .and_then(|_| replace_file_atomically(temp_mp4.path(), video_path))
+    mux_audio_stream_into_mp4(&ffmpeg, video_path, music_url, referer, ua, cookie_header)
         .err()
         .map(|error| format!("Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"))
 }
@@ -436,8 +541,8 @@ fn extract_audio_from_mp4(
 /// Linear M4A resolution: `music.playUrl` -> DASH AAC -> MP4 extraction (`-vn -map 0:a:0 -c:a copy`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_audio_only_to_path(
-    video_url: Option<&str>,
-    dash_audio_url: Option<&str>,
+    video_urls: &[String],
+    dash_audio_urls: &[String],
     music_url: Option<&str>,
     referer: &str,
     ua: &str,
@@ -447,7 +552,10 @@ pub(super) fn fetch_audio_only_to_path(
 ) -> Result<(), String> {
     let mut direct_errors = Vec::new();
     let mut tried_urls = Vec::new();
-    for url in [music_url, dash_audio_url].into_iter().flatten() {
+    for url in music_url
+        .into_iter()
+        .chain(dash_audio_urls.iter().map(String::as_str))
+    {
         if !is_tiktok_media_url(url) || tried_urls.contains(&url) {
             continue;
         }
@@ -465,12 +573,17 @@ pub(super) fn fetch_audio_only_to_path(
         }
     }
 
-    let video_url = video_url.filter(|url| is_tiktok_media_url(url)).ok_or_else(|| {
-        format!(
+    let valid_videos: Vec<&str> = video_urls
+        .iter()
+        .map(String::as_str)
+        .filter(|url| is_tiktok_media_url(url) && !url.to_ascii_lowercase().contains(".m3u8"))
+        .collect();
+    if valid_videos.is_empty() {
+        return Err(format!(
             "Không có music.playUrl hoặc luồng MP4 hợp lệ để trích xuất.{}",
             format_audio_source_errors(&direct_errors, "Chi tiết nguồn audio")
-        )
-    })?;
+        ));
+    }
     let ffmpeg = resolve_ffmpeg(ffmpeg_override).ok_or_else(|| {
         format!(
             "Không tìm thấy FFmpeg để trích xuất M4A.{}",
@@ -478,19 +591,33 @@ pub(super) fn fetch_audio_only_to_path(
         )
     })?;
 
-    extract_audio_from_mp4(video_url, referer, ua, cookie_header, target_path, &ffmpeg)
-        .map_err(|error| {
-            format!(
-                "{error}{}",
-                format_audio_source_errors(&direct_errors, "Lỗi nguồn audio")
-            )
-        })
+    let mut video_errors = Vec::new();
+    for video_url in valid_videos {
+        match extract_audio_from_mp4(
+            video_url,
+            referer,
+            ua,
+            cookie_header,
+            target_path,
+            &ffmpeg,
+        ) {
+            Ok(()) => return Ok(()),
+            Err(error) => video_errors.push(error),
+        }
+    }
+
+    Err(format!(
+        "{}{}",
+        video_errors.join(" | "),
+        format_audio_source_errors(&direct_errors, "Lỗi nguồn audio")
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_media_to_path(
     url: &str,
     media_type: &str,
+    requires_mux: bool,
     fallback_audio_url: Option<&str>,
     referer: &str,
     ua: &str,
@@ -508,6 +635,20 @@ pub(super) fn fetch_media_to_path(
         }
         curl_download_file(url, referer, ua, cookie_header, target_path)?;
         validate_or_remove_mp4(target_path, ffmpeg_override)?;
+        if requires_mux {
+            if let Err(err) = mux_required_dash_audio(
+                target_path,
+                fallback_audio_url,
+                referer,
+                ua,
+                cookie_header,
+                ffmpeg_override,
+            ) {
+                let _ = fs::remove_file(target_path);
+                return Err(err);
+            }
+            return Ok((target_path.to_path_buf(), None));
+        }
         let warning = mux_missing_video_audio(
             target_path,
             fallback_audio_url,
@@ -533,10 +674,9 @@ pub(super) fn fetch_media_to_path(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_media_with_fallbacks(
-    primary_url: &str,
-    fallbacks: &[String],
+    primary: &MediaCandidate,
+    fallbacks: &[MediaCandidate],
     media_type: &str,
-    fallback_audio_url: Option<&str>,
     referer: &str,
     ua: &str,
     cookie_header: Option<&str>,
@@ -549,17 +689,18 @@ pub(super) fn fetch_media_with_fallbacks(
         .unwrap_or_else(|| "tmp".to_string());
     let mut first_error = None;
 
-    for url in std::iter::once(primary_url).chain(fallbacks.iter().map(String::as_str)) {
-        let candidate =
+    for cand in std::iter::once(primary).chain(fallbacks.iter()) {
+        let temp_file =
             TempFileGuard::new(unique_temp_media_path_near(target_path, "candidate", &ext));
         match fetch_media_to_path(
-            url,
+            &cand.url,
             media_type,
-            fallback_audio_url,
+            cand.requires_mux,
+            cand.audio_url.as_deref(),
             referer,
             ua,
             cookie_header,
-            candidate.path(),
+            temp_file.path(),
             ffmpeg_override,
         ) {
             Ok((path, warning)) => {
@@ -567,7 +708,7 @@ pub(super) fn fetch_media_with_fallbacks(
                     first_error.get_or_insert(error);
                     continue;
                 }
-                let _ = candidate.disarm();
+                let _ = temp_file.disarm();
                 return Ok((target_path.to_path_buf(), warning));
             }
             Err(error) => {

@@ -644,3 +644,139 @@ fn pick_richer_inspected_post_merges_when_both_ids_empty() {
     assert_eq!(picked.items.len(), 1);
     assert_eq!(picked.username, "seed_user");
 }
+
+#[test]
+fn ffmpeg_search_order_preserves_exe_and_resource_priority() {
+    let first = PathBuf::from("/custom/exe/ffmpeg.exe");
+    let second = PathBuf::from("/alpha/path/ffmpeg.exe");
+    let mut paths = vec![second.clone(), first.clone(), second.clone(), first.clone()];
+    // Duplicate removal must keep first-seen priority instead of sorting alphabetically.
+    let mut reversed = vec![first.clone(), second.clone(), first.clone()];
+    ffmpeg::dedupe_paths_preserving_order(&mut paths);
+    ffmpeg::dedupe_paths_preserving_order(&mut reversed);
+    assert_eq!(paths, vec![second, first.clone()]);
+    assert_eq!(reversed[0], first);
+
+    let candidates = ffmpeg::ffmpeg_search_candidates_with_app(None);
+    if let Ok(exe) = env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let expected_bin = if cfg!(windows) {
+                exe_dir.join("ffmpeg.exe")
+            } else {
+                exe_dir.join("ffmpeg")
+            };
+            assert_eq!(candidates.first(), Some(&expected_bin));
+        }
+    }
+}
+
+#[test]
+fn resolve_download_dir_honors_valid_custom_dir_and_rejects_traversal() {
+    let default_root = env::temp_dir().join("ttlyte-default-dl");
+    assert_eq!(
+        storage::resolve_download_dir_with_custom(default_root.clone(), None).unwrap(),
+        default_root.join("TikTok-Lyte")
+    );
+    assert_eq!(
+        storage::resolve_download_dir_with_custom(default_root.clone(), Some("   ")).unwrap(),
+        default_root.join("TikTok-Lyte")
+    );
+
+    let custom_dir = env::temp_dir().join("ttlyte-custom-dl");
+    let custom_str = custom_dir.to_string_lossy().into_owned();
+    assert_eq!(
+        storage::resolve_download_dir_with_custom(default_root.clone(), Some(&custom_str))
+            .unwrap(),
+        custom_dir
+    );
+
+    assert!(
+        storage::resolve_download_dir_with_custom(default_root.clone(), Some("relative/dir"))
+            .is_err()
+    );
+    let traversal = custom_dir.join("..").join("escape");
+    assert!(storage::resolve_download_dir_with_custom(
+        default_root,
+        Some(&traversal.to_string_lossy())
+    )
+    .is_err());
+}
+
+#[test]
+fn collect_item_fallback_candidates_filters_dash_without_ffmpeg_and_pairs_audio() {
+    let dash_fmt = MediaFormat {
+        id: "dash-1080".to_string(),
+        label: "1080p DASH".to_string(),
+        width: 1080,
+        height: 1920,
+        bandwidth: 4_000_000,
+        codecs: "avc1".to_string(),
+        ext: "mp4".to_string(),
+        requires_mux: true,
+        video_url: "https://v16-webapp-prime.tiktok.com/dash/video.mp4".to_string(),
+        audio_url: Some("https://sf16-ies-music-va.tiktokcdn.com/dash/track.m4a".to_string()),
+        fallback_urls: vec!["https://v19-webapp-prime.tiktok.com/dash/video-mirror.mp4".to_string()],
+    };
+    let prog_fmt = MediaFormat {
+        id: "prog-720".to_string(),
+        label: "720p".to_string(),
+        width: 720,
+        height: 1280,
+        bandwidth: 1_500_000,
+        codecs: "avc1".to_string(),
+        ext: "mp4".to_string(),
+        requires_mux: false,
+        video_url: "https://v16-webapp-prime.tiktok.com/prog/video.mp4".to_string(),
+        audio_url: None,
+        fallback_urls: vec!["https://v19-webapp-prime.tiktok.com/prog/video-mirror.mp4".to_string()],
+    };
+    let item = MediaItem {
+        index: 0,
+        kind: "video".to_string(),
+        thumbnail_url: None,
+        formats: vec![dash_fmt.clone(), prog_fmt.clone()],
+    };
+    let music = Some("https://sf16-ies-music-va.tiktokcdn.com/obj/music.mp3");
+
+    let no_ffmpeg = storage::collect_item_fallback_candidates(&item, &prog_fmt, false, music);
+    assert!(no_ffmpeg.iter().all(|c| !c.requires_mux));
+    assert_eq!(no_ffmpeg.len(), 1);
+    assert_eq!(
+        no_ffmpeg[0].url,
+        "https://v19-webapp-prime.tiktok.com/prog/video-mirror.mp4"
+    );
+
+    let with_ffmpeg = storage::collect_item_fallback_candidates(&item, &dash_fmt, true, music);
+    assert_eq!(with_ffmpeg.len(), 3);
+    assert!(with_ffmpeg[0].requires_mux);
+    assert_eq!(
+        with_ffmpeg[0].audio_url.as_deref(),
+        Some("https://sf16-ies-music-va.tiktokcdn.com/dash/track.m4a")
+    );
+    assert!(!with_ffmpeg[1].requires_mux);
+    assert_eq!(with_ffmpeg[1].audio_url.as_deref(), music);
+}
+
+#[test]
+fn fetch_audio_only_to_path_rejects_invalid_and_non_tiktok_sources() {
+    let guard = TempDirGuard::new("audio-reject");
+    let target = guard.0.join("out.m4a");
+    let bad_videos = vec![
+        "https://evil.example/video.mp4".to_string(),
+        "https://v16-webapp-prime.tiktok.com/stream/playlist.m3u8".to_string(),
+    ];
+    let err = storage::fetch_audio_only_to_path(
+        &bad_videos,
+        &[],
+        Some("https://evil.example/music.mp3"),
+        "https://www.tiktok.com/",
+        DEFAULT_UA,
+        None,
+        &target,
+        None,
+    )
+    .expect_err("non-TikTok and HLS sources must fail");
+    assert!(err.contains("MP4") || err.contains("music.playUrl"));
+    assert!(!target.exists());
+}
+

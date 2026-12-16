@@ -8,6 +8,18 @@ fn pick_item_format<'a>(item: &'a MediaItem, format_id: Option<&str>) -> Option<
         .or_else(|| item.formats.first())
 }
 
+fn pick_item_format_with_ffmpeg<'a>(
+    item: &'a MediaItem,
+    format_id: Option<&str>,
+    has_ffmpeg: bool,
+) -> Option<&'a MediaFormat> {
+    let chosen = pick_item_format(item, format_id)?;
+    if chosen.requires_mux && !has_ffmpeg {
+        return item.formats.iter().find(|f| !f.requires_mux).or(Some(chosen));
+    }
+    Some(chosen)
+}
+
 fn selected_item(post: &InspectedPost, item_index: usize) -> Option<&MediaItem> {
     post.items.get(item_index).or_else(|| post.items.first())
 }
@@ -145,6 +157,64 @@ pub async fn save_caption_file(
     .await
 }
 
+fn collect_audio_extraction_sources(
+    item: Option<&MediaItem>,
+    selected_format: Option<&MediaFormat>,
+) -> (Vec<String>, Vec<String>) {
+    let mut dash_audio_urls = Vec::new();
+    let mut seen_audio = HashSet::new();
+    let push_audio = |list: &mut Vec<String>, seen: &mut HashSet<String>, url: Option<&str>| {
+        if let Some(clean) = url.map(str::trim).filter(|u| !u.is_empty()) {
+            if seen.insert(clean.to_string()) {
+                list.push(clean.to_string());
+            }
+        }
+    };
+    if let Some(fmt) = selected_format {
+        push_audio(&mut dash_audio_urls, &mut seen_audio, fmt.audio_url.as_deref());
+    }
+    if let Some(it) = item {
+        for fmt in &it.formats {
+            push_audio(&mut dash_audio_urls, &mut seen_audio, fmt.audio_url.as_deref());
+        }
+    }
+
+    let mut video_urls = Vec::new();
+    let mut seen_video = HashSet::new();
+    let push_video = |list: &mut Vec<String>, seen: &mut HashSet<String>, url: &str| {
+        let clean = url.trim();
+        if !clean.is_empty() && seen.insert(clean.to_string()) {
+            list.push(clean.to_string());
+        }
+    };
+
+    if let Some(it) = item {
+        // Prefer progressive MP4s first since they always bundle audio + video.
+        for fmt in it.formats.iter().filter(|f| !f.requires_mux) {
+            push_video(&mut video_urls, &mut seen_video, &fmt.video_url);
+            for fb in &fmt.fallback_urls {
+                push_video(&mut video_urls, &mut seen_video, fb);
+            }
+        }
+    }
+    if let Some(fmt) = selected_format {
+        push_video(&mut video_urls, &mut seen_video, &fmt.video_url);
+        for fb in &fmt.fallback_urls {
+            push_video(&mut video_urls, &mut seen_video, fb);
+        }
+    }
+    if let Some(it) = item {
+        for fmt in &it.formats {
+            push_video(&mut video_urls, &mut seen_video, &fmt.video_url);
+            for fb in &fmt.fallback_urls {
+                push_video(&mut video_urls, &mut seen_video, fb);
+            }
+        }
+    }
+
+    (video_urls, dash_audio_urls)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn download_audio_mode(
     app: &AppHandle,
@@ -162,10 +232,9 @@ async fn download_audio_mode(
         .filter(|item| item.kind == "video")
         .or_else(|| post.items.iter().find(|item| item.kind == "video"));
     let selected_format = item.and_then(|item| pick_item_format(item, format_id));
-    let video_url = selected_format.map(|format| format.video_url.clone());
-    let dash_audio_url = selected_format.and_then(|format| format.audio_url.clone());
+    let (video_urls, dash_audio_urls) = collect_audio_extraction_sources(item, selected_format);
     let music_url = post.music_url.clone();
-    if video_url.is_none() && music_url.is_none() {
+    if video_urls.is_empty() && dash_audio_urls.is_empty() && music_url.is_none() {
         return Err(
             "Bài đăng không có music.playUrl hoặc luồng MP4 để trích xuất âm thanh.".to_string(),
         );
@@ -180,8 +249,8 @@ async fn download_audio_mode(
     let saved_path = target_path.to_string_lossy().into_owned();
     tokio::task::spawn_blocking(move || {
         fetch_audio_only_to_path(
-            video_url.as_deref(),
-            dash_audio_url.as_deref(),
+            &video_urls,
+            &dash_audio_urls,
             music_url.as_deref(),
             &referer,
             &ua,
@@ -215,12 +284,12 @@ async fn download_single_mode(
 ) -> Result<DownloadOutcome, String> {
     let item = selected_item(post, item_index)
         .ok_or_else(|| "Không tìm thấy mục nội dung đã chọn.".to_string())?;
-    let chosen = pick_item_format(item, format_id)
+    let chosen = pick_item_format_with_ffmpeg(item, format_id, ffmpeg_path.is_some())
         .ok_or_else(|| "Không có định dạng tải xuống phù hợp cho mục này.".to_string())?;
     if chosen.requires_mux && ffmpeg_path.is_none() {
         return Err(
-            "Định dạng DASH này chỉ chứa video track riêng. Không có FFmpeg để ghép audio; \
-             hãy chọn luồng MP4 progressive có sẵn hình và tiếng."
+            "Định dạng DASH này chỉ chứa video track riêng. Không có FFmpeg để ghép audio và \
+             bài đăng không có luồng MP4 progressive dự phòng."
                 .to_string(),
         );
     }
@@ -228,17 +297,23 @@ async fn download_single_mode(
     let stem = item_file_stem(post, item);
     let (effective_kind, target_ext) = media_kind_and_ext(item, chosen);
     let target_path = target_path_in_downloads(app, &target_ext, None, Some(&stem), false)?;
-    let video_url = chosen.video_url.clone();
-    let fallback_candidates =
-        collect_item_fallback_candidates(item, &video_url, ffmpeg_path.is_some());
-    let fallback_audio_url = resolve_fallback_audio_url(chosen, post, ffmpeg_path.is_some());
+    let primary = MediaCandidate {
+        url: chosen.video_url.clone(),
+        requires_mux: chosen.requires_mux,
+        audio_url: resolve_fallback_audio_url(chosen, post, ffmpeg_path.is_some()),
+    };
+    let fallback_candidates = collect_item_fallback_candidates(
+        item,
+        chosen,
+        ffmpeg_path.is_some(),
+        post.music_url.as_deref(),
+    );
 
     let (final_path, warning) = tokio::task::spawn_blocking(move || {
         fetch_media_with_fallbacks(
-            &video_url,
+            &primary,
             &fallback_candidates,
             &effective_kind,
-            fallback_audio_url.as_deref(),
             &referer,
             &ua,
             cookie_header.as_deref(),
@@ -314,9 +389,9 @@ async fn download_bundle_mode(
 
     for (idx, item) in post.items.iter().enumerate() {
         let chosen = if idx == item_index {
-            pick_item_format(item, format_id)
+            pick_item_format_with_ffmpeg(item, format_id, ffmpeg_path.is_some())
         } else {
-            pick_item_format(item, None)
+            pick_item_format_with_ffmpeg(item, None, ffmpeg_path.is_some())
         };
         let Some(fmt) = chosen else {
             completed_items += 1;
@@ -327,8 +402,8 @@ async fn download_bundle_mode(
             indexed_results.push((
                 idx,
                 Err(
-                    "Bỏ qua luồng DASH video-only vì không có FFmpeg để ghép audio; \
-                     không lưu MP4 bị mất tiếng."
+                    "Bỏ qua luồng DASH video-only vì không có FFmpeg để ghép audio và không có \
+                     luồng MP4 progressive dự phòng."
                         .to_string(),
                 ),
             ));
@@ -341,10 +416,17 @@ async fn download_bundle_mode(
         let (effective_kind, target_ext) = media_kind_and_ext(item, fmt);
         let target_path =
             target_path_in_downloads(app, &target_ext, Some(&subfolder), Some(&stem), false)?;
-        let v_url = fmt.video_url.clone();
-        let fallback_candidates =
-            collect_item_fallback_candidates(item, &v_url, ffmpeg_path.is_some());
-        let fallback_audio_url = resolve_fallback_audio_url(fmt, post, ffmpeg_path.is_some());
+        let primary = MediaCandidate {
+            url: fmt.video_url.clone(),
+            requires_mux: fmt.requires_mux,
+            audio_url: resolve_fallback_audio_url(fmt, post, ffmpeg_path.is_some()),
+        };
+        let fallback_candidates = collect_item_fallback_candidates(
+            item,
+            fmt,
+            ffmpeg_path.is_some(),
+            post.music_url.as_deref(),
+        );
         let ffmpeg_clone = ffmpeg_path.clone();
         let ref_clone = referer.to_string();
         let ua_clone = ua.to_string();
@@ -360,10 +442,9 @@ async fn download_bundle_mode(
 
         join_set.spawn_blocking(move || {
             let res = fetch_media_with_fallbacks(
-                &v_url,
+                &primary,
                 &fallback_candidates,
                 &effective_kind,
-                fallback_audio_url.as_deref(),
                 &ref_clone,
                 &ua_clone,
                 cookie_clone.as_deref(),

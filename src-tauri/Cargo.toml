@@ -59,9 +59,6 @@ webview2-com = "=0.38.2"
 webkit2gtk = "2"
 x11-dl = "2"
 
-[dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-
 [profile.release]
 opt-level = 3
 lto = true

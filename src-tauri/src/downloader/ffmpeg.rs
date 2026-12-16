@@ -26,7 +26,12 @@ fn executable_adjacent_ffmpeg_candidates() -> Vec<PathBuf> {
     candidates
 }
 
-fn ffmpeg_search_candidates_with_app(app: Option<&AppHandle>) -> Vec<PathBuf> {
+pub(super) fn dedupe_paths_preserving_order(candidates: &mut Vec<PathBuf>) {
+    let mut seen = HashSet::with_capacity(candidates.len());
+    candidates.retain(|path| seen.insert(path.clone()));
+}
+
+pub(super) fn ffmpeg_search_candidates_with_app(app: Option<&AppHandle>) -> Vec<PathBuf> {
     let mut candidates = executable_adjacent_ffmpeg_candidates();
     if let Some(app) = app {
         if let Ok(resource_dir) = app.path().resource_dir() {
@@ -51,8 +56,7 @@ fn ffmpeg_search_candidates_with_app(app: Option<&AppHandle>) -> Vec<PathBuf> {
             candidates.push(PathBuf::from(profile).join(r"scoop\shims\ffmpeg.exe"));
         }
     }
-    candidates.sort();
-    candidates.dedup();
+    dedupe_paths_preserving_order(&mut candidates);
     candidates
 }
 

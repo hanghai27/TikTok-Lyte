@@ -37,6 +37,7 @@ function fixPictureSources(root: ParentNode = document): void {
 }
 
 let pictureFixTimer: number | undefined;
+let pictureObserver: MutationObserver | null = null;
 function schedulePictureFix(): void {
   if (pictureFixTimer !== undefined) return;
   pictureFixTimer = window.setTimeout(() => {
@@ -56,10 +57,23 @@ function installPictureSourceFix(): void {
   }
   // TikTok mutates the feed constantly — batch fixes instead of per-mutation.
   const root = document.documentElement || document;
-  new MutationObserver(schedulePictureFix).observe(root, {
+  pictureObserver = new MutationObserver(schedulePictureFix);
+  pictureObserver.observe(root, {
     childList: true,
     subtree: true,
   });
+  window.addEventListener(
+    "beforeunload",
+    () => {
+      pictureObserver?.disconnect();
+      pictureObserver = null;
+      if (pictureFixTimer !== undefined) {
+        window.clearTimeout(pictureFixTimer);
+        pictureFixTimer = undefined;
+      }
+    },
+    { once: true }
+  );
 }
 
 if (!window.__tiktoklyteInjectEntryInstalled) {

@@ -53,9 +53,7 @@ fn load(app: &AppHandle) -> Map<String, Value> {
 }
 
 /// Keys the settings UI/IPC is allowed to write. Anything else in a patch is
-/// dropped — the tiktok.com origin holds `settings_set`, so an unfiltered
-/// patch would let a remote page plant arbitrary config (e.g. a hostile
-/// `syncManifestUrl`/`updateFeedUrl` that sync.rs would later fetch).
+/// dropped so only known, validated configuration keys can be persisted.
 const WRITABLE_KEYS: &[&str] = &[
     "zoom",
     "alwaysOnTop",
@@ -86,13 +84,39 @@ fn is_safe_settings_url(raw: &str) -> bool {
     raw.len() <= 2048 && crate::downloader::is_safe_http_url(raw)
 }
 
+/// Validate optional custom download directory: empty uses OS default,
+/// otherwise require an absolute path free of `..` and control characters.
+pub fn validate_custom_download_dir(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 || trimmed.contains(['\0', '\r', '\n']) {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    Some(path.to_path_buf())
+}
+
 /// Sanitize one patch entry; returns `None` when the value is unusable so the
 /// caller can skip it instead of persisting garbage.
 fn sanitize_value(key: &str, value: &Value) -> Option<Value> {
     match key {
         "zoom" => value.as_f64().map(|z| json!(z.clamp(25.0, 500.0))),
         "syncIntervalMinutes" => value.as_u64().map(|m| json!(m.clamp(5, 24 * 60))),
-        "downloadDir" | "summonShortcut" => value
+        "downloadDir" => {
+            let raw = value.as_str()?.trim();
+            if raw.is_empty() {
+                Some(json!(""))
+            } else {
+                validate_custom_download_dir(raw).map(|clean| json!(clean.to_string_lossy()))
+            }
+        }
+        "summonShortcut" => value
             .as_str()
             .map(|s| json!(s.trim().chars().take(512).collect::<String>())),
         "syncManifestUrl" | "updateFeedUrl" => {
@@ -219,5 +243,19 @@ mod tests {
             .expect("parse settings");
         assert_eq!(saved["alwaysOnTop"], true);
         std::fs::remove_dir_all(dir).expect("remove test settings directory");
+    }
+
+    #[test]
+    fn sanitize_value_rejects_relative_and_traversal_download_dirs() {
+        assert_eq!(sanitize_value("downloadDir", &json!("")), Some(json!("")));
+        assert_eq!(sanitize_value("downloadDir", &json!("relative/dir")), None);
+        let abs = std::env::temp_dir();
+        let abs_str = abs.to_string_lossy().into_owned();
+        assert_eq!(
+            sanitize_value("downloadDir", &json!(abs_str)),
+            Some(json!(abs.to_string_lossy().into_owned()))
+        );
+        let traversal = abs.join("..").join("escape").to_string_lossy().into_owned();
+        assert_eq!(sanitize_value("downloadDir", &json!(traversal)), None);
     }
 }

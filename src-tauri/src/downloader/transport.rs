@@ -194,9 +194,10 @@ fn validate_downloaded_media_file(target_path: &Path) -> Result<u64, String> {
 fn format_curl_download_error(curl: &str, output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     if stderr.contains("403") {
-        return "TikTok/CDN từ chối URL media (HTTP 403). Ứng dụng đã thử URL mới và chỉ \
-                gửi cookie tt_chain_token cho CDN; nếu vẫn bị từ chối, TikTok có thể đang khóa \
-                luồng theo phiên đăng nhập hoặc mạng hiện tại. Hãy đăng nhập lại TikTok rồi thử lại."
+        return "TikTok/CDN từ chối URL media (HTTP 403). Ứng dụng đã thử URL mới và chỉ gửi \
+                cookie tt_chain_token cho CDN; nếu vẫn bị từ chối, TikTok có thể đang khóa \
+                luồng theo phiên đăng nhập hoặc mạng hiện tại. Hãy đăng nhập lại TikTok rồi \
+                thử lại."
             .to_string();
     }
     format!("{curl} exited with status {}: {}", output.status, stderr.trim())
@@ -467,7 +468,8 @@ async fn probe_post_via_tiktok_window(
     let force_refresh_js = if force_refresh { "true" } else { "false" };
     let script = format!(
         "if (window.__tiktoklyteTools && window.__tiktoklyteTools.probePostForDownloader) \
-         window.__tiktoklyteTools.probePostForDownloader({req_json}, {url_json}, {force_refresh_js});"
+         window.__tiktoklyteTools.probePostForDownloader({req_json}, {url_json}, \
+         {force_refresh_js});"
     );
     if tt_win.eval(&script).is_err() {
         return None;
@@ -591,6 +593,7 @@ async fn inspect_tiktok_post_http_mode(
             }
         }
         http_joined = &mut http_handle => {
+            let http_res = http_joined.map_err(|e| e.to_string())?;
             match http_res {
                 Ok(post) => {
                     let mut best = merge_with_optional_seed(post, seed_post);

@@ -515,6 +515,8 @@ fn watch_main_window(w: WebviewWindow) {
     #[cfg(windows)]
     let mut audio_synced: Option<(bool, std::time::Instant)> = None;
     #[cfg(windows)]
+    const STARTUP_AUDIO_RECONCILE: std::time::Duration = std::time::Duration::from_secs(2);
+    #[cfg(windows)]
     const VISIBLE_AUDIO_RECONCILE: std::time::Duration = std::time::Duration::from_secs(15);
     let mut startup_ticks = 0u32;
     let mut startup_reported = false;
@@ -551,6 +553,8 @@ fn watch_main_window(w: WebviewWindow) {
             }
             let interval = if hidden {
                 HIDDEN_POLL
+            } else if startup_ticks < 20 {
+                STARTUP_AUDIO_RECONCILE
             } else {
                 VISIBLE_AUDIO_RECONCILE
             };
@@ -1436,7 +1440,8 @@ const POPUP_INIT_JS: &str = r#"
                 if (root && !document.getElementById('TikTok-Lyte-dark-canvas')) {
                     var darkStyle = document.createElement('style');
                     darkStyle.id = 'TikTok-Lyte-dark-canvas';
-                    darkStyle.textContent = 'html, body { background-color: #0d0e15 !important; color: #fff !important; }';
+                    darkStyle.textContent =
+                        'html, body { background-color: #0d0e15 !important; color: #fff !important; }';
                     root.appendChild(darkStyle);
                 }
                 if (document.documentElement) {
@@ -1456,11 +1461,14 @@ const POPUP_INIT_JS: &str = r#"
             popupDarkObserver.observe(document, { childList: true, subtree: true });
             applyDark();
         }
-        setInterval(function() {
+        var closeTimer = setInterval(function() {
             try {
-                var isTikTok = location.hostname === 'tiktok.com' || location.hostname.endsWith('.tiktok.com');
-                var isLoginSelection = location.pathname === '/login' || location.pathname === '/login/';
+                var host = location.hostname;
+                var isTikTok = host === 'tiktok.com' || host.endsWith('.tiktok.com');
+                var isLoginSelection =
+                    location.pathname === '/login' || location.pathname === '/login/';
                 if (isTikTok && !isLoginSelection) {
+                    clearInterval(closeTimer);
                     window.close();
                 }
             } catch (e) {}
