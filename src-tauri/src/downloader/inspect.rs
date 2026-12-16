@@ -344,7 +344,7 @@ fn normalize_tiktok_codec(raw: &str, is_bytevc1: bool) -> String {
     }
 }
 
-fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _legacy_flag: bool) {
+pub(super) fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _legacy_flag: bool) {
     let ffmpeg_available = ffmpeg_available();
     formats.sort_by(|a, b| {
         let area_a = (a.width as u64) * (a.height as u64);
