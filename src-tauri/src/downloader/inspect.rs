@@ -345,11 +345,18 @@ fn normalize_tiktok_codec(raw: &str, is_bytevc1: bool) -> String {
 }
 
 fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _legacy_flag: bool) {
+    let ffmpeg_available = ffmpeg_available();
     formats.sort_by(|a, b| {
         let area_a = (a.width as u64) * (a.height as u64);
         let area_b = (b.width as u64) * (b.height as u64);
-        video_codec_rank(&b.codecs)
-            .cmp(&video_codec_rank(&a.codecs))
+        let is_1080p_a = a.width.min(a.height) == 1080;
+        let is_1080p_b = b.width.min(b.height) == 1080;
+        // Without FFmpeg, progressive formats (which do not need a DASH mux)
+        // must outrank video-only DASH tracks so MP4 remains downloadable.
+        (!ffmpeg_available && a.requires_mux)
+            .cmp(&(!ffmpeg_available && b.requires_mux))
+            .then_with(|| is_1080p_b.cmp(&is_1080p_a))
+            .then_with(|| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs)))
             .then_with(|| area_b.cmp(&area_a))
             .then_with(|| b.bandwidth.cmp(&a.bandwidth))
     });
@@ -418,14 +425,6 @@ pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<Medi
     if let Some(manifest) = json_str(vid, &["video_dash_manifest", "dashManifest"]) {
         let (dash_videos, dash_audios) = parse_dash_manifest(manifest);
         let best_audio = dash_audios.first().map(|track| track.url.clone());
-        if let Some(audio_url) = best_audio.as_ref() {
-            for format in &mut formats {
-                if format.audio_url.is_none() {
-                    format.audio_url = Some(audio_url.clone());
-                    format.requires_mux = true;
-                }
-            }
-        }
         for (idx, track) in dash_videos.into_iter().enumerate() {
             let suffix = if best_audio.is_some() {
                 " (DASH · AAC mux)"
