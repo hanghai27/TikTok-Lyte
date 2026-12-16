@@ -65,6 +65,40 @@ fn video_formats_keep_dash_audio_attached_and_choose_avc_first() {
 }
 
 #[test]
+fn default_video_format_prefers_1080p_before_higher_resolution() {
+    let mut formats = vec![
+        MediaFormat {
+            id: "4k-h264".to_string(),
+            label: "2160p".to_string(),
+            width: 2160,
+            height: 3840,
+            bandwidth: 8_000_000,
+            codecs: "avc1".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/4k.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
+        MediaFormat {
+            id: "1080-hevc".to_string(),
+            label: "1080p".to_string(),
+            width: 1080,
+            height: 1920,
+            bandwidth: 4_000_000,
+            codecs: "hvc1".to_string(),
+            ext: "mp4".to_string(),
+            requires_mux: false,
+            video_url: "https://v16-webapp-prime.tiktok.com/1080.mp4".to_string(),
+            audio_url: None,
+            fallback_urls: Vec::new(),
+        },
+    ];
+    sort_and_annotate_video_formats(&mut formats, false);
+    assert_eq!(formats[0].id, "1080-hevc");
+}
+
+#[test]
 fn mp4_validation_does_not_require_ffmpeg_when_unavailable() {
     let path = unique_temp_media_path("mp4-no-ffmpeg", "mp4");
     fs::write(&path, b"\0\0\0\x18ftypisom").expect("write MP4 header");
