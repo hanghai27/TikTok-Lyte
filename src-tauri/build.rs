@@ -11,7 +11,10 @@ fn main() {
     // Without them, the app's ACL manifest has no entries for the commands,
     // and Tauri REJECTS every invoke coming from a remote origin
     // (https://www.tiktok.com) or local downloader with "Command ... not allowed by ACL".
-    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+    let is_windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+
+    let mut attributes = tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "open_external_url",
             "open_downloads_folder",
@@ -27,6 +30,25 @@ fn main() {
             "sync_check",
             "update_check",
         ]),
-    ))
-    .expect("failed to run tauri-build");
+    );
+    if is_windows_msvc {
+        let win = tauri_build::WindowsAttributes::new_without_app_manifest();
+        attributes = attributes.windows_attributes(win);
+    }
+    tauri_build::try_build(attributes).expect("failed to run tauri-build");
+
+    // tauri-build only links its Windows manifest into `[[bin]]` targets via
+    // `rustc-link-arg-bins`, leaving `[lib]` unit-test binaries without
+    // Common Controls v6 (`STATUS_ENTRYPOINT_NOT_FOUND` / 0xc0000139 on Windows).
+    // Embedding `common-controls.manifest` here covers both test harnesses and bins.
+    if is_windows_msvc {
+        if let Ok(dir) = std::env::var("CARGO_MANIFEST_DIR") {
+            let manifest = std::path::PathBuf::from(dir).join("common-controls.manifest");
+            if manifest.is_file() {
+                println!("cargo:rerun-if-changed=common-controls.manifest");
+                println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+                println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+            }
+        }
+    }
 }
