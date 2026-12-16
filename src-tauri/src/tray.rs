@@ -143,12 +143,7 @@ fn eval_page_helper(
     let _ = main.eval(script);
 }
 
-fn eval_restored_helper(
-    app: &AppHandle,
-    helper: &str,
-    statement: &str,
-    allow_messages_page: bool,
-) {
+fn eval_restored_helper(app: &AppHandle, helper: &str, statement: &str, allow_messages_page: bool) {
     with_restored_main(app, |main| {
         eval_page_helper(main, helper, statement, allow_messages_page);
     });
@@ -219,8 +214,7 @@ fn build_tray_menu(app: &AppHandle) -> Result<TrayMenuBundle, Box<dyn std::error
         MenuItemBuilder::with_id("toggle_autoscroll", "📜 Bật / Tắt tự động cuộn (A)")
             .build(app)?;
     let toggle_pip = MenuItemBuilder::with_id("toggle_pip", "🖼️ Hình trong hình (P)").build(app)?;
-    let speed_10 =
-        MenuItemBuilder::with_id("speed_10", "⚡ Tốc độ bình thường 1.0x").build(app)?;
+    let speed_10 = MenuItemBuilder::with_id("speed_10", "⚡ Tốc độ bình thường 1.0x").build(app)?;
     let speed_15 = MenuItemBuilder::with_id("speed_15", "⚡ Tốc độ 1.5x").build(app)?;
     let speed_20 = MenuItemBuilder::with_id("speed_20", "⚡ Tốc độ 2.0x").build(app)?;
 
@@ -406,7 +400,10 @@ fn handle_always_top(app: &AppHandle, menu_item: &MenuItem<Wry>) {
                 );
             }
             Err(error) => {
-                notify_main(main, &format!("Không thể thay đổi trạng thái ghim: {error}"));
+                notify_main(
+                    main,
+                    &format!("Không thể thay đổi trạng thái ghim: {error}"),
+                );
             }
         }
     });

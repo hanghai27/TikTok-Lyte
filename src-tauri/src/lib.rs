@@ -832,67 +832,64 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
 
     let start_visible_now = !start_minimized && cfg!(target_os = "linux");
 
-    let window = WebviewWindowBuilder::new(
-        app,
-        MAIN_WINDOW_LABEL,
-        WebviewUrl::App("index.html".into()),
-    )
-    .title("TikTok-Lyte")
-    .inner_size(DEFAULT_INNER_SIZE.0, DEFAULT_INNER_SIZE.1)
-    .min_inner_size(MIN_INNER_SIZE.0, MIN_INNER_SIZE.1)
-    .shadow(false)
-    .center()
-    .visible(!start_minimized || start_visible_now)
-    .background_color(Color(13, 14, 21, 255))
-    .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
-    .on_navigation(move |url| {
-        if is_allowed_in_page_navigation(url) {
-            return true;
-        }
-        diag!(
+    let window =
+        WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
+            .title("TikTok-Lyte")
+            .inner_size(DEFAULT_INNER_SIZE.0, DEFAULT_INNER_SIZE.1)
+            .min_inner_size(MIN_INNER_SIZE.0, MIN_INNER_SIZE.1)
+            .shadow(false)
+            .center()
+            .visible(!start_minimized || start_visible_now)
+            .background_color(Color(13, 14, 21, 255))
+            .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
+            .on_navigation(move |url| {
+                if is_allowed_in_page_navigation(url) {
+                    return true;
+                }
+                diag!(
             "[TikTok-Lyte] External link intercepted ({}), opening in OS default browser...",
             url
         );
-        let _ = commands::auth::open_safe_url_internal(url.as_str());
-        false
-    })
-    .on_document_title_changed(move |window, page_title| {
-        handle_main_document_title_changed(
-            &window,
-            &page_title,
-            &username_cache,
-            &last_applied_title,
-        );
-    })
-    .initialization_script(INIT_JS)
-    .initialization_script(include_str!("../inject.js"))
-    .on_new_window(move |url, _features| {
-        if is_auth_provider_url(&url) {
-            #[cfg(windows)]
-            {
-                create_oauth_popup(&app_handle, &url, _features)
-            }
-            #[cfg(not(windows))]
-            {
-                diag!(
-                    "[TikTok-Lyte] Allowing native related-view OAuth popup: {}",
-                    url
+                let _ = commands::auth::open_safe_url_internal(url.as_str());
+                false
+            })
+            .on_document_title_changed(move |window, page_title| {
+                handle_main_document_title_changed(
+                    &window,
+                    &page_title,
+                    &username_cache,
+                    &last_applied_title,
                 );
-                NewWindowResponse::Allow
-            }
-        } else if !is_tiktok_host(&url) {
-            diag!(
+            })
+            .initialization_script(INIT_JS)
+            .initialization_script(include_str!("../inject.js"))
+            .on_new_window(move |url, _features| {
+                if is_auth_provider_url(&url) {
+                    #[cfg(windows)]
+                    {
+                        create_oauth_popup(&app_handle, &url, _features)
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        diag!(
+                            "[TikTok-Lyte] Allowing native related-view OAuth popup: {}",
+                            url
+                        );
+                        NewWindowResponse::Allow
+                    }
+                } else if !is_tiktok_host(&url) {
+                    diag!(
                 "[TikTok-Lyte] External hyperlink in new window ({}), launching OS browser...",
                 url
             );
-            let _ = commands::auth::open_safe_url_internal(url.as_str());
-            NewWindowResponse::Deny
-        } else {
-            NewWindowResponse::Allow
-        }
-    })
-    .build()
-    .map_err(|e| format!("Failed to build TikTok-Lyte main window: {e}"))?;
+                    let _ = commands::auth::open_safe_url_internal(url.as_str());
+                    NewWindowResponse::Deny
+                } else {
+                    NewWindowResponse::Allow
+                }
+            })
+            .build()
+            .map_err(|e| format!("Failed to build TikTok-Lyte main window: {e}"))?;
 
     #[cfg(target_os = "linux")]
     apply_linux_webview_tuning(&window);
@@ -1251,10 +1248,7 @@ async fn open_settings(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn sync_check(
-    app: AppHandle,
-    manual: Option<bool>,
-) -> Result<serde_json::Value, String> {
+async fn sync_check(app: AppHandle, manual: Option<bool>) -> Result<serde_json::Value, String> {
     sync::sync_check(app, manual.unwrap_or(true)).await
 }
 
@@ -1325,15 +1319,13 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
-                if window.label() == MAIN_WINDOW_LABEL
-                    && close_to_tray_enabled(window.app_handle())
+                if window.label() == MAIN_WINDOW_LABEL && close_to_tray_enabled(window.app_handle())
                 {
                     api.prevent_close();
                     wake_watchdog();
                     if let Some(main) = window.get_webview_window(MAIN_WINDOW_LABEL) {
-                        let _ = main.eval(
-                            "if (window.__onWindowHidden) window.__onWindowHidden();",
-                        );
+                        let _ =
+                            main.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
                         let _ = main.hide();
                     }
                 }
@@ -1345,9 +1337,7 @@ pub fn run() {
             }
             tauri::WindowEvent::Focused(true) if window.label() == MAIN_WINDOW_LABEL => {
                 wake_watchdog();
-                if window.is_visible().unwrap_or(false)
-                    && !window.is_minimized().unwrap_or(false)
-                {
+                if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
                     #[cfg(windows)]
                     let _ = audio::ensure_foreground_audio_ready();
                     if let Some(main) = window.get_webview_window(MAIN_WINDOW_LABEL) {

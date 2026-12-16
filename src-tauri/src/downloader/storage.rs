@@ -9,9 +9,7 @@ impl TempFileGuard {
     }
 
     pub(super) fn path(&self) -> &Path {
-        self.0
-            .as_deref()
-            .unwrap_or_else(|| Path::new(""))
+        self.0.as_deref().unwrap_or_else(|| Path::new(""))
     }
 
     pub(super) fn disarm(mut self) -> Option<PathBuf> {
@@ -87,9 +85,7 @@ pub fn replace_file_atomically(temp_path: &Path, target_path: &Path) -> Result<(
     let backup = unique_temp_media_path_near(target_path, "bak", "tmp");
     if target_exists {
         fs::rename(target_path, &backup).map_err(|error| {
-            format!(
-                "Không thể sao lưu tệp đích; giữ nguyên tệp hiện tại và hủy thay thế: {error}"
-            )
+            format!("Không thể sao lưu tệp đích; giữ nguyên tệp hiện tại và hủy thay thế: {error}")
         })?;
     }
 
@@ -164,11 +160,11 @@ fn prepare_download_folder(app: &AppHandle) -> Result<PathBuf, String> {
     let custom_dir = app
         .try_state::<crate::settings::SettingsState>()
         .and_then(|state| {
-            state
-                .0
-                .lock()
-                .ok()
-                .and_then(|map| map.get("downloadDir").and_then(|v| v.as_str()).map(str::to_string))
+            state.0.lock().ok().and_then(|map| {
+                map.get("downloadDir")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
         });
     let default_downloads = app.path().download_dir().map_err(|e| e.to_string())?;
     let dir = resolve_download_dir_with_custom(default_downloads, custom_dir.as_deref())?;
@@ -435,7 +431,14 @@ fn mux_required_dash_audio(
              tiếng."
                 .to_string()
         })?;
-    mux_audio_stream_into_mp4(ffmpeg.as_path(), video_path, audio_url, referer, ua, cookie_header)
+    mux_audio_stream_into_mp4(
+        ffmpeg.as_path(),
+        video_path,
+        audio_url,
+        referer,
+        ua,
+        cookie_header,
+    )
 }
 
 /// Best-effort audio mux for progressive MP4 streams when FFmpeg detects no audio track.

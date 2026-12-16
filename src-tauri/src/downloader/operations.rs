@@ -15,7 +15,11 @@ fn pick_item_format_with_ffmpeg<'a>(
 ) -> Option<&'a MediaFormat> {
     let chosen = pick_item_format(item, format_id)?;
     if chosen.requires_mux && !has_ffmpeg {
-        return item.formats.iter().find(|f| !f.requires_mux).or(Some(chosen));
+        return item
+            .formats
+            .iter()
+            .find(|f| !f.requires_mux)
+            .or(Some(chosen));
     }
     Some(chosen)
 }
@@ -48,10 +52,7 @@ fn resolve_fallback_audio_url(
     if !has_ffmpeg {
         return None;
     }
-    chosen
-        .audio_url
-        .clone()
-        .or_else(|| post.music_url.clone())
+    chosen.audio_url.clone().or_else(|| post.music_url.clone())
 }
 
 fn emit_bundle_progress(
@@ -171,11 +172,19 @@ fn collect_audio_extraction_sources(
         }
     };
     if let Some(fmt) = selected_format {
-        push_audio(&mut dash_audio_urls, &mut seen_audio, fmt.audio_url.as_deref());
+        push_audio(
+            &mut dash_audio_urls,
+            &mut seen_audio,
+            fmt.audio_url.as_deref(),
+        );
     }
     if let Some(it) = item {
         for fmt in &it.formats {
-            push_audio(&mut dash_audio_urls, &mut seen_audio, fmt.audio_url.as_deref());
+            push_audio(
+                &mut dash_audio_urls,
+                &mut seen_audio,
+                fmt.audio_url.as_deref(),
+            );
         }
     }
 
