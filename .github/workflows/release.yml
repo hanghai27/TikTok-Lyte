@@ -52,18 +52,25 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Download FFmpeg for Windows bundling
+      - name: Download and stage FFmpeg for Windows bundling
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path tools | Out-Null
-          $zip = "ffmpeg-win64-gpl.zip"
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE/tools" | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP "ffmpeg-win64-gpl.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "ffmpeg-extract"
+          New-Item -ItemType Directory -Force -Path $extract | Out-Null
           Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
-          tar -xf $zip
-          $ffmpeg = Get-ChildItem -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          tar -xf $zip -C $extract
+          $ffmpeg = Get-ChildItem -Path $extract -Recurse -File -Filter ffmpeg.exe | Select-Object -First 1
           if (-not $ffmpeg) { throw "ffmpeg.exe not found inside downloaded archive" }
-          Copy-Item $ffmpeg.FullName tools/ffmpeg.exe
+          Copy-Item -LiteralPath $ffmpeg.FullName -Destination "$env:GITHUB_WORKSPACE/tools/ffmpeg.exe" -Force
+          $staged = Get-Item "$env:GITHUB_WORKSPACE/tools/ffmpeg.exe"
+          if ($staged.Length -lt 1000000) { throw "Staged ffmpeg.exe is unexpectedly small ($($staged.Length) bytes)" }
+          Write-Host "Staged FFmpeg: $($staged.FullName) ($($staged.Length) bytes)"
+          Get-ChildItem "$env:GITHUB_WORKSPACE/tools" | Format-Table FullName,Length
           Remove-Item $zip -Force
-          Get-ChildItem -Recurse -Directory | Where-Object { $_.Name -like 'ffmpeg-*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item $extract -Recurse -Force
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -79,6 +86,13 @@ jobs:
             ~/.cargo/git/db/
           key: windows-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: windows-cargo-
+
+      - name: Verify FFmpeg resource before Tauri bundling
+        shell: pwsh
+        run: |
+          $ffmpeg = Get-Item "tools/ffmpeg.exe" -ErrorAction Stop
+          if ($ffmpeg.Length -lt 1000000) { throw "FFmpeg resource missing or incomplete: $($ffmpeg.FullName)" }
+          Write-Host "Tauri resource source verified: $($ffmpeg.FullName)"
 
       - name: Build Tauri bundles & standalone
         run: npm run tauri:build
@@ -101,6 +115,12 @@ jobs:
             New-Item -ItemType Directory -Force -Path "$portableDir/resources" | Out-Null
             Copy-Item $exeSrc.FullName "$portableDir/TikTok-Lyte.exe"
             Copy-Item "tools/ffmpeg.exe" "$portableDir/resources/ffmpeg.exe"
+            if (-not (Test-Path -LiteralPath "$portableDir/resources/ffmpeg.exe" -PathType Leaf)) {
+              throw "Portable ZIP is missing resources/ffmpeg.exe"
+            }
+            $portableFfmpeg = Get-Item "$portableDir/resources/ffmpeg.exe"
+            if ($portableFfmpeg.Length -lt 1000000) { throw "Portable ZIP FFmpeg is incomplete." }
+            Write-Host "Portable FFmpeg staged: $($portableFfmpeg.FullName) ($($portableFfmpeg.Length) bytes)"
             Compress-Archive -Path "$portableDir/*" -DestinationPath "release-files/TikTok-Lyte_${tag}_windows-x86_64-portable.zip" -Force
           }
 
