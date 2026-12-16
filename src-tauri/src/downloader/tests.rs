@@ -65,6 +65,15 @@ fn video_formats_keep_dash_audio_attached_and_choose_avc_first() {
 }
 
 #[test]
+fn mp4_validation_does_not_require_ffmpeg_when_unavailable() {
+    let path = unique_temp_media_path("mp4-no-ffmpeg", "mp4");
+    fs::write(&path, b"\\0\\0\\0\\x18ftypisom").expect("write MP4 header");
+    validate_or_remove_mp4(&path, None).expect("header-valid MP4 should be saved without FFmpeg");
+    assert!(path.is_file());
+    let _ = fs::remove_file(path);
+}
+
+#[test]
 fn validates_standalone_audio_headers_without_accepting_html() {
     assert!(is_valid_m4a_header(b"\0\0\0\x18ftypM4A "));
     assert!(is_valid_audio_header(b"ID3\x04\0\0"));
