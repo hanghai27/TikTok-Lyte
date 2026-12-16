@@ -356,8 +356,10 @@ fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _legacy_flag: bo
         (!ffmpeg_available && a.requires_mux)
             .cmp(&(!ffmpeg_available && b.requires_mux))
             .then_with(|| is_1080p_b.cmp(&is_1080p_a))
-            .then_with(|| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs)))
+            // Outside the explicit 1080p preference, choose the highest
+            // available resolution first; use H.264 to break equal-resolution ties.
             .then_with(|| area_b.cmp(&area_a))
+            .then_with(|| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs)))
             .then_with(|| b.bandwidth.cmp(&a.bandwidth))
     });
     if let Some(top) = formats.first_mut() {
