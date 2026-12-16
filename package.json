@@ -5,18 +5,7 @@
   "description": "Lightweight TikTok desktop client built with Tauri v2 + Rust.",
   "type": "module",
   "license": "MIT",
-  "author": {
-    "name": "5evenTeam",
-    "url": "https://github.com/5evenTeam"
-  },
-  "homepage": "https://github.com/5evenTeam/tiktok-desktop",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/5evenTeam/tiktok-desktop.git"
-  },
-  "bugs": {
-    "url": "https://github.com/5evenTeam/tiktok-desktop/issues"
-  },
+  "author": "5evenTeam",
   "scripts": {
     "dev": "vite --config vite.ui.config.ts --host 0.0.0.0 --port 3000",
     "icons": "tauri icon ui/assets/brand.svg",
