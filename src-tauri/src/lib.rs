@@ -1337,19 +1337,15 @@ async fn download_post_selection(
             if first_error.contains("403")
                 || first_error.to_ascii_lowercase().contains("forbidden") =>
         {
-            let refreshed_post = downloader::refresh_tiktok_post_http(
-                &app,
-                &probe_state,
-                &source_label,
-                post_url,
-            )
-            .await
-            .map_err(|refresh_error| {
-                format!(
+            let refreshed_post =
+                downloader::refresh_tiktok_post_http(&app, &probe_state, &source_label, post_url)
+                    .await
+                    .map_err(|refresh_error| {
+                        format!(
                     "{first_error}\n\nKhông thể lấy URL CDN mới khi phân tích lại bài đăng: \
                      {refresh_error}"
                 )
-            })?;
+                    })?;
 
             let refreshed_cookie_header =
                 downloader::tiktok_auth_cookies(&app, &source_label).or(cookie_header);
