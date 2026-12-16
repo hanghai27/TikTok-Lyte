@@ -197,14 +197,27 @@
     return postItemCount > 1 ? `${slideIndex + 1} / ${postItemCount} ${kindTag}` : kindTag;
   }
 
+  function formatVideoCodecLabel(rawCodec: string | undefined): string {
+    const clean = String(rawCodec || "").trim();
+    if (!clean) return "";
+    const lower = clean.toLowerCase();
+    if (lower.startsWith("avc1.") || lower.startsWith("avc3.")) {
+      return `H.264 (AVC · ${lower})`;
+    }
+    if (lower.includes("avc") || lower.includes("h264") || lower.includes("h.264")) {
+      return "H.264 (AVC)";
+    }
+    return clean.toUpperCase();
+  }
+
   function updateFormatSpec(item: TikTokLyteMediaItem | null) {
     if (!item) return;
     const fmt = selectedFormatForItem(item);
     const dims = fmt && fmt.width && fmt.height ? `${fmt.width}×${fmt.height}` : "";
-    const codec = fmt && fmt.codecs ? fmt.codecs.toUpperCase() : "";
+    const codec = fmt ? formatVideoCodecLabel(fmt.codecs) : "";
     const bitrate = fmt && fmt.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
     const description = item.kind === "video"
-      ? ([codec, bitrate].filter(Boolean).join(" · ") || "Video MP4")
+      ? ([codec, bitrate].filter(Boolean).join(" · ") || "Video MP4 (H.264)")
       : "Ảnh tĩnh";
     formatSpecPreview.textContent = dims ? `${dims} (${description})` : description;
     outputNamePreview.textContent = formatOutputPattern(currentPost, item, currentSlideIndex());

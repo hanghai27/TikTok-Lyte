@@ -109,6 +109,64 @@ fn audio_codec_rank(codecs: &str) -> u8 {
     }
 }
 
+fn matches_codec_token(lower: &str, token: &str) -> bool {
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part == token)
+}
+
+fn is_legacy_non_avc_codec(raw: &str, is_bytevc1: bool) -> bool {
+    if is_bytevc1 {
+        return true;
+    }
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    lower.contains("h265")
+        || lower.contains("h.265")
+        || lower.contains("hevc")
+        || lower.contains("hvc1")
+        || lower.contains("hev1")
+        || lower.contains("bytevc")
+        || lower.contains("vp09")
+        || lower.contains("vp9")
+        || lower.contains("vp8")
+        || lower.contains("av01")
+        || matches_codec_token(&lower, "av1")
+}
+
+fn is_avc_codec(codecs: &str) -> bool {
+    let c = codecs.trim().to_ascii_lowercase();
+    c.contains("avc1")
+        || c.contains("avc3")
+        || c.contains("h264")
+        || c.contains("h.264")
+        || matches_codec_token(&c, "avc")
+}
+
+fn parse_avc_profile_and_level(codecs: &str) -> Option<(u8, u8)> {
+    let lower = codecs.trim().to_ascii_lowercase();
+    for token in lower.split([',', ';', ' ']) {
+        let token = token.trim();
+        let Some(params) = token
+            .strip_prefix("avc1.")
+            .or_else(|| token.strip_prefix("avc3."))
+        else {
+            continue;
+        };
+        if params.len() >= 6 && params.as_bytes()[..6].iter().all(u8::is_ascii_hexdigit) {
+            if let (Ok(profile_idc), Ok(level_idc)) = (
+                u8::from_str_radix(&params[..2], 16),
+                u8::from_str_radix(&params[4..6], 16),
+            ) {
+                return Some((profile_idc, level_idc));
+            }
+        }
+    }
+    None
+}
+
 fn parse_dash_representation(rep: &str, set_head: &str, set_mime: &str) -> Option<DashTrack> {
     let rep_head = rep.split('>').next().unwrap_or("");
     let mime = read_xml_attr(rep_head, "mimeType")
@@ -135,6 +193,9 @@ fn parse_dash_representation(rep: &str, set_head: &str, set_mime: &str) -> Optio
         || (width == 0 && height == 0 && set_mime.contains("audio"));
 
     if !is_audio && width == 0 && height == 0 && !mime.contains("video") {
+        return None;
+    }
+    if !is_audio && is_legacy_non_avc_codec(&codecs, false) {
         return None;
     }
 
@@ -174,6 +235,9 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
             }
         }
     }
+    if videos.iter().any(|track| is_avc_codec(&track.codecs)) {
+        videos.retain(|track| is_avc_codec(&track.codecs));
+    }
     videos.sort_by(|a, b| {
         video_codec_rank(&b.codecs)
             .cmp(&video_codec_rank(&a.codecs))
@@ -190,26 +254,27 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
     (videos, audios)
 }
 
-pub fn video_codec_rank(codecs: &str) -> u8 {
+pub fn video_codec_rank(codecs: &str) -> u32 {
     let c = codecs.trim().to_ascii_lowercase();
     if c.is_empty() {
-        return 2;
+        return 100;
     }
-    if c.contains("avc1") || c.contains("avc3") || c.contains("h264") {
-        4
-    } else if c.contains("hev1")
-        || c.contains("hvc1")
-        || c.contains("hevc")
-        || c.contains("h265")
-        || c.contains("bytevc1")
-    {
-        3
-    } else if c.contains("vp09") || c.contains("vp9") || c.contains("vp8") {
-        1
-    } else if c.contains("av01") || c.contains("av1") {
-        0
+    if is_legacy_non_avc_codec(&c, false) {
+        return 0;
+    }
+    if let Some((profile_idc, level_idc)) = parse_avc_profile_and_level(&c) {
+        let profile_tier = match profile_idc {
+            p if p >= 0x64 => 5, // High / High 10 / High 4:2:2 / High 4:4:4
+            0x4d => 4,           // Main
+            0x42 => 2,           // Baseline / Constrained Baseline
+            _ => 3,              // Extended & other AVC profiles
+        };
+        return 1_000 + profile_tier * 300 + u32::from(level_idc);
+    }
+    if is_avc_codec(&c) {
+        1_500
     } else {
-        2
+        50
     }
 }
 
@@ -220,20 +285,10 @@ fn format_resolution_label(
     codecs: &str,
     suffix: &str,
 ) -> String {
-    let codec_tag = {
-        let c = codecs.trim().to_ascii_lowercase();
-        if c.contains("avc") || c.contains("h264") {
-            " H.264"
-        } else if c.contains("hev")
-            || c.contains("hvc")
-            || c.contains("hevc")
-            || c.contains("h265")
-            || c.contains("bytevc1")
-        {
-            " HEVC"
-        } else {
-            ""
-        }
+    let codec_tag = if is_avc_codec(codecs) {
+        " H.264 (AVC)"
+    } else {
+        ""
     };
     let kbps = if bitrate >= 1000 {
         format!(" · {} kbps", bitrate / 1000)
@@ -332,16 +387,20 @@ fn json_str<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
     None
 }
 
-fn normalize_tiktok_codec(raw: &str, is_bytevc1: bool) -> String {
+fn normalize_avc_codec(raw: &str) -> String {
     let lower = raw.trim().to_ascii_lowercase();
-    if is_bytevc1
-        || lower.contains("h265")
-        || lower.contains("hevc")
-        || lower.contains("hvc1")
-        || lower.contains("bytevc1")
-    {
-        "hvc1".to_string()
-    } else if lower.contains("h264") || lower.contains("avc") {
+    if lower.is_empty() {
+        return String::new();
+    }
+    for token in lower.split([',', ';', ' ']) {
+        let token = token.trim();
+        if token.starts_with("avc1.") || token.starts_with("avc3.") {
+            return token.to_string();
+        }
+    }
+    if lower.contains("avc3") {
+        "avc3".to_string()
+    } else if is_avc_codec(&lower) {
         "avc1".to_string()
     } else {
         lower
@@ -379,6 +438,11 @@ fn collect_bitrate_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut 
         return;
     };
     for (idx, entry) in arr.iter().enumerate() {
+        let is_bytevc1 = json_u64(entry, &["is_bytevc1", "is_h265"]) == 1;
+        let raw_codec = json_str(entry, &["CodecType", "codec_type"]).unwrap_or("");
+        if is_legacy_non_avc_codec(raw_codec, is_bytevc1) {
+            continue;
+        }
         let (mut urls, w_addr, h_addr) =
             url_list_from_addr(entry.get("PlayAddr").or_else(|| entry.get("play_addr")));
         if urls.is_empty() {
@@ -388,9 +452,7 @@ fn collect_bitrate_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut 
         let w = if w_addr > 0 { w_addr } else { base_w };
         let h = if h_addr > 0 { h_addr } else { base_h };
         let bitrate = json_u64(entry, &["Bitrate", "bit_rate"]);
-        let is_bytevc1 = json_u64(entry, &["is_bytevc1", "is_h265"]) == 1;
-        let raw_codec = json_str(entry, &["CodecType", "codec_type"]).unwrap_or("");
-        let codecs = normalize_tiktok_codec(raw_codec, is_bytevc1);
+        let codecs = normalize_avc_codec(raw_codec);
         push_unique_format(
             formats,
             MediaFormat {
@@ -421,12 +483,15 @@ fn collect_dash_formats(vid: &Value, formats: &mut Vec<MediaFormat>) {
     let (dash_videos, dash_audios) = parse_dash_manifest(manifest);
     let best_audio = dash_audios.first().map(|track| track.url.clone());
     for (idx, track) in dash_videos.into_iter().enumerate() {
+        if is_legacy_non_avc_codec(&track.codecs, false) {
+            continue;
+        }
         let suffix = if best_audio.is_some() {
             " (DASH · AAC mux)"
         } else {
             " (DASH)"
         };
-        let codec = normalize_tiktok_codec(&track.codecs, false);
+        let codec = normalize_avc_codec(&track.codecs);
         push_unique_format(
             formats,
             MediaFormat {
