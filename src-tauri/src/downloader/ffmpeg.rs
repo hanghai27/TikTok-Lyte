@@ -62,6 +62,10 @@ fn ffmpeg_search_candidates_with_app(app: Option<&AppHandle>) -> Vec<PathBuf> {
     candidates
 }
 
+fn is_usable_ffmpeg_file(path: &Path) -> bool {
+    path.is_file() && fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0)
+}
+
 fn log_ffmpeg_search_failure(candidates: &[PathBuf]) {
     eprintln!(
         "[TikTok-Lyte] FFmpeg not found. Searched paths:\n{}",
@@ -71,7 +75,7 @@ fn log_ffmpeg_search_failure(candidates: &[PathBuf]) {
 
 pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
     let candidates = ffmpeg_search_candidates_with_app(Some(app));
-    let found = candidates.iter().find(|path| path.is_file()).cloned();
+    let found = candidates.iter().find(|path| is_usable_ffmpeg_file(path)).cloned();
     if found.is_none() {
         log_ffmpeg_search_failure(&candidates);
     }
