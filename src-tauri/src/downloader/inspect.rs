@@ -450,7 +450,9 @@ pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<Medi
                     bandwidth: track.bandwidth,
                     codecs: codec,
                     ext: "mp4".to_string(),
-                    requires_mux: best_audio.is_some(),
+                    // DASH video representations are video-only by definition;
+                    // a separate audio stream (or music.playUrl fallback) must be muxed.
+                    requires_mux: true,
                     video_url: track.url,
                     audio_url: best_audio.clone(),
                     fallback_urls: Vec::new(),
