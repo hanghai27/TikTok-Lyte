@@ -904,8 +904,8 @@ fn find_meta_content(html: &str, attr_name: &str, attr_value: &str) -> Option<St
         };
         let tag = &html[abs..abs + gt_rel + 1];
         pos = abs + gt_rel + 1;
-        let matches = read_xml_attr(tag, attr_name)
-            .is_some_and(|v| v.eq_ignore_ascii_case(&target));
+        let matches =
+            read_xml_attr(tag, attr_name).is_some_and(|v| v.eq_ignore_ascii_case(&target));
         if matches {
             if let Some(content) = read_xml_attr(tag, "content") {
                 return Some(unescape_url(&content));

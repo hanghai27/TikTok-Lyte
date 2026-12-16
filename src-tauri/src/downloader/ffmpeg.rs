@@ -203,7 +203,15 @@ pub fn ffmpeg_has_video_stream(ffmpeg: &Path, input: &Path) -> bool {
 pub fn ffmpeg_has_aac_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
     ffmpeg_command(ffmpeg, Some(input))
         .args([
-            "-map", "0:a:0", "-frames:a", "1", "-c:a", "copy", "-f", "adts", "-",
+            "-map",
+            "0:a:0",
+            "-frames:a",
+            "1",
+            "-c:a",
+            "copy",
+            "-f",
+            "adts",
+            "-",
         ])
         .output()
         .is_ok_and(|output| output.status.success())
