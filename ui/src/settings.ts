@@ -32,6 +32,10 @@ function showStatus(message: string, state: "info" | "success" | "error" = "info
   status.dataset.state = state;
 }
 
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -89,7 +93,7 @@ function actionButton(label: string, run: (btn: HTMLButtonElement) => Promise<vo
     btn.disabled = true;
     void run(btn)
       .catch((error: unknown) => {
-        showStatus(`Thao tác thất bại: ${error instanceof Error ? error.message : String(error)}`, "error");
+        showStatus(`Thao tác thất bại: ${formatError(error)}`, "error");
       })
       .finally(() => {
         btn.disabled = false;
@@ -110,7 +114,7 @@ async function main(): Promise<void> {
   try {
     settings = await invoke<Settings>("settings_get");
   } catch (error) {
-    showStatus(`Không thể tải cài đặt: ${String(error)}`, "error");
+    showStatus(`Không thể tải cài đặt: ${formatError(error)}`, "error");
     return;
   }
 
@@ -165,7 +169,7 @@ async function main(): Promise<void> {
         const r = await invoke<CheckResult>("sync_check", { manual: true });
         showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
       } catch (e) {
-        showStatus(`Đồng bộ thất bại: ${String(e)}`, "error");
+        showStatus(`Đồng bộ thất bại: ${formatError(e)}`, "error");
       }
     })
   );
@@ -189,7 +193,7 @@ async function main(): Promise<void> {
         const r = await invoke<CheckResult>("update_check");
         showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
       } catch (e) {
-        showStatus(`Kiểm tra thất bại: ${String(e)}`, "error");
+        showStatus(`Kiểm tra thất bại: ${formatError(e)}`, "error");
       }
     })
   );
@@ -212,10 +216,7 @@ if (saveBtn) {
         showStatus("Đã lưu cài đặt.", "success");
       })
       .catch((error: unknown) => {
-        showStatus(
-          `Lưu cài đặt thất bại: ${error instanceof Error ? error.message : String(error)}`,
-          "error"
-        );
+        showStatus(`Lưu cài đặt thất bại: ${formatError(error)}`, "error");
       })
       .finally(() => {
         btn.disabled = false;
@@ -224,8 +225,5 @@ if (saveBtn) {
 }
 
 void main().catch((error: unknown) => {
-  showStatus(
-    `Không thể khởi tạo trang cài đặt: ${error instanceof Error ? error.message : String(error)}`,
-    "error"
-  );
+  showStatus(`Không thể khởi tạo trang cài đặt: ${formatError(error)}`, "error");
 });

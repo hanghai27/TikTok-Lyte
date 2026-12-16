@@ -13,6 +13,11 @@ export default defineConfig({
   root: r("./ui"),
   clearScreen: false,
   envPrefix: ["VITE_", "TAURI_"],
+  server: {
+    host: "0.0.0.0",
+    port: 3000,
+    allowedHosts: true,
+  },
   build: {
     outDir: r("./frontend"),
     emptyOutDir: true,

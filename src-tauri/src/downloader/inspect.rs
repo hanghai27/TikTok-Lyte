@@ -32,8 +32,7 @@ fn read_xml_attr(tag: &str, name: &str) -> Option<String> {
 }
 
 /// Byte offset just past the closing `>` of the tag opening at `from`,
-/// ignoring `>` inside single/double quoted attribute values. Returns None
-/// when the tag is unterminated. `self_closing` reports a trailing `/`.
+/// ignoring `>` inside single/double quoted attribute values.
 fn xml_tag_end(source: &str, from: usize) -> Option<(usize, bool)> {
     let bytes = source.as_bytes();
     let mut i = from;
@@ -85,8 +84,6 @@ fn tag_blocks<'a>(source: &'a str, tag: &str) -> Vec<&'a str> {
             break;
         };
         if self_closing {
-            // `<Tag ... />` carries no inner content — skip so it cannot
-            // swallow the closing tag of a later sibling.
             pos = open_end;
             continue;
         }
@@ -112,6 +109,45 @@ fn audio_codec_rank(codecs: &str) -> u8 {
     }
 }
 
+fn parse_dash_representation(rep: &str, set_head: &str, set_mime: &str) -> Option<DashTrack> {
+    let rep_head = rep.split('>').next().unwrap_or("");
+    let mime = read_xml_attr(rep_head, "mimeType")
+        .unwrap_or_else(|| set_mime.to_string())
+        .to_ascii_lowercase();
+    let codecs = read_xml_attr(rep_head, "codecs").unwrap_or_default();
+    let width = read_xml_attr(rep_head, "width")
+        .or_else(|| read_xml_attr(set_head, "width"))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let height = read_xml_attr(rep_head, "height")
+        .or_else(|| read_xml_attr(set_head, "height"))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let bandwidth = read_xml_attr(rep_head, "bandwidth")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let raw_url = extract_tag_inner(rep, "BaseURL")?;
+    let url = sanitize_media_url(&raw_url)?;
+    let lower_codec = codecs.to_ascii_lowercase();
+    let is_audio = mime.contains("audio")
+        || lower_codec.starts_with("mp4a")
+        || lower_codec.contains("opus")
+        || (width == 0 && height == 0 && set_mime.contains("audio"));
+
+    if !is_audio && width == 0 && height == 0 && !mime.contains("video") {
+        return None;
+    }
+
+    Some(DashTrack {
+        url,
+        width,
+        height,
+        bandwidth,
+        codecs,
+        is_audio,
+    })
+}
+
 pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
     if xml.trim().is_empty() || !xml.to_ascii_lowercase().contains("<baseurl") {
         return (Vec::new(), Vec::new());
@@ -128,44 +164,12 @@ pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
             .unwrap_or_default()
             .to_ascii_lowercase();
         for rep in tag_blocks(set, "Representation") {
-            let rep_head = rep.split('>').next().unwrap_or("");
-            let mime = read_xml_attr(rep_head, "mimeType")
-                .unwrap_or_else(|| set_mime.clone())
-                .to_ascii_lowercase();
-            let codecs = read_xml_attr(rep_head, "codecs").unwrap_or_default();
-            let width = read_xml_attr(rep_head, "width")
-                .or_else(|| read_xml_attr(set_head, "width"))
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            let height = read_xml_attr(rep_head, "height")
-                .or_else(|| read_xml_attr(set_head, "height"))
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            let bandwidth = read_xml_attr(rep_head, "bandwidth")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            let Some(raw_url) = extract_tag_inner(rep, "BaseURL") else {
+            let Some(track) = parse_dash_representation(rep, set_head, &set_mime) else {
                 continue;
             };
-            let Some(url) = sanitize_media_url(&raw_url) else {
-                continue;
-            };
-            let lower_codec = codecs.to_ascii_lowercase();
-            let is_audio = mime.contains("audio")
-                || lower_codec.starts_with("mp4a")
-                || lower_codec.contains("opus")
-                || (width == 0 && height == 0 && set_mime.contains("audio"));
-            let track = DashTrack {
-                url,
-                width,
-                height,
-                bandwidth,
-                codecs,
-                is_audio,
-            };
-            if is_audio {
+            if track.is_audio {
                 audios.push(track);
-            } else if width > 0 || height > 0 || mime.contains("video") {
+            } else {
                 videos.push(track);
             }
         }
@@ -344,20 +348,17 @@ fn normalize_tiktok_codec(raw: &str, is_bytevc1: bool) -> String {
     }
 }
 
-pub(super) fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _legacy_flag: bool) {
+pub(super) fn sort_and_annotate_video_formats(formats: &mut [MediaFormat]) {
     let ffmpeg_available = ffmpeg_available();
     formats.sort_by(|a, b| {
         let area_a = (a.width as u64) * (a.height as u64);
         let area_b = (b.width as u64) * (b.height as u64);
         let is_1080p_a = a.width.min(a.height) == 1080;
         let is_1080p_b = b.width.min(b.height) == 1080;
-        // Without FFmpeg, progressive formats (which do not need a DASH mux)
-        // must outrank video-only DASH tracks so MP4 remains downloadable.
+        // Without FFmpeg, progressive formats must outrank video-only DASH tracks.
         (!ffmpeg_available && a.requires_mux)
             .cmp(&(!ffmpeg_available && b.requires_mux))
             .then_with(|| is_1080p_b.cmp(&is_1080p_a))
-            // Outside the explicit 1080p preference, choose the highest
-            // available resolution first; use H.264 to break equal-resolution ties.
             .then_with(|| area_b.cmp(&area_a))
             .then_with(|| video_codec_rank(&b.codecs).cmp(&video_codec_rank(&a.codecs)))
             .then_with(|| b.bandwidth.cmp(&a.bandwidth))
@@ -369,7 +370,127 @@ pub(super) fn sort_and_annotate_video_formats(formats: &mut [MediaFormat], _lega
     }
 }
 
-pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<MediaItem> {
+fn collect_bitrate_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut Vec<MediaFormat>) {
+    let Some(arr) = vid
+        .get("bitrateInfo")
+        .or_else(|| vid.get("bit_rate"))
+        .and_then(|v| v.as_array())
+    else {
+        return;
+    };
+    for (idx, entry) in arr.iter().enumerate() {
+        let (mut urls, w_addr, h_addr) =
+            url_list_from_addr(entry.get("PlayAddr").or_else(|| entry.get("play_addr")));
+        if urls.is_empty() {
+            continue;
+        }
+        let primary = urls.remove(0);
+        let w = if w_addr > 0 { w_addr } else { base_w };
+        let h = if h_addr > 0 { h_addr } else { base_h };
+        let bitrate = json_u64(entry, &["Bitrate", "bit_rate"]);
+        let is_bytevc1 = json_u64(entry, &["is_bytevc1", "is_h265"]) == 1;
+        let raw_codec = json_str(entry, &["CodecType", "codec_type"]).unwrap_or("");
+        let codecs = normalize_tiktok_codec(raw_codec, is_bytevc1);
+        push_unique_format(
+            formats,
+            MediaFormat {
+                id: format!("tt-br-{idx}"),
+                label: format_resolution_label(w, h, bitrate, &codecs, ""),
+                width: w,
+                height: h,
+                bandwidth: if bitrate > 0 {
+                    bitrate
+                } else {
+                    (w as u64) * (h as u64)
+                },
+                codecs,
+                ext: "mp4".to_string(),
+                video_url: primary,
+                requires_mux: false,
+                audio_url: None,
+                fallback_urls: urls,
+            },
+        );
+    }
+}
+
+fn collect_dash_formats(vid: &Value, formats: &mut Vec<MediaFormat>) {
+    let Some(manifest) = json_str(vid, &["video_dash_manifest", "dashManifest"]) else {
+        return;
+    };
+    let (dash_videos, dash_audios) = parse_dash_manifest(manifest);
+    let best_audio = dash_audios.first().map(|track| track.url.clone());
+    for (idx, track) in dash_videos.into_iter().enumerate() {
+        let suffix = if best_audio.is_some() {
+            " (DASH · AAC mux)"
+        } else {
+            " (DASH)"
+        };
+        let codec = normalize_tiktok_codec(&track.codecs, false);
+        push_unique_format(
+            formats,
+            MediaFormat {
+                id: format!("tt-dash-{idx}"),
+                label: format_resolution_label(
+                    track.width,
+                    track.height,
+                    track.bandwidth,
+                    &codec,
+                    suffix,
+                ),
+                width: track.width,
+                height: track.height,
+                bandwidth: track.bandwidth,
+                codecs: codec,
+                ext: "mp4".to_string(),
+                requires_mux: true,
+                video_url: track.url,
+                audio_url: best_audio.clone(),
+                fallback_urls: Vec::new(),
+            },
+        );
+    }
+}
+
+fn collect_addr_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut Vec<MediaFormat>) {
+    let bitrate = json_u64(vid, &["bitrate"]);
+    for (tag, key) in [
+        ("download", "downloadAddr"),
+        ("download-snake", "download_addr"),
+        ("play", "playAddr"),
+        ("play-snake", "play_addr"),
+    ] {
+        let (mut urls, w_addr, h_addr) = url_list_from_addr(vid.get(key));
+        if urls.is_empty() {
+            continue;
+        }
+        let primary = urls.remove(0);
+        let w = if w_addr > 0 { w_addr } else { base_w };
+        let h = if h_addr > 0 { h_addr } else { base_h };
+        push_unique_format(
+            formats,
+            MediaFormat {
+                id: format!("tt-{tag}"),
+                label: format_resolution_label(w, h, bitrate, "", ""),
+                width: w,
+                height: h,
+                bandwidth: if bitrate > 0 {
+                    bitrate
+                } else {
+                    (w as u64) * (h as u64)
+                },
+                codecs: String::new(),
+                ext: "mp4".to_string(),
+                video_url: primary,
+                requires_mux: false,
+                audio_url: None,
+                fallback_urls: urls,
+            },
+        );
+    }
+}
+
+pub fn extract_tiktok_video_item(node: &Value) -> Option<MediaItem> {
     let vid = node.get("video")?;
     let base_w = json_u64(vid, &["width", "Width"]) as u32;
     let base_h = json_u64(vid, &["height", "Height"]) as u32;
@@ -383,123 +504,14 @@ pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<Medi
         });
 
     let mut formats = Vec::new();
-    let bitrate_arr = vid
-        .get("bitrateInfo")
-        .or_else(|| vid.get("bit_rate"))
-        .and_then(|v| v.as_array());
-    if let Some(arr) = bitrate_arr {
-        for (idx, entry) in arr.iter().enumerate() {
-            let (mut urls, w_addr, h_addr) =
-                url_list_from_addr(entry.get("PlayAddr").or_else(|| entry.get("play_addr")));
-            if urls.is_empty() {
-                continue;
-            }
-            let primary = urls.remove(0);
-            let w = if w_addr > 0 { w_addr } else { base_w };
-            let h = if h_addr > 0 { h_addr } else { base_h };
-            let bitrate = json_u64(entry, &["Bitrate", "bit_rate"]);
-            let is_bytevc1 = json_u64(entry, &["is_bytevc1", "is_h265"]) == 1;
-            let raw_codec = json_str(entry, &["CodecType", "codec_type"]).unwrap_or("");
-            let codecs = normalize_tiktok_codec(raw_codec, is_bytevc1);
-            push_unique_format(
-                &mut formats,
-                MediaFormat {
-                    id: format!("tt-br-{idx}"),
-                    label: format_resolution_label(w, h, bitrate, &codecs, ""),
-                    width: w,
-                    height: h,
-                    bandwidth: if bitrate > 0 {
-                        bitrate
-                    } else {
-                        (w as u64) * (h as u64)
-                    },
-                    codecs,
-                    ext: "mp4".to_string(),
-                    video_url: primary,
-                    requires_mux: false,
-                    audio_url: None,
-                    fallback_urls: urls,
-                },
-            );
-        }
-    }
-
-    if let Some(manifest) = json_str(vid, &["video_dash_manifest", "dashManifest"]) {
-        let (dash_videos, dash_audios) = parse_dash_manifest(manifest);
-        let best_audio = dash_audios.first().map(|track| track.url.clone());
-        for (idx, track) in dash_videos.into_iter().enumerate() {
-            let suffix = if best_audio.is_some() {
-                " (DASH · AAC mux)"
-            } else {
-                " (DASH)"
-            };
-            let codec = normalize_tiktok_codec(&track.codecs, false);
-            push_unique_format(
-                &mut formats,
-                MediaFormat {
-                    id: format!("tt-dash-{idx}"),
-                    label: format_resolution_label(
-                        track.width,
-                        track.height,
-                        track.bandwidth,
-                        &codec,
-                        suffix,
-                    ),
-                    width: track.width,
-                    height: track.height,
-                    bandwidth: track.bandwidth,
-                    codecs: codec,
-                    ext: "mp4".to_string(),
-                    // DASH video representations are video-only by definition;
-                    // a separate audio stream (or music.playUrl fallback) must be muxed.
-                    requires_mux: true,
-                    video_url: track.url,
-                    audio_url: best_audio.clone(),
-                    fallback_urls: Vec::new(),
-                },
-            );
-        }
-    }
-
-    for (tag, key) in [
-        ("download", "downloadAddr"),
-        ("download-snake", "download_addr"),
-        ("play", "playAddr"),
-        ("play-snake", "play_addr"),
-    ] {
-        let (mut urls, w_addr, h_addr) = url_list_from_addr(vid.get(key));
-        if !urls.is_empty() {
-            let primary = urls.remove(0);
-            let w = if w_addr > 0 { w_addr } else { base_w };
-            let h = if h_addr > 0 { h_addr } else { base_h };
-            let bitrate = json_u64(vid, &["bitrate"]);
-            push_unique_format(
-                &mut formats,
-                MediaFormat {
-                    id: format!("tt-{tag}"),
-                    label: format_resolution_label(w, h, bitrate, "", ""),
-                    width: w,
-                    height: h,
-                    bandwidth: if bitrate > 0 {
-                        bitrate
-                    } else {
-                        (w as u64) * (h as u64)
-                    },
-                    codecs: String::new(),
-                    ext: "mp4".to_string(),
-                    video_url: primary,
-                    requires_mux: false,
-                    audio_url: None,
-                    fallback_urls: urls,
-                },
-            );
-        }
-    }
+    collect_bitrate_formats(vid, base_w, base_h, &mut formats);
+    collect_dash_formats(vid, &mut formats);
+    collect_addr_formats(vid, base_w, base_h, &mut formats);
 
     if formats.is_empty() {
         return None;
     }
-    sort_and_annotate_video_formats(&mut formats, legacy_flag);
+    sort_and_annotate_video_formats(&mut formats);
     Some(MediaItem {
         index: 0,
         kind: "video".to_string(),
@@ -509,8 +521,6 @@ pub fn extract_tiktok_video_item(node: &Value, legacy_flag: bool) -> Option<Medi
 }
 
 fn infer_image_ext_from_url(url: &str) -> &'static str {
-    // Inspect the URL path only — query strings can contain ".png"/".webp"
-    // as unrelated parameters and would corrupt the extension guess.
     let path = Url::parse(url.trim())
         .ok()
         .map(|u| u.path().to_ascii_lowercase())
@@ -575,11 +585,74 @@ fn extract_tiktok_image_items(node: &Value) -> Vec<MediaItem> {
     items
 }
 
-fn parse_ttnow_seed(
-    root: &Value,
-    video_hint: Option<&str>,
-    legacy_flag: bool,
-) -> Option<InspectedPost> {
+fn parse_seed_item(item: &Value, item_idx: usize) -> Option<MediaItem> {
+    let kind = json_str(item, &["kind"]).unwrap_or("image");
+    let thumb = json_str(item, &["thumbnailUrl"]).and_then(sanitize_media_url);
+    let mut urls: Vec<String> = item
+        .get("urls")
+        .and_then(|v| v.as_array())
+        .map(|list| {
+            list.iter()
+                .filter_map(|u| u.as_str())
+                .filter_map(sanitize_media_url)
+                .collect()
+        })
+        .unwrap_or_default();
+    if urls.is_empty() {
+        if let Some(u) = json_str(item, &["url", "videoUrl"]).and_then(sanitize_media_url) {
+            urls.push(u);
+        }
+    }
+    if urls.is_empty() {
+        return None;
+    }
+
+    let width = json_u64(item, &["width"]) as u32;
+    let height = json_u64(item, &["height"]) as u32;
+    let mut formats = Vec::new();
+    if kind == "video" {
+        for (f_idx, u) in urls.into_iter().enumerate() {
+            push_unique_format(
+                &mut formats,
+                MediaFormat {
+                    id: format!("seed-vid-{f_idx}"),
+                    label: format_resolution_label(width, height, 0, "", ""),
+                    width,
+                    height,
+                    bandwidth: (width as u64) * (height as u64),
+                    codecs: String::new(),
+                    ext: "mp4".to_string(),
+                    video_url: u,
+                    requires_mux: false,
+                    audio_url: None,
+                    fallback_urls: Vec::new(),
+                },
+            );
+        }
+        sort_and_annotate_video_formats(&mut formats);
+    } else {
+        let primary = urls.remove(0);
+        formats.push(original_image_format(
+            format!("seed-img-{item_idx}"),
+            width,
+            height,
+            &primary,
+            urls,
+        ));
+    }
+    (!formats.is_empty()).then(|| MediaItem {
+        index: item_idx,
+        kind: if kind == "video" {
+            "video".to_string()
+        } else {
+            "image".to_string()
+        },
+        thumbnail_url: thumb.or_else(|| Some(formats[0].video_url.clone())),
+        formats,
+    })
+}
+
+fn parse_ttnow_seed(root: &Value, video_hint: Option<&str>) -> Option<InspectedPost> {
     if !root
         .get("ttnowSeed")
         .and_then(|v| v.as_bool())
@@ -607,72 +680,9 @@ fn parse_ttnow_seed(
 
     let mut items = Vec::new();
     if let Some(arr) = root.get("items").and_then(|v| v.as_array()) {
-        for item in arr {
-            let kind = json_str(item, &["kind"]).unwrap_or("image");
-            let thumb = json_str(item, &["thumbnailUrl"]).and_then(sanitize_media_url);
-            let mut urls: Vec<String> = item
-                .get("urls")
-                .and_then(|v| v.as_array())
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|u| u.as_str())
-                        .filter_map(sanitize_media_url)
-                        .collect()
-                })
-                .unwrap_or_default();
-            if urls.is_empty() {
-                if let Some(u) = json_str(item, &["url", "videoUrl"]).and_then(sanitize_media_url) {
-                    urls.push(u);
-                }
-            }
-            if urls.is_empty() {
-                continue;
-            }
-            let width = json_u64(item, &["width"]) as u32;
-            let height = json_u64(item, &["height"]) as u32;
-            let mut formats = Vec::new();
-            if kind == "video" {
-                for (f_idx, u) in urls.into_iter().enumerate() {
-                    push_unique_format(
-                        &mut formats,
-                        MediaFormat {
-                            id: format!("seed-vid-{f_idx}"),
-                            label: format_resolution_label(width, height, 0, "", ""),
-                            width,
-                            height,
-                            bandwidth: (width as u64) * (height as u64),
-                            codecs: String::new(),
-                            ext: "mp4".to_string(),
-                            video_url: u,
-                            requires_mux: false,
-                            audio_url: None,
-                            fallback_urls: Vec::new(),
-                        },
-                    );
-                }
-                sort_and_annotate_video_formats(&mut formats, legacy_flag);
-            } else {
-                let primary = urls.remove(0);
-                formats.push(original_image_format(
-                    format!("seed-img-{}", items.len()),
-                    width,
-                    height,
-                    &primary,
-                    urls,
-                ));
-            }
-            if !formats.is_empty() {
-                let idx = items.len();
-                items.push(MediaItem {
-                    index: idx,
-                    kind: if kind == "video" {
-                        "video".to_string()
-                    } else {
-                        "image".to_string()
-                    },
-                    thumbnail_url: thumb.or_else(|| Some(formats[0].video_url.clone())),
-                    formats,
-                });
+        for raw_item in arr {
+            if let Some(parsed) = parse_seed_item(raw_item, items.len()) {
+                items.push(parsed);
             }
         }
     }
@@ -722,13 +732,12 @@ fn build_post_from_node(
     node: &Value,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    legacy_flag: bool,
 ) -> Option<InspectedPost> {
     let image_items = extract_tiktok_image_items(node);
     let items = if !image_items.is_empty() {
         image_items
     } else {
-        vec![extract_tiktok_video_item(node, legacy_flag)?]
+        vec![extract_tiktok_video_item(node)?]
     };
 
     let video_id = json_str(node, &["id", "aweme_id"])
@@ -795,9 +804,8 @@ fn scan_value_for_post(
     root: &Value,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    legacy_flag: bool,
 ) -> Option<InspectedPost> {
-    if let Some(seed) = parse_ttnow_seed(root, video_hint, legacy_flag) {
+    if let Some(seed) = parse_ttnow_seed(root, video_hint) {
         return Some(seed);
     }
     let mut stack = vec![(root, 0usize)];
@@ -810,11 +818,8 @@ fn scan_value_for_post(
         }
         visited += 1;
         if node_is_tiktok_item(val) {
-            if let Some(post) = build_post_from_node(val, video_hint, username_hint, legacy_flag) {
-                if video_hint
-                    .map(|hint| !hint.is_empty() && post.video_id == hint)
-                    .unwrap_or(false)
-                {
+            if let Some(post) = build_post_from_node(val, video_hint, username_hint) {
+                if video_hint.is_some_and(|hint| !hint.is_empty() && post.video_id == hint) {
                     return Some(post);
                 }
                 if fallback.is_none() {
@@ -843,8 +848,7 @@ fn scan_value_for_post(
     fallback
 }
 
-/// Single "Ảnh gốc" format entry for a photo post: `primary` is the
-/// preferred URL, `fallbacks` the remaining mirrors.
+/// Single "Ảnh gốc" format entry for a photo post.
 fn original_image_format(
     id: String,
     width: u32,
@@ -876,14 +880,13 @@ pub fn extract_post_from_json_text_with_user(
     raw: &str,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    legacy_flag: bool,
 ) -> Option<InspectedPost> {
     let cleaned = raw.trim();
     if cleaned.is_empty() || cleaned.len() > 12 * 1024 * 1024 {
         return None;
     }
     if let Ok(parsed) = serde_json::from_str::<Value>(cleaned) {
-        if let Some(post) = scan_value_for_post(&parsed, video_hint, username_hint, legacy_flag) {
+        if let Some(post) = scan_value_for_post(&parsed, video_hint, username_hint) {
             return Some(post);
         }
     }
@@ -902,8 +905,7 @@ fn find_meta_content(html: &str, attr_name: &str, attr_value: &str) -> Option<St
         let tag = &html[abs..abs + gt_rel + 1];
         pos = abs + gt_rel + 1;
         let matches = read_xml_attr(tag, attr_name)
-            .map(|v| v.eq_ignore_ascii_case(&target))
-            .unwrap_or(false);
+            .is_some_and(|v| v.eq_ignore_ascii_case(&target));
         if matches {
             if let Some(content) = read_xml_attr(tag, "content") {
                 return Some(unescape_url(&content));
@@ -927,12 +929,11 @@ pub fn extract_post_from_html_with_user(
     html: &str,
     video_hint: Option<&str>,
     username_hint: Option<&str>,
-    legacy_flag: bool,
 ) -> Option<InspectedPost> {
     for script_id in ["__UNIVERSAL_DATA_FOR_REHYDRATION__", "SIGI_STATE"] {
         if let Some(inner) = find_script_inner_by_id(html, script_id) {
             if let Some(post) =
-                extract_post_from_json_text_with_user(inner, video_hint, username_hint, legacy_flag)
+                extract_post_from_json_text_with_user(inner, video_hint, username_hint)
             {
                 return Some(post);
             }
@@ -956,7 +957,7 @@ pub fn extract_post_from_html_with_user(
             || inner.contains("aweme_detail")
         {
             if let Some(post) =
-                extract_post_from_json_text_with_user(inner, video_hint, username_hint, legacy_flag)
+                extract_post_from_json_text_with_user(inner, video_hint, username_hint)
             {
                 return Some(post);
             }
@@ -1064,7 +1065,7 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
         return None;
     }
     let post_url = canonical_post_url(&username, &video_id, false);
-    let post = InspectedPost::with_metadata(
+    Some(InspectedPost::with_metadata(
         video_id,
         username,
         display_name,
@@ -1074,8 +1075,7 @@ pub fn extract_oembed_metadata(raw: &str, video_hint: Option<&str>) -> Option<In
         None,
         None,
         None,
-    );
-    Some(post)
+    ))
 }
 
 fn post_richness_score(post: &InspectedPost) -> (usize, usize, u64, usize) {
@@ -1143,11 +1143,6 @@ pub fn pick_richer_inspected_post(
     http_post: InspectedPost,
     seed_post: InspectedPost,
 ) -> InspectedPost {
-    // Merge only when both sides agree on the post identity. Exactly one empty
-    // video_id means the IDs cannot be reconciled, so merging could splice
-    // metadata from two different posts — return the HTTP result instead.
-    // Both empty is allowed: the seed is scraped from the very page being
-    // inspected, so it cannot belong to a different post.
     let same_id = (http_post.video_id.is_empty() && seed_post.video_id.is_empty())
         || (!http_post.video_id.is_empty()
             && !seed_post.video_id.is_empty()

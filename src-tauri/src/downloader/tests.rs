@@ -51,9 +51,7 @@ fn video_formats_keep_dash_audio_attached_and_choose_avc_first() {
         }
     });
 
-    let item = extract_tiktok_video_item(&node, false).expect("video item");
-    // The progressive MP4 is self-contained and must not be mislabeled as
-    // DASH/mux-required merely because the manifest also exposes DASH audio.
+    let item = extract_tiktok_video_item(&node).expect("video item");
     assert_eq!(item.formats[0].codecs, "avc1");
     assert!(!item.formats[0].requires_mux);
     assert!(item.formats[0].audio_url.is_none());
@@ -98,7 +96,7 @@ fn default_video_format_prefers_1080p_before_higher_resolution() {
             fallback_urls: Vec::new(),
         },
     ];
-    sort_and_annotate_video_formats(&mut formats, false);
+    sort_and_annotate_video_formats(&mut formats);
     assert_eq!(formats[0].id, "1080-hevc");
 }
 
@@ -120,20 +118,31 @@ fn validates_standalone_audio_headers_without_accepting_html() {
     assert!(!is_valid_m4a_header(b"ID3"));
 }
 
-fn extract_post_from_html(
-    html: &str,
-    hint: Option<&str>,
-    legacy_flag: bool,
-) -> Option<InspectedPost> {
-    extract_post_from_html_with_user(html, hint, None, legacy_flag)
+#[test]
+fn temp_file_guard_cleans_up_unless_disarmed() {
+    let guard_dir = TempDirGuard::new("guard-raii");
+    let drop_path = guard_dir.0.join("dropped.tmp");
+    fs::write(&drop_path, b"temp").expect("write temp file");
+    {
+        let _guard = TempFileGuard::new(drop_path.clone());
+    }
+    assert!(!drop_path.exists());
+
+    let kept_path = guard_dir.0.join("kept.tmp");
+    fs::write(&kept_path, b"kept").expect("write kept temp file");
+    {
+        let guard = TempFileGuard::new(kept_path.clone());
+        let _ = guard.disarm();
+    }
+    assert!(kept_path.exists());
 }
 
-fn extract_post_from_json_text(
-    raw: &str,
-    hint: Option<&str>,
-    legacy_flag: bool,
-) -> Option<InspectedPost> {
-    extract_post_from_json_text_with_user(raw, hint, None, legacy_flag)
+fn extract_post_from_html(html: &str, hint: Option<&str>) -> Option<InspectedPost> {
+    extract_post_from_html_with_user(html, hint, None)
+}
+
+fn extract_post_from_json_text(raw: &str, hint: Option<&str>) -> Option<InspectedPost> {
+    extract_post_from_json_text_with_user(raw, hint, None)
 }
 
 #[test]
@@ -182,7 +191,6 @@ fn parses_tiktok_video_photo_shortlink_and_rejects_foreign_hosts() {
 #[test]
 fn enforces_tiktok_host_boundaries_and_userinfo_bypass_protection() {
     assert!(is_tiktok_app_host("https://www.tiktok.com/@user/video/123"));
-    // Short-link hosts are accepted for resolving shares, but must not receive session cookies.
     assert!(!is_tiktok_app_host("https://vm.tiktok.com/ZM123/"));
     assert!(is_tiktok_share_url("https://vm.tiktok.com/ZM123/"));
     assert!(!is_tiktok_app_host(
@@ -251,8 +259,8 @@ fn extracts_universal_rehydration_video_sorting_h264_and_music() {
       }
     }</script></body></html>"#;
 
-    let post = extract_post_from_html(html, Some("7345000111222333444"), true)
-        .expect("parsed rehydration");
+    let post =
+        extract_post_from_html(html, Some("7345000111222333444")).expect("parsed rehydration");
     assert_eq!(post.username, "tokyo_walker");
     assert_eq!(post.display_name, "Tokyo Walker");
     assert_eq!(post.caption, "Shinjuku rain #tokyo");
@@ -297,8 +305,8 @@ fn extracts_sigi_state_photo_slideshow_with_fallback_urls() {
       }
     }</script></body></html>"#;
 
-    let post = extract_post_from_html(html, Some("7355000111222333444"), false)
-        .expect("parsed sigi photo");
+    let post =
+        extract_post_from_html(html, Some("7355000111222333444")).expect("parsed sigi photo");
     assert_eq!(post.items.len(), 2);
     assert_eq!(post.items[0].kind, "image");
     assert_eq!(post.items[0].formats[0].width, 1080);
@@ -316,7 +324,6 @@ fn oembed_and_merge_inspected_post_combine_sparse_http_and_rich_seed() {
     let sparse_og = extract_post_from_html(
         r#"<html><head><meta property="og:video" content="https://v16-webapp-prime.tiktok.com/v/clip.mp4" /></head></html>"#,
         Some("73990011"),
-        true,
     )
     .expect("og fallback");
     let oembed = extract_oembed_metadata(
@@ -340,7 +347,7 @@ fn oembed_and_merge_inspected_post_combine_sparse_http_and_rich_seed() {
         ]
     })
     .to_string();
-    let seed_post = extract_post_from_json_text(&seed_json, Some("73990011"), true).expect("seed");
+    let seed_post = extract_post_from_json_text(&seed_json, Some("73990011")).expect("seed");
     let picked = pick_richer_inspected_post(merged, seed_post);
     assert_eq!(picked.items.len(), 2);
     assert_eq!(picked.caption, "OEmbed Caption");
@@ -350,13 +357,10 @@ fn oembed_and_merge_inspected_post_combine_sparse_http_and_rich_seed() {
 fn media_cookie_is_attached_only_to_session_bound_tiktok_media_urls() {
     let token = Some("tt_chain_token=browser-session-token");
 
-    // A direct CDN media URL is session-bound when the browser token exists.
     assert!(should_attach_media_cookie(
         "https://p16-sign-va.tiktokcdn.com/video.mp4?x-expires=123",
         token
     ));
-
-    // Both web and app API play mirrors explicitly mark session binding in the URL.
     assert!(should_attach_media_cookie(
         "https://www.tiktok.com/aweme/v1/play/?video_id=abc&tk=tt_chain_token",
         token
@@ -365,8 +369,6 @@ fn media_cookie_is_attached_only_to_session_bound_tiktok_media_urls() {
         "https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/play/?video_id=abc&tk=tt_chain_token",
         token
     ));
-
-    // Unbound mirrors must be requested without cookies, even on TikTok-owned hosts.
     assert!(!should_attach_media_cookie(
         "https://www.tiktok.com/aweme/v1/play/?video_id=abc",
         token
@@ -375,8 +377,6 @@ fn media_cookie_is_attached_only_to_session_bound_tiktok_media_urls() {
         "https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/play/?video_id=abc",
         token
     ));
-
-    // Ordinary TikTok application pages never receive the media cookie.
     assert!(!should_attach_media_cookie(
         "https://www.tiktok.com/@creator/video/123",
         token
@@ -389,8 +389,6 @@ fn media_cookie_is_attached_only_to_session_bound_tiktok_media_urls() {
 
 #[test]
 fn authenticated_tiktok_curl_requests_do_not_follow_redirects() {
-    // Custom Cookie headers supplied through curl config are forwarded by curl
-    // across redirects. Authenticated TikTok requests must therefore fail closed.
     assert!(should_disable_redirects_for_auth(
         "https://www.tiktok.com/@user/video/123",
         Some("sessionid=secret")
@@ -399,14 +397,10 @@ fn authenticated_tiktok_curl_requests_do_not_follow_redirects() {
         "https://www.tiktok.com/@user/video/123",
         None
     ));
-
-    // Short-link hosts resolve shares but are not authenticated app hosts.
     assert!(!should_disable_redirects_for_auth(
         "https://vm.tiktok.com/ZM123/",
         Some("sessionid=secret")
     ));
-
-    // CDN requests never receive the TikTok session cookie and can follow redirects.
     assert!(!should_disable_redirects_for_auth(
         "https://v16-webapp-prime.tiktok.com/video.mp4",
         Some("sessionid=secret")
@@ -520,20 +514,17 @@ fn allocate_unique_file_path_suffixes_and_overwrite_flag() {
     let guard = TempDirGuard::new("suffix");
     let dir = &guard.0;
 
-    // Free name → base path, nothing exists yet.
     let p =
         storage::allocate_unique_file_path(dir, "clip", "mp4", false).expect("allocate free name");
     assert_eq!(p.file_name().unwrap(), "clip.mp4");
     assert!(!p.exists());
 
-    // Occupied base → -2 suffix.
     fs::write(dir.join("clip.mp4"), b"x").unwrap();
     let p =
         storage::allocate_unique_file_path(dir, "clip", "mp4", false).expect("allocate -2 suffix");
     assert_eq!(p.file_name().unwrap(), "clip-2.mp4");
     assert!(!p.exists());
 
-    // allow_overwrite intentionally returns the existing base path.
     let p =
         storage::allocate_unique_file_path(dir, "clip", "mp4", true).expect("allocate overwrite");
     assert_eq!(p.file_name().unwrap(), "clip.mp4");
@@ -579,10 +570,6 @@ fn allocate_unique_file_path_errors_when_every_candidate_exists() {
     assert!(res.is_err());
 }
 
-// ---------------------------------------------------------------------------
-// pick_richer_inspected_post — video_id identity gate before merging
-// ---------------------------------------------------------------------------
-
 fn inspected_post_stub(video_id: &str) -> InspectedPost {
     InspectedPost::with_metadata(
         video_id.to_string(),
@@ -620,21 +607,19 @@ fn media_item_stub() -> MediaItem {
 
 #[test]
 fn pick_richer_inspected_post_rejects_merge_when_exactly_one_id_empty() {
-    // HTTP side has an ID, seed does not → cannot prove same post → no merge.
     let http = inspected_post_stub("111");
     let mut seed = inspected_post_stub("");
     seed.username = "seed_user".to_string();
     seed.items = vec![media_item_stub()];
-    let picked = pick_richer_inspected_post(http.clone(), seed);
+    let picked = pick_richer_inspected_post(http, seed);
     assert_eq!(picked.video_id, "111");
     assert_eq!(picked.username, "http_user");
     assert!(picked.items.is_empty());
 
-    // Symmetric: HTTP side empty, seed has an ID → still no merge.
     let http = inspected_post_stub("");
     let mut seed = inspected_post_stub("222");
     seed.items = vec![media_item_stub()];
-    let picked = pick_richer_inspected_post(http.clone(), seed);
+    let picked = pick_richer_inspected_post(http, seed);
     assert!(picked.video_id.is_empty());
     assert!(picked.items.is_empty());
 }
@@ -644,15 +629,13 @@ fn pick_richer_inspected_post_rejects_merge_when_ids_differ() {
     let http = inspected_post_stub("111");
     let mut seed = inspected_post_stub("222");
     seed.items = vec![media_item_stub()];
-    let picked = pick_richer_inspected_post(http.clone(), seed);
+    let picked = pick_richer_inspected_post(http, seed);
     assert_eq!(picked.video_id, "111");
     assert!(picked.items.is_empty());
 }
 
 #[test]
 fn pick_richer_inspected_post_merges_when_both_ids_empty() {
-    // Seed is scraped from the same page being inspected, so two empty IDs
-    // still allow the merge (richer seed supplies the media items).
     let http = inspected_post_stub("");
     let mut seed = inspected_post_stub("");
     seed.username = "seed_user".to_string();

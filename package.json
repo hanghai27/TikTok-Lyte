@@ -18,6 +18,7 @@
     "url": "https://github.com/5evenTeam/tiktok-desktop/issues"
   },
   "scripts": {
+    "dev": "vite --config vite.ui.config.ts --host 0.0.0.0 --port 3000",
     "icons": "tauri icon ui/assets/brand.svg",
     "prebuild": "npm run icons",
     "build:ui": "vite build --config vite.ui.config.ts && vite build --config vite.tools.config.ts",

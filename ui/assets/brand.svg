@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <clipPath id="squircle-clip">
+      <rect x="24" y="24" width="464" height="464" rx="112" />
+    </clipPath>
+
+    <linearGradient id="bg-grad" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1020" />
+      <stop offset="52%" stop-color="#080A12" />
+      <stop offset="100%" stop-color="#150C22" />
+    </linearGradient>
+
+    <radialGradient id="cyan-aura" cx="0.22" cy="0.22" r="0.65">
+      <stop offset="0%" stop-color="#00F2FE" stop-opacity="0.30" />
+      <stop offset="100%" stop-color="#00F2FE" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="pink-aura" cx="0.80" cy="0.82" r="0.68">
+      <stop offset="0%" stop-color="#FF007F" stop-opacity="0.30" />
+      <stop offset="100%" stop-color="#FF007F" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="rim-grad" x1="36" y1="36" x2="476" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F2FE" />
+      <stop offset="48%" stop-color="#8B5CF6" />
+      <stop offset="100%" stop-color="#FF007F" />
+    </linearGradient>
+
+    <linearGradient id="arc-cyan" x1="91" y1="179" x2="281" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F2FE" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#00F2FE" stop-opacity="0.08" />
+    </linearGradient>
+
+    <linearGradient id="arc-pink" x1="421" y1="333" x2="231" y2="436" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF007F" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#FF007F" stop-opacity="0.08" />
+    </linearGradient>
+
+    <linearGradient id="core-grad" x1="150" y1="128" x2="368" y2="384" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#ECFDFF" />
+      <stop offset="100%" stop-color="#C8F7FF" />
+    </linearGradient>
+
+    <!-- Cyber Play-Bolt emblem centered optically around (256, 256) -->
+    <g id="lyte-mark">
+      <path
+        fill-rule="evenodd"
+        clip-rule="evenodd"
+        d="M168 128 C154 128 144 138 144 152 V360 C144 374 154 384 168 384 C173 384 178 383 183 380 L364 276 C376 269 380 256 374 244 C372 240 368 237 364 235 L183 132 C178 129 173 128 168 128 Z M262 184 L208 262 H246 L228 328 L294 246 H254 L262 184 Z"
+      />
+    </g>
+  </defs>
+
+  <!-- Obsidian Glass Squircle Base -->
+  <g clip-path="url(#squircle-clip)">
+    <rect x="24" y="24" width="464" height="464" fill="url(#bg-grad)" />
+    <rect x="24" y="24" width="464" height="464" fill="url(#cyan-aura)" />
+    <rect x="24" y="24" width="464" height="464" fill="url(#pink-aura)" />
+
+    <!-- Subtle diagonal cyber grid sheen -->
+    <path
+      d="M24 148 L148 24 H210 L24 210 Z M24 316 L316 24 H348 L24 348 Z"
+      fill="#FFFFFF"
+      fill-opacity="0.028"
+    />
+
+    <!-- Top specular rim highlight -->
+    <rect
+      x="38"
+      y="38"
+      width="436"
+      height="436"
+      rx="98"
+      stroke="#FFFFFF"
+      stroke-opacity="0.08"
+      stroke-width="2"
+    />
+  </g>
+
+  <!-- Neon Gradient Squircle Frame -->
+  <rect
+    x="24"
+    y="24"
+    width="464"
+    height="464"
+    rx="112"
+    stroke="url(#rim-grad)"
+    stroke-width="18"
+  />
+
+  <!-- Orbital Cyber HUD Arcs (r=182, clean separation from core prism) -->
+  <path
+    d="M91 179 A182 182 0 0 1 281 76"
+    stroke="url(#arc-cyan)"
+    stroke-width="7"
+    stroke-linecap="round"
+  />
+  <path
+    d="M421 333 A182 182 0 0 1 231 436"
+    stroke="url(#arc-pink)"
+    stroke-width="7"
+    stroke-linecap="round"
+  />
+
+  <!-- Chromatic Anaglyph Split Layers -->
+  <use href="#lyte-mark" transform="translate(-10, -7)" fill="#00F2FE" fill-opacity="0.92" />
+  <use href="#lyte-mark" transform="translate(10, 7)" fill="#FF007F" fill-opacity="0.92" />
+
+  <!-- Pure Luminous Core -->
+  <use href="#lyte-mark" fill="url(#core-grad)" />
+</svg>

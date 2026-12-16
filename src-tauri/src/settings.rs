@@ -130,7 +130,10 @@ fn save_settings_to_path(path: &Path, map: &Map<String, Value>) -> Result<(), St
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
         .join(temp_name);
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    if let Err(err) = std::fs::write(&tmp, text) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.to_string());
+    }
     crate::downloader::replace_file_atomically(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })

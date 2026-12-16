@@ -60,6 +60,14 @@ declare global {
 
   type TikTokLyteUnlisten = () => void;
 
+  interface TikTokLyteDownloaderProgress {
+    phase?: "bytes" | string;
+    done?: number;
+    speedBps?: number;
+    completed?: number;
+    total?: number;
+  }
+
   interface TiktokLyteTools {
     openDownloader?: (initialUrl: string | null, targetMedia: Element | null, stage: Element | null) => Promise<boolean> | boolean;
     probePostForDownloader?: (requestId: string, targetUrl: string, forceRefresh?: boolean) => Promise<boolean>;
@@ -98,9 +106,8 @@ declare global {
     __tiktoklyteEngineStarted?: boolean;
     __tiktoklyte_is_dm: () => boolean;
     __tiktoklyteTools?: TiktokLyteTools;
-    probePostForDownloader?: (requestId: string, targetUrl: string, forceRefresh?: boolean) => Promise<boolean>;
+    __tiktoklyteGetUserHandle?: () => string | null;
     __tiktoklyteActiveVideo: () => HTMLVideoElement | null;
-    __tiktoklyteStartupTick: () => void;
     __tiktoklyteEnsureForegroundAudio: () => string;
     __tiktoklytePauseReport: () => string;
     __onWindowHidden: () => void;

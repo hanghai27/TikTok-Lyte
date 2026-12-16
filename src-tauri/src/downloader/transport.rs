@@ -23,16 +23,10 @@ fn run_curl_with_auth_stdin(
     spawn_curl_child(cmd, url, cookie_header, false)?.wait_with_output()
 }
 
-/// Spawn `curl` exactly like `run_curl_with_auth_stdin`, but keep the child
-/// handle so the caller can poll the output file for live byte progress.
 pub(super) fn should_disable_redirects_for_auth(url: &str, cookie_header: Option<&str>) -> bool {
     is_tiktok_app_host(url) && cookie_header.is_some_and(|cookie| !cookie.trim().is_empty())
 }
 
-/// TikTok /aweme/v1/play mirrors can be session-bound or unbound. A URL with
-/// tk=tt_chain_token requires the token from the WebView that produced it;
-/// without that marker the mirror must not receive the token. This endpoint
-/// needs special handling even on www.tiktok.com or api16-*.tiktokv.com hosts.
 fn is_tiktok_play_mirror_url(url: &str) -> bool {
     let Ok(parsed) = Url::parse(url) else {
         return false;
@@ -63,10 +57,6 @@ fn spawn_curl_child(
     cookie_header: Option<&str>,
     media_download: bool,
 ) -> std::io::Result<std::process::Child> {
-    // Page inspection may use the complete TikTok WebView cookie jar, but a
-    // CDN media request receives ONLY tt_chain_token. TikTok can bind signed
-    // media URLs to this token; forwarding sessionid/sid_tt to CDN hosts is
-    // unnecessary and would expose the broader account session.
     let media_cookie = if media_download && should_attach_media_cookie(url, cookie_header) {
         tiktok_media_cookie_header(cookie_header)
     } else {
@@ -83,9 +73,6 @@ fn spawn_curl_child(
         Vec::new()
     };
     if !config_bytes.is_empty() {
-        // Custom Cookie headers can follow redirects to unrelated hosts.
-        // Media downloads use a guarded manual redirect loop below; page
-        // inspection fails closed when an authenticated app URL redirects.
         if media_download || should_disable_redirects_for_auth(url, cookie_header) {
             cmd.args(["--max-redirs", "0"]);
         }
@@ -109,9 +96,6 @@ fn spawn_curl_child(
         .spawn()
 }
 
-/// Like `run_curl_with_auth_stdin`, but while the child runs it stats
-/// `output_path` every ~250ms and emits byte/speed progress to the downloader
-/// window when a `PROGRESS_SINK` is registered.
 fn run_curl_download(
     cmd: &mut Command,
     url: &str,
@@ -138,7 +122,6 @@ fn run_curl_download(
                     let dt = now.duration_since(last_tick).as_secs_f64();
                     if dt > 0.0 {
                         let instant = done.saturating_sub(last_bytes) as f64 / dt;
-                        // Smooth the jittery per-tick rate (~4 samples window).
                         speed_ema = if speed_ema <= 0.0 {
                             instant
                         } else {
@@ -150,8 +133,6 @@ fn run_curl_download(
                     last_tick = now;
                 }
                 Err(error) => {
-                    // Avoid leaving curl detached and writing into a temp file
-                    // when polling its child process fails.
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(error);
@@ -162,10 +143,6 @@ fn run_curl_download(
     child.wait_with_output()
 }
 
-/// Base `curl` invocation shared by every downloader request: follows
-/// redirects over HTTP(S) only (never `file:`/`ftp:`), stays quiet but keeps
-/// error text, and hides the console window on Windows. `fail_on_http_error`
-/// adds `--fail`; callers append their own timeouts and headers.
 fn curl_command(fail_on_http_error: bool, max_redirs: &str) -> (String, Command) {
     let curl = system_curl_bin();
     let mut cmd = Command::new(&curl);
@@ -187,6 +164,44 @@ fn curl_command(fail_on_http_error: bool, max_redirs: &str) -> (String, Command)
     (curl, cmd)
 }
 
+fn parse_curl_redirect_report(stdout: &[u8]) -> (Option<u16>, Option<String>) {
+    let report = String::from_utf8_lossy(stdout);
+    let http_code = report
+        .lines()
+        .find_map(|line| line.strip_prefix("__TTNOW_HTTP_CODE__"))
+        .and_then(|value| value.trim().parse::<u16>().ok());
+    let redirect_url = report
+        .lines()
+        .find_map(|line| line.strip_prefix("__TTNOW_REDIRECT__"))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    (http_code, redirect_url)
+}
+
+fn validate_downloaded_media_file(target_path: &Path) -> Result<u64, String> {
+    let metadata = fs::metadata(target_path).map_err(|error| error.to_string())?;
+    if metadata.len() == 0 {
+        return Err("Tệp nội dung tải xuống bị trống.".to_string());
+    }
+    let head = read_file_head(target_path, 64)?;
+    if looks_like_html_error(&head) {
+        return Err("TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string());
+    }
+    Ok(metadata.len())
+}
+
+fn format_curl_download_error(curl: &str, output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if stderr.contains("403") {
+        return "TikTok/CDN từ chối URL media (HTTP 403). Ứng dụng đã thử URL mới và chỉ \
+                gửi cookie tt_chain_token cho CDN; nếu vẫn bị từ chối, TikTok có thể đang khóa \
+                luồng theo phiên đăng nhập hoặc mạng hiện tại. Hãy đăng nhập lại TikTok rồi thử lại."
+            .to_string();
+    }
+    format!("{curl} exited with status {}: {}", output.status, stderr.trim())
+}
+
 pub fn curl_download_file(
     url: &str,
     referer: &str,
@@ -194,17 +209,13 @@ pub fn curl_download_file(
     cookie_header: Option<&str>,
     target_path: &Path,
 ) -> Result<u64, String> {
-    // This is the final network boundary: never let an untrusted inspected-post
-    // payload turn the downloader into an arbitrary HTTP/local-network fetcher.
     if !is_tiktok_media_url(url) {
         return Err("TikTok không cung cấp URL HTTPS hợp lệ cho nội dung.".to_string());
     }
 
     let has_session_token = should_attach_media_cookie(url, cookie_header);
     let mut current_url = url.to_string();
-    // When the session-bound token is present, do not let curl forward the
-    // Cookie header automatically. Follow redirects one hop at a time and
-    // re-check the destination before sending the token again.
+
     for redirect_count in 0..=5 {
         let max_redirs = if has_session_token { "0" } else { "5" };
         let (curl, mut cmd) = curl_command(true, max_redirs);
@@ -245,17 +256,7 @@ pub fn curl_download_file(
         };
 
         if has_session_token {
-            let report = String::from_utf8_lossy(&output.stdout);
-            let http_code = report
-                .lines()
-                .find_map(|line| line.strip_prefix("__TTNOW_HTTP_CODE__"))
-                .and_then(|value| value.trim().parse::<u16>().ok());
-            let redirect_url = report
-                .lines()
-                .find_map(|line| line.strip_prefix("__TTNOW_REDIRECT__"))
-                .map(str::trim)
-                .filter(|value| !value.is_empty());
-
+            let (http_code, redirect_url) = parse_curl_redirect_report(&output.stdout);
             if http_code.is_some_and(|code| (300..400).contains(&code)) {
                 let _ = fs::remove_file(target_path);
                 let Some(next_url) = redirect_url else {
@@ -267,58 +268,26 @@ pub fn curl_download_file(
                 if redirect_count >= 5 {
                     return Err("TikTok media URL chuyển hướng quá nhiều lần.".to_string());
                 }
-                if !is_tiktok_media_url(next_url) {
+                if !is_tiktok_media_url(&next_url) {
                     return Err(
-                        "TikTok media URL chuyển hướng đến máy chủ không thuộc CDN TikTok; đã chặn để bảo vệ cookie phiên."
+                        "TikTok media URL chuyển hướng đến máy chủ không thuộc CDN TikTok; \
+                         đã chặn để bảo vệ cookie phiên."
                             .to_string(),
                     );
                 }
-                current_url = next_url.to_string();
+                current_url = next_url;
                 continue;
             }
         }
 
         if !output.status.success() {
             let _ = fs::remove_file(target_path);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            if stderr.contains("403") {
-                return Err(
-                    "TikTok/CDN từ chối URL media (HTTP 403). Ứng dụng đã thử URL mới và chỉ gửi cookie tt_chain_token cho CDN; nếu vẫn bị từ chối, TikTok có thể đang khóa luồng theo phiên đăng nhập hoặc mạng hiện tại. Hãy đăng nhập lại TikTok rồi thử lại."
-                        .to_string(),
-                );
-            }
-            return Err(format!(
-                "{curl} exited with status {}: {}",
-                output.status,
-                stderr.trim()
-            ));
+            return Err(format_curl_download_error(&curl, &output));
         }
 
-        let metadata = match fs::metadata(target_path) {
-            Ok(metadata) => metadata,
-            Err(error) => {
-                let _ = fs::remove_file(target_path);
-                return Err(error.to_string());
-            }
-        };
-        if metadata.len() == 0 {
+        return validate_downloaded_media_file(target_path).inspect_err(|_| {
             let _ = fs::remove_file(target_path);
-            return Err("Tệp nội dung tải xuống bị trống.".to_string());
-        }
-        let head = match read_file_head(target_path, 64) {
-            Ok(head) => head,
-            Err(error) => {
-                let _ = fs::remove_file(target_path);
-                return Err(error.to_string());
-            }
-        };
-        if looks_like_html_error(&head) {
-            let _ = fs::remove_file(target_path);
-            return Err(
-                "TikTok trả về trang lỗi HTML thay vì nội dung đa phương tiện.".to_string(),
-            );
-        }
-        return Ok(metadata.len());
+        });
     }
 
     let _ = fs::remove_file(target_path);
@@ -379,8 +348,6 @@ pub fn resolve_shortlink_url(url: &str) -> Option<String> {
         "%{url_effective}",
         url,
     ]);
-    // Short-link redirects must resolve without session cookies. The shortener is
-    // an untrusted redirector; authenticate only after we have a canonical app URL.
     let output = run_curl_with_auth_stdin(&mut cmd, url, None).ok()?;
     if !output.status.success() {
         return None;
@@ -401,7 +368,7 @@ fn percent_encode_component(input: &str) -> String {
     out
 }
 
-/// Inspect a TikTok post/photo/shortlink over HTTP (shortlink resolve -> HTML rehydration/SIGI/og -> embed -> oEmbed enrichment).
+/// Inspect a TikTok post over HTTP (shortlink -> HTML -> embed -> oEmbed enrichment).
 fn inspect_via_http_cascade(
     url_or_id: &str,
     cookie_header: Option<&str>,
@@ -422,10 +389,9 @@ fn inspect_via_http_cascade(
             .to_string()
     })?;
     let user_hint = username_from_url(&effective_url);
-    let legacy_flag = false;
 
     let page_url = if is_safe_http_url(&effective_url) && is_tiktok_app_host(&effective_url) {
-        effective_url.clone()
+        effective_url
     } else {
         canonical_post_url(user_hint.as_deref().unwrap_or(""), &video_id, false)
     };
@@ -433,26 +399,16 @@ fn inspect_via_http_cascade(
     let mut best: Option<InspectedPost> = None;
 
     if let Ok(html) = run_curl_text(&page_url, cookie_header, Some("https://www.tiktok.com/")) {
-        if let Some(post) = extract_post_from_html_with_user(
-            &html,
-            Some(&video_id),
-            user_hint.as_deref(),
-            legacy_flag,
-        ) {
-            best = Some(post);
-        }
+        best = extract_post_from_html_with_user(&html, Some(&video_id), user_hint.as_deref());
     }
 
-    if best.as_ref().map_or(true, |p| p.items.is_empty()) {
+    if best.as_ref().is_none_or(|p| p.items.is_empty()) {
         let embed_url = format!("https://www.tiktok.com/embed/v2/{video_id}");
         if let Ok(html) = run_curl_text(&embed_url, cookie_header, Some("https://www.tiktok.com/"))
         {
-            if let Some(post) = extract_post_from_html_with_user(
-                &html,
-                Some(&video_id),
-                user_hint.as_deref(),
-                legacy_flag,
-            ) {
+            if let Some(post) =
+                extract_post_from_html_with_user(&html, Some(&video_id), user_hint.as_deref())
+            {
                 best = Some(match best {
                     Some(prev) => merge_inspected_post(prev, post),
                     None => post,
@@ -486,7 +442,6 @@ fn inspect_via_http_cascade(
     Err("TikTok không trả về nội dung có thể phát từ các điểm cuối HTTP.".to_string())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn probe_post_via_tiktok_window(
     app: &AppHandle,
     probe_state: &DownloaderProbeState,
@@ -494,7 +449,6 @@ async fn probe_post_via_tiktok_window(
     clean_input: &str,
     video_id: Option<&str>,
     username_hint: Option<&str>,
-    legacy_flag: bool,
     force_refresh: bool,
 ) -> Option<InspectedPost> {
     let tt_win = app.get_webview_window(main_window_label)?;
@@ -512,22 +466,18 @@ async fn probe_post_via_tiktok_window(
     let req_json = serde_json::to_string(&request_id).ok()?;
     let force_refresh_js = if force_refresh { "true" } else { "false" };
     let script = format!(
-        "if (window.__tiktoklyteTools && window.__tiktoklyteTools.probePostForDownloader) window.__tiktoklyteTools.probePostForDownloader({req_json}, {url_json}, {force_refresh_js});"
+        "if (window.__tiktoklyteTools && window.__tiktoklyteTools.probePostForDownloader) \
+         window.__tiktoklyteTools.probePostForDownloader({req_json}, {url_json}, {force_refresh_js});"
     );
     if tt_win.eval(&script).is_err() {
         return None;
     }
-    let waited = tokio::time::timeout(std::time::Duration::from_secs(15), rx).await;
+    let waited = tokio::time::timeout(Duration::from_secs(15), rx).await;
     if let Ok(Ok(raw_payload)) = waited {
-        return extract_post_from_json_text_with_user(
-            &raw_payload,
-            video_id,
-            username_hint,
-            legacy_flag,
-        )
-        .or_else(|| {
-            extract_post_from_html_with_user(&raw_payload, video_id, username_hint, legacy_flag)
-        });
+        return extract_post_from_json_text_with_user(&raw_payload, video_id, username_hint)
+            .or_else(|| {
+                extract_post_from_html_with_user(&raw_payload, video_id, username_hint)
+            });
     }
     None
 }
@@ -561,6 +511,16 @@ pub async fn refresh_tiktok_post_http(
     inspect_tiktok_post_http_mode(app, probe_state, main_window_label, url, None, true).await
 }
 
+fn merge_with_optional_seed(
+    post: InspectedPost,
+    seed_post: Option<InspectedPost>,
+) -> InspectedPost {
+    match seed_post {
+        Some(seed) => pick_richer_inspected_post(post, seed),
+        None => post,
+    }
+}
+
 async fn inspect_tiktok_post_http_mode(
     app: &AppHandle,
     probe_state: &DownloaderProbeState,
@@ -572,18 +532,12 @@ async fn inspect_tiktok_post_http_mode(
     let clean_input = url.trim().to_string();
     let video_id = video_id_from_url(&clean_input);
     let user_hint = username_from_url(&clean_input);
-    let legacy_flag = false;
 
     let seed_post = seed_payload_json
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .and_then(|seed| {
-            extract_post_from_json_text_with_user(
-                seed,
-                video_id.as_deref(),
-                user_hint.as_deref(),
-                legacy_flag,
-            )
+            extract_post_from_json_text_with_user(seed, video_id.as_deref(), user_hint.as_deref())
         });
 
     if let Some(ref post) = seed_post {
@@ -604,78 +558,59 @@ async fn inspect_tiktok_post_http_mode(
         &clean_input,
         video_id.as_deref(),
         user_hint.as_deref(),
-        legacy_flag,
         force_refresh,
     );
     tokio::pin!(probe_fut);
 
     if force_refresh {
-        // Prefer a current, credentialed WebView API result over the HTTP
-        // cascade. It is the same browser session that signed the media URL.
         if let Some(probed) = probe_fut.await {
             if is_complete_inspected_post(&probed, video_id.as_deref()) {
                 return Ok(probed);
             }
         }
-        let http_res = http_handle.await.map_err(|e| e.to_string())?;
-        return http_res;
+        return http_handle.await.map_err(|e| e.to_string())?;
     }
 
     tokio::select! {
         probe_res = &mut probe_fut => {
             if let Some(probed) = probe_res {
                 if is_complete_inspected_post(&probed, video_id.as_deref()) {
-                    return Ok(match seed_post {
-                        Some(seed) => pick_richer_inspected_post(probed, seed),
-                        None => probed,
-                    });
+                    return Ok(merge_with_optional_seed(probed, seed_post));
                 }
-                let http_res = http_handle.await.map_err(|e| e.to_string())?;
-                if let Ok(post) = http_res {
-                    let best = match seed_post {
-                        Some(seed) => pick_richer_inspected_post(post, seed),
-                        None => post,
-                    };
+                if let Ok(post) = http_handle.await.map_err(|e| e.to_string())? {
+                    let best = merge_with_optional_seed(post, seed_post);
                     return Ok(pick_richer_inspected_post(best, probed));
                 }
-                return Ok(match seed_post {
-                    Some(seed) => pick_richer_inspected_post(probed, seed),
-                    None => probed,
-                });
+                return Ok(merge_with_optional_seed(probed, seed_post));
             }
             let http_res = http_handle.await.map_err(|e| e.to_string())?;
-            if let Ok(post) = http_res {
-                return Ok(match seed_post {
-                    Some(seed) => pick_richer_inspected_post(post, seed),
-                    None => post,
-                });
+            match (http_res, seed_post) {
+                (Ok(post), seed) => Ok(merge_with_optional_seed(post, seed)),
+                (Err(_), Some(seed)) => Ok(seed),
+                (err, None) => err,
             }
-            if let Some(post) = seed_post {
-                return Ok(post);
-            }
-            http_res
         }
         http_joined = &mut http_handle => {
-            let http_res = http_joined.map_err(|e| e.to_string())?;
-            if let Ok(post) = http_res {
-                let mut best = match seed_post {
-                    Some(seed) => pick_richer_inspected_post(post, seed),
-                    None => post,
-                };
-                if best.username.is_empty() && best.items.len() <= 1 {
-                    if let Some(probed) = probe_fut.await {
-                        best = pick_richer_inspected_post(best, probed);
+            match http_res {
+                Ok(post) => {
+                    let mut best = merge_with_optional_seed(post, seed_post);
+                    if best.username.is_empty() && best.items.len() <= 1 {
+                        if let Some(probed) = probe_fut.await {
+                            best = pick_richer_inspected_post(best, probed);
+                        }
                     }
+                    Ok(best)
                 }
-                return Ok(best);
+                Err(err) => {
+                    if let Some(post) = seed_post {
+                        return Ok(post);
+                    }
+                    if let Some(post) = probe_fut.await {
+                        return Ok(post);
+                    }
+                    Err(err)
+                }
             }
-            if let Some(post) = seed_post {
-                return Ok(post);
-            }
-            if let Some(post) = probe_fut.await {
-                return Ok(post);
-            }
-            http_res
         }
     }
 }

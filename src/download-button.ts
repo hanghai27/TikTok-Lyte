@@ -23,7 +23,6 @@ const CSS = `
   gap: 9px;
   height: 46px;
   padding: 0 18px 0 14px;
-  border: none;
   border-radius: 999px;
   cursor: pointer;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;

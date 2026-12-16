@@ -20,7 +20,7 @@ use std::sync::{
 };
 
 use tauri::{
-    webview::NewWindowResponse, window::Color, AppHandle, Manager, Url, WebviewUrl,
+    webview::NewWindowResponse, window::Color, AppHandle, Manager, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
@@ -32,17 +32,20 @@ use geometry::{
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const DOWNLOADER_WINDOW_LABEL: &str = "downloader";
+const SETTINGS_WINDOW_LABEL: &str = "settings";
 const INIT_JS: &str = include_str!("../../frontend/tiktok-tools.js");
 
-/// WebView2 browser arguments for the main window.
-/// Overriding `additional_browser_args` replaces wry's built-in defaults, so we
-/// re-include `msWebOOUI,msPdfOOUI,msSmartScreenProtection` together with
-/// `CalculateNativeWinOcclusion`, `--disable-direct-composition-video-overlays`,
-/// and `--autoplay-policy=no-user-gesture-required`.
-const DEFAULT_WEBVIEW_BROWSER_ARGS: &str = "--enable-features=msTranslate --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-direct-composition-video-overlays --no-first-run --autoplay-policy=no-user-gesture-required";
+/// WebView2 browser arguments for the main and auxiliary windows.
+const DEFAULT_WEBVIEW_BROWSER_ARGS: &str = "\
+--enable-features=msTranslate \
+--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+--disable-direct-composition-video-overlays \
+--no-first-run \
+--autoplay-policy=no-user-gesture-required";
 
 #[cfg(windows)]
 static POPUP_COUNTER: AtomicU32 = AtomicU32::new(0);
+#[cfg(not(target_os = "linux"))]
 static WATCHDOG_STARTED: AtomicBool = AtomicBool::new(false);
 #[cfg(all(debug_assertions, not(target_os = "linux")))]
 static PAUSE_RECHECK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -62,7 +65,6 @@ impl Drop for WatchdogGuard {
     }
 }
 
-/// Diagnostics (`eprintln!` traces) are debug-build-only.
 #[cfg(debug_assertions)]
 macro_rules! diag {
     ($($arg:tt)*) => { eprintln!($($arg)*) };
@@ -81,8 +83,6 @@ pub(crate) fn wake_watchdog() {
 
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 fn is_window_hidden_state(minimized: Option<bool>, visible: Option<bool>) -> bool {
-    // On Wayland, is_minimized() is unsupported (None); treat as not minimized
-    // and rely on visibility so playback is never permanently paused.
     minimized.unwrap_or(false) || !visible.unwrap_or(false)
 }
 
@@ -290,7 +290,6 @@ pub fn configure_linux_runtime_env() {
     }
 }
 
-/// JS that pauses everything via the page helpers and returns a diagnostics report.
 #[cfg(not(target_os = "linux"))]
 const PAUSE_JS: &str = r#"(function(){
     if (window.__onWindowHidden) window.__onWindowHidden();
@@ -325,13 +324,11 @@ const REPORT_JS: &str = r#"(function(){
     });
 })()"#;
 
-/// Per-window page-sleep state (window label -> sleeping). Prevents stacking
-/// TrySuspend/Resume calls when hide/show events fire rapidly.
 #[cfg(windows)]
-static SLEEPING_WINDOWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static SLEEPING_WINDOWS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 #[cfg(windows)]
-fn set_page_sleep(w: &tauri::WebviewWindow, sleeping: bool) {
+fn set_page_sleep(w: &WebviewWindow, sleeping: bool) {
     let label = w.label().to_string();
     let changed = {
         let mut set = SLEEPING_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
@@ -353,7 +350,6 @@ fn set_page_sleep(w: &tauri::WebviewWindow, sleeping: bool) {
     }
     let result = w.with_webview(move |webview| webview_sleep::set_sleeping(&webview, sleeping));
     if result.is_err() {
-        // Roll back so a later event can retry the state transition.
         let mut set = SLEEPING_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
         if sleeping {
             set.retain(|l| l != &label);
@@ -364,7 +360,7 @@ fn set_page_sleep(w: &tauri::WebviewWindow, sleeping: bool) {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn pause_media_for_hidden(w: &tauri::WebviewWindow) {
+fn pause_media_for_hidden(w: &WebviewWindow) {
     let w_sleep = w.clone();
     let _ = w.eval_with_callback(PAUSE_JS, move |_report| {
         diag!("[TikTok-Lyte] Watchdog pause report: {}", _report);
@@ -393,7 +389,7 @@ fn pause_media_for_hidden(w: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn resume_media_for_visible(w: &tauri::WebviewWindow) {
+fn resume_media_for_visible(w: &WebviewWindow) {
     #[cfg(windows)]
     set_page_sleep(w, false);
     let _ = w.eval("if (window.__resumeIfNeeded) window.__resumeIfNeeded();");
@@ -433,12 +429,9 @@ fn parse_css_color_to_native(value: &str) -> Option<Color> {
         };
     }
     if v.starts_with("rgb") {
-        // Only parse the channel list inside the parentheses — splitting the
-        // whole string would also catch digits outside rgb()/rgba().
         if let (Some(open), Some(close)) = (v.find('('), v.rfind(')')) {
             if open < close {
-                let inner = &v[open + 1..close];
-                let nums: Vec<u8> = inner
+                let nums: Vec<u8> = v[open + 1..close]
                     .split(',')
                     .filter_map(|s| s.trim().parse::<u8>().ok())
                     .collect();
@@ -457,7 +450,7 @@ fn parse_css_color_to_native(value: &str) -> Option<Color> {
     None
 }
 
-fn apply_page_theme_background(window: &tauri::WebviewWindow, css_rgb: &str) {
+fn apply_page_theme_background(window: &WebviewWindow, css_rgb: &str) {
     if let Some(color) = parse_css_color_to_native(css_rgb) {
         if window.set_background_color(Some(color)).is_ok() {
             diag!(
@@ -470,7 +463,6 @@ fn apply_page_theme_background(window: &tauri::WebviewWindow, css_rgb: &str) {
     }
 }
 
-/// `true` when the URL host is TikTok (`tiktok.com` and any subdomain).
 fn is_tiktok_host(url: &Url) -> bool {
     match url.host_str() {
         Some(h) => {
@@ -485,10 +477,6 @@ fn is_allowed_in_page_navigation(url: &Url) -> bool {
     if matches!(url.scheme(), "about" | "blob" | "data") {
         return true;
     }
-    // Only http(s) may navigate inside the webview. Every other scheme
-    // (file:, javascript:, custom app schemes, ...) is refused here and falls
-    // through to the external-open path, which applies its own allowlist —
-    // previously ANY non-http(s) scheme was allowed to navigate in-place.
     if url.scheme() != "http" && url.scheme() != "https" {
         return false;
     }
@@ -512,7 +500,7 @@ fn is_allowed_in_page_navigation(url: &Url) -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn watch_main_window(w: tauri::WebviewWindow) {
+fn watch_main_window(w: WebviewWindow) {
     let _guard = WatchdogGuard;
 
     #[cfg(windows)]
@@ -584,7 +572,8 @@ fn watch_main_window(w: tauri::WebviewWindow) {
             }
             if in_foreground && !last_foreground {
                 let _ = w.eval(
-                    "if (window.__tiktoklyteEnsureForegroundAudio) window.__tiktoklyteEnsureForegroundAudio();",
+                    "if (window.__tiktoklyteEnsureForegroundAudio) \
+                     window.__tiktoklyteEnsureForegroundAudio();",
                 );
             }
             last_foreground = in_foreground;
@@ -622,6 +611,206 @@ fn watch_main_window(w: tauri::WebviewWindow) {
     }
 }
 
+fn sync_cached_window_title(
+    window: &WebviewWindow,
+    username_cache: &Mutex<Option<String>>,
+    title_guard: &Mutex<String>,
+) {
+    let cached = username_cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let desired =
+        cached.map_or_else(|| "TikTok-Lyte".to_string(), |u| format!("TikTok-Lyte (@{u})"));
+    let mut last = title_guard.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != desired && window.set_title(&desired).is_ok() {
+        *last = desired;
+    }
+}
+
+fn handle_main_document_title_changed(
+    window: &WebviewWindow,
+    page_title: &str,
+    username_cache: &Mutex<Option<String>>,
+    title_guard: &Mutex<String>,
+) {
+    if let Some(rgb) = page_title.strip_prefix("TTNOWBG:") {
+        apply_page_theme_background(window, rgb);
+        sync_cached_window_title(window, username_cache, title_guard);
+        return;
+    }
+
+    if page_title.contains("LOGGED_IN") || page_title.starts_with("tiktoklyte:") {
+        let user = page_title
+            .trim_start_matches("tiktoklyte:")
+            .trim_start_matches("tiktoklyte_LOGGED_IN")
+            .trim()
+            .to_string();
+        let is_pure_numeric = !user.is_empty() && user.chars().all(|c| c.is_ascii_digit());
+        if !user.is_empty() && !is_pure_numeric {
+            *username_cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(user);
+        }
+
+        let app = window.app_handle();
+        let popup_labels: Vec<String> = app
+            .webview_windows()
+            .keys()
+            .filter(|label| label.starts_with("popup-"))
+            .cloned()
+            .collect();
+        let mut closed_any = false;
+        for label in popup_labels {
+            if let Some(popup_win) = app.get_webview_window(&label) {
+                diag!(
+                    "[TikTok-Lyte] Logged-in detected. Closing popup window '{}' immediately.",
+                    label
+                );
+                let _ = popup_win.close();
+                closed_any = true;
+            }
+        }
+        if closed_any {
+            let _ = window.eval("window.location.reload();");
+        }
+        sync_cached_window_title(window, username_cache, title_guard);
+    } else if !page_title.starts_with("tiktoklyte:")
+        && !page_title.starts_with("tiktoklyte_LOGGED_IN")
+    {
+        let has_cached = username_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some();
+        if has_cached {
+            sync_cached_window_title(window, username_cache, title_guard);
+        } else {
+            let _ = window.eval(TITLE_JS);
+        }
+    }
+}
+
+fn is_auth_provider_url(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or("");
+    let path = url.path();
+    let is_oauth_provider_host = host == "accounts.google.com"
+        || host.ends_with(".google.com")
+        || host == "google.com"
+        || host == "appleid.apple.com"
+        || host.ends_with(".apple.com")
+        || host == "facebook.com"
+        || host.ends_with(".facebook.com")
+        || host == "twitter.com"
+        || host.ends_with(".twitter.com")
+        || host == "x.com"
+        || host.ends_with(".x.com")
+        || host == "microsoft.com"
+        || host.ends_with(".microsoft.com")
+        || host == "live.com"
+        || host.ends_with(".live.com")
+        || host == "login.microsoftonline.com"
+        || host.ends_with(".login.microsoftonline.com");
+    let is_login_path = path.contains("login")
+        || path.contains("auth")
+        || path.contains("sso")
+        || path.contains("passport");
+    url.as_str() == "about:blank"
+        || is_oauth_provider_host
+        || (is_tiktok_host(url) && is_login_path)
+}
+
+#[cfg(windows)]
+fn create_oauth_popup(
+    app_handle: &AppHandle,
+    url: &Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> NewWindowResponse {
+    let label = format!("popup-{}", POPUP_COUNTER.fetch_add(1, Ordering::Relaxed));
+    diag!("[TikTok-Lyte] Intercepted OAuth login window: {}", url);
+
+    let (w, h) = features
+        .size()
+        .map(|s| (s.width, s.height))
+        .unwrap_or((540.0, 700.0));
+    let env = features.opener().environment.clone();
+    let app_close = app_handle.clone();
+    let label_close = label.clone();
+    let flag_nav = Arc::new(AtomicBool::new(false));
+
+    let builder = WebviewWindowBuilder::new(app_handle, label, WebviewUrl::External(url.clone()))
+        .title("TikTok-Lyte — Đăng nhập")
+        .inner_size(w.max(500.0), h.max(600.0))
+        .center()
+        .background_color(Color(13, 14, 21, 255))
+        .initialization_script(POPUP_INIT_JS)
+        .on_navigation(move |nav_url| {
+            let nav_path = nav_url.path();
+            let is_tiktok_nav = is_tiktok_host(nav_url);
+            let is_login_selection = nav_path == "/login" || nav_path == "/login/";
+
+            if is_tiktok_nav && !is_login_selection && !flag_nav.load(Ordering::Relaxed) {
+                flag_nav.store(true, Ordering::Relaxed);
+                let app = app_close.clone();
+                let label = label_close.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if let Some(popup) = app.get_webview_window(&label) {
+                        let _ = popup.close();
+                    }
+                    if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                        let _ = main.show();
+                        let _ = main.set_focus();
+                        let _ = main.eval("window.location.reload();");
+                    }
+                });
+            }
+            true
+        })
+        .with_environment(env);
+
+    match builder.build() {
+        Ok(popup) => NewWindowResponse::Create { window: popup },
+        Err(_) => NewWindowResponse::Allow,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_webview_tuning(window: &WebviewWindow) {
+    use webkit2gtk::{
+        CacheModel, HardwareAccelerationPolicy, SettingsExt, WebContextExt, WebViewExt,
+    };
+    let _ = window.with_webview(move |platform_webview| {
+        let wv = platform_webview.inner();
+        if let Some(settings) = wv.settings() {
+            settings.set_enable_smooth_scrolling(true);
+            settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Always);
+        }
+        if let Some(ctx) = wv.context() {
+            if ctx.cache_model() != CacheModel::WebBrowser {
+                ctx.set_cache_model(CacheModel::WebBrowser);
+            }
+        }
+    });
+}
+
+fn spawn_work_area_fit_task(window: WebviewWindow) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        for _ in 0..120 {
+            if window
+                .app_handle()
+                .get_webview_window(MAIN_WINDOW_LABEL)
+                .is_none()
+            {
+                return;
+            }
+            if window.is_visible().unwrap_or(false) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        fit_window_to_work_area(&window);
+    });
+}
+
 fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         if !start_minimized {
@@ -632,17 +821,11 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
         return Ok(());
     }
 
-    let username_cache: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let cache_for_title = username_cache.clone();
-    let last_applied_title: Arc<Mutex<String>> = Arc::new(Mutex::new(String::from("TikTok-Lyte")));
-    let title_guard = last_applied_title.clone();
-
+    let username_cache = Arc::new(Mutex::new(None));
+    let last_applied_title = Arc::new(Mutex::new(String::from("TikTok-Lyte")));
+    #[cfg(windows)]
     let app_handle = app.clone();
-    let nav_app = app.clone();
-    let new_win_app = app.clone();
 
-    // On Linux/Wayland, creating a hidden GTK window and calling `.show()` later
-    // can freeze input/decorations; show immediately unless `--minimized`.
     let start_visible_now = !start_minimized && cfg!(target_os = "linux");
 
     let window = WebviewWindowBuilder::new(
@@ -666,180 +849,39 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
             "[TikTok-Lyte] External link intercepted ({}), opening in OS default browser...",
             url
         );
-        let _ = nav_app;
         let _ = commands::auth::open_safe_url_internal(url.as_str());
         false
     })
     .on_document_title_changed(move |window, page_title| {
-        let app = window.app_handle().clone();
-        let sync_cached_title = |win: &tauri::WebviewWindow| {
-            let cached = cache_for_title
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
-            let desired =
-                cached.map_or_else(|| "TikTok-Lyte".to_string(), |u| format!("TikTok-Lyte (@{u})"));
-            let mut last = title_guard.lock().unwrap_or_else(|e| e.into_inner());
-            if *last != desired && win.set_title(&desired).is_ok() {
-                *last = desired;
-            }
-        };
-
-        if let Some(rgb) = page_title.strip_prefix("TTNOWBG:") {
-            apply_page_theme_background(&window, rgb);
-            sync_cached_title(&window);
-            return;
-        }
-
-        if page_title.contains("LOGGED_IN") || page_title.starts_with("tiktoklyte:") {
-            let user = page_title
-                .trim_start_matches("tiktoklyte:")
-                .trim_start_matches("tiktoklyte_LOGGED_IN")
-                .trim()
-                .to_string();
-            let is_pure_numeric = !user.is_empty() && user.chars().all(|c| c.is_ascii_digit());
-
-            if !user.is_empty() && !is_pure_numeric {
-                *cache_for_title.lock().unwrap_or_else(|e| e.into_inner()) = Some(user.clone());
-            }
-
-            let mut closed_any = false;
-            let popup_labels: Vec<String> = app
-                .webview_windows()
-                .keys()
-                .filter(|label| label.starts_with("popup-"))
-                .cloned()
-                .collect();
-            for label in popup_labels {
-                if let Some(popup_win) = app.get_webview_window(&label) {
-                    diag!(
-                        "[TikTok-Lyte] Logged-in toast/title detected. Closing popup window '{}' immediately!",
-                        label
-                    );
-                    let _ = popup_win.close();
-                    closed_any = true;
-                }
-            }
-
-            if closed_any {
-                let _ = window.eval("window.location.reload();");
-            }
-
-            sync_cached_title(&window);
-        } else if !page_title.starts_with("tiktoklyte:")
-            && !page_title.starts_with("tiktoklyte_LOGGED_IN")
-        {
-            let cached = cache_for_title
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
-            if cached.is_some() {
-                sync_cached_title(&window);
-            } else {
-                let _ = window.eval(TITLE_JS);
-            }
-        }
+        handle_main_document_title_changed(
+            &window,
+            &page_title,
+            &username_cache,
+            &last_applied_title,
+        );
     })
     .initialization_script(INIT_JS)
     .initialization_script(include_str!("../inject.js"))
-    .on_new_window(move |url, features| {
-        let host = url.host_str().unwrap_or("");
-        let path = url.path();
-        let is_tiktok = is_tiktok_host(&url);
-        let is_oauth_provider_host = host == "accounts.google.com"
-            || host.ends_with(".google.com")
-            || host == "google.com"
-            || host == "appleid.apple.com"
-            || host.ends_with(".apple.com")
-            || host == "facebook.com"
-            || host.ends_with(".facebook.com")
-            || host == "twitter.com"
-            || host.ends_with(".twitter.com")
-            || host == "x.com"
-            || host.ends_with(".x.com")
-            || host == "microsoft.com"
-            || host.ends_with(".microsoft.com")
-            || host == "live.com"
-            || host.ends_with(".live.com")
-            || host == "login.microsoftonline.com"
-            || host.ends_with(".login.microsoftonline.com");
-        let is_login_path = path.contains("login")
-            || path.contains("auth")
-            || path.contains("sso")
-            || path.contains("passport");
-        let is_auth_provider =
-            url.as_str() == "about:blank" || is_oauth_provider_host || (is_tiktok && is_login_path);
-
-        if is_auth_provider {
-            #[cfg(not(windows))]
-            {
-                let _ = (&features, &app_handle, &new_win_app);
-                diag!("[TikTok-Lyte] Allowing native related-view OAuth popup: {}", url);
-                NewWindowResponse::Allow
-            }
+    .on_new_window(move |url, _features| {
+        if is_auth_provider_url(&url) {
             #[cfg(windows)]
             {
-                let label = format!("popup-{}", POPUP_COUNTER.fetch_add(1, Ordering::Relaxed));
-                diag!("[TikTok-Lyte] Intercepted OAuth login window: {}", url);
-
-                let (w, h) = features
-                    .size()
-                    .map(|s| (s.width, s.height))
-                    .unwrap_or((540.0, 700.0));
-                let env = features.opener().environment.clone();
-
-                let app_close = app_handle.clone();
-                let label_close = label.clone();
-                let flag_nav = Arc::new(AtomicBool::new(false));
-
-                let builder = WebviewWindowBuilder::new(
-                    &app_handle,
-                    label,
-                    WebviewUrl::External(url.clone()),
-                )
-                .title("TikTok-Lyte — Đăng nhập")
-                .inner_size(w.max(500.0), h.max(600.0))
-                .center()
-                .background_color(Color(13, 14, 21, 255))
-                .initialization_script(POPUP_INIT_JS)
-                .on_navigation(move |nav_url| {
-                    let nav_path = nav_url.path();
-                    let is_tiktok_nav = is_tiktok_host(nav_url);
-                    let is_login_selection = nav_path == "/login" || nav_path == "/login/";
-
-                    if is_tiktok_nav && !is_login_selection && !flag_nav.load(Ordering::Relaxed) {
-                        flag_nav.store(true, Ordering::Relaxed);
-                        let app = app_close.clone();
-                        let label = label_close.clone();
-                        std::thread::spawn(move || {
-                            // Give the OAuth redirect chain time to finish before
-                            // closing the popup and reloading the main page.
-                            std::thread::sleep(std::time::Duration::from_millis(200));
-                            if let Some(popup) = app.get_webview_window(&label) {
-                                let _ = popup.close();
-                            }
-                            if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-                                let _ = main.show();
-                                let _ = main.set_focus();
-                                let _ = main.eval("window.location.reload();");
-                            }
-                        });
-                    }
-                    true
-                })
-                .with_environment(env);
-
-                match builder.build() {
-                    Ok(popup) => NewWindowResponse::Create { window: popup },
-                    Err(_) => NewWindowResponse::Allow,
-                }
+                create_oauth_popup(&app_handle, &url, _features)
             }
-        } else if !is_tiktok {
+            #[cfg(not(windows))]
+            {
+                diag!(
+                    "[TikTok-Lyte] Allowing native related-view OAuth popup: {}",
+                    url
+                );
+                NewWindowResponse::Allow
+            }
+        } else if !is_tiktok_host(&url) {
             diag!(
-                "[TikTok-Lyte] External hyperlink in new window ({}), launching OS default browser...",
+                "[TikTok-Lyte] External hyperlink in new window ({}), launching OS browser...",
                 url
             );
-            let _ = (&new_win_app, commands::auth::open_safe_url_internal(url.as_str()));
+            let _ = commands::auth::open_safe_url_internal(url.as_str());
             NewWindowResponse::Deny
         } else {
             NewWindowResponse::Allow
@@ -849,62 +891,24 @@ fn launch_main_window(app: &AppHandle, start_minimized: bool) -> Result<(), Stri
     .map_err(|e| format!("Failed to build TikTok-Lyte main window: {e}"))?;
 
     #[cfg(target_os = "linux")]
-    {
-        use webkit2gtk::{
-            CacheModel, HardwareAccelerationPolicy, SettingsExt, WebContextExt, WebViewExt,
-        };
-        let _ = window.with_webview(move |platform_webview| {
-            let wv = platform_webview.inner();
-            if let Some(settings) = wv.settings() {
-                settings.set_enable_smooth_scrolling(true);
-                settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Always);
-            }
-            if let Some(ctx) = wv.context() {
-                if ctx.cache_model() != CacheModel::WebBrowser {
-                    ctx.set_cache_model(CacheModel::WebBrowser);
-                }
-            }
-        });
-    }
+    apply_linux_webview_tuning(&window);
 
-    {
-        let w = window.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            for _ in 0..120 {
-                if w.app_handle()
-                    .get_webview_window(MAIN_WINDOW_LABEL)
-                    .is_none()
-                {
-                    return;
-                }
-                if w.is_visible().unwrap_or(false) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(250));
-            }
-            fit_window_to_work_area(&w);
-        });
-    }
+    spawn_work_area_fit_task(window.clone());
 
-    if !WATCHDOG_STARTED.swap(true, Ordering::Relaxed) {
-        #[cfg(not(target_os = "linux"))]
-        {
-            let w = window.clone();
-            if std::thread::Builder::new()
-                .name("watchdog".to_string())
-                .spawn(move || watch_main_window(w))
-                .is_err()
-            {
-                WATCHDOG_STARTED.store(false, Ordering::Release);
-            }
-        }
+    #[cfg(not(target_os = "linux"))]
+    if !WATCHDOG_STARTED.swap(true, Ordering::Relaxed)
+        && std::thread::Builder::new()
+            .name("watchdog".to_string())
+            .spawn(move || watch_main_window(window))
+            .is_err()
+    {
+        WATCHDOG_STARTED.store(false, Ordering::Release);
     }
 
     Ok(())
 }
 
-// ── Downloader IPC & Media Helpers ──────────────────────────────────────────
+// ── Downloader IPC & Auxiliary Windows ──────────────────────────────────────
 
 #[tauri::command]
 fn open_downloads_folder(app: AppHandle) -> Result<(), String> {
@@ -915,19 +919,62 @@ fn downloader_profile_path(app_local_data_dir: &Path) -> PathBuf {
     app_local_data_dir.join("downloader-profile")
 }
 
-fn downloader_data_directory(app: &AppHandle) -> Result<PathBuf, String> {
+fn ensure_profile_directory(app: &AppHandle, subdir: &str) -> Result<PathBuf, String> {
     let base = app
         .path()
         .app_local_data_dir()
-        .map_err(|e| format!("Failed to resolve local app data directory for downloader: {e}"))?;
-    let dir = downloader_profile_path(&base);
+        .map_err(|e| format!("Failed to resolve local app data directory: {e}"))?;
+    let dir = if subdir == "downloader-profile" {
+        downloader_profile_path(&base)
+    } else {
+        base.join(subdir)
+    };
     fs::create_dir_all(&dir).map_err(|e| {
         format!(
-            "Failed to create downloader WebView profile directory '{}': {e}",
+            "Failed to create WebView profile directory '{}': {e}",
             dir.display()
         )
     })?;
     Ok(dir)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_auxiliary_window(
+    app: &AppHandle,
+    label: &str,
+    entry_html: &str,
+    title: &str,
+    profile_subdir: &str,
+    width: f64,
+    height: f64,
+    min_width: f64,
+    min_height: f64,
+    bg: Color,
+) -> Result<(WebviewWindow, bool), String> {
+    let profile_dir = ensure_profile_directory(app, profile_subdir)?;
+    let visible_now = cfg!(target_os = "linux");
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(entry_html.into()))
+        .title(title)
+        .inner_size(width, height)
+        .min_inner_size(min_width, min_height)
+        .resizable(true)
+        .center()
+        .visible(visible_now)
+        .background_color(bg)
+        .data_directory(profile_dir)
+        .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
+        .build()
+        .map_err(|e| format!("Failed to build {title} window: {e}"))?;
+
+    let Some(win) = app.get_webview_window(label) else {
+        return Err(format!(
+            "{title} window failed to initialize (missing after build)."
+        ));
+    };
+    #[cfg(windows)]
+    win.hwnd()
+        .map_err(|e| format!("{title} window has no native HWND after build: {e}"))?;
+    Ok((win, visible_now))
 }
 
 pub(crate) fn open_downloader_window_internal(
@@ -955,14 +1002,14 @@ pub(crate) fn open_downloader_window_internal(
         || clean_hint.is_some()
         || clean_theme.is_some()
     {
-        let probe_state = app.state::<downloader::DownloaderProbeState>();
-        probe_state.set_pending_open(Some(downloader::PendingDownloadOpen {
-            url: clean_url.unwrap_or_default(),
-            payload_json: clean_payload,
-            item_index,
-            item_hint: clean_hint,
-            theme: clean_theme,
-        }));
+        app.state::<downloader::DownloaderProbeState>()
+            .set_pending_open(Some(downloader::PendingDownloadOpen {
+                url: clean_url.unwrap_or_default(),
+                payload_json: clean_payload,
+                item_index,
+                item_hint: clean_hint,
+                theme: clean_theme,
+            }));
     }
 
     let main_monitor = app
@@ -986,43 +1033,24 @@ pub(crate) fn open_downloader_window_internal(
         let _ = window.show();
         let _ = window.set_focus();
         let _ = window.eval(
-            "if (window.__tiktoklyteLoadDownloaderContext) window.__tiktoklyteLoadDownloaderContext();",
+            "if (window.__tiktoklyteLoadDownloaderContext) \
+             window.__tiktoklyteLoadDownloaderContext();",
         );
         return Ok(());
     }
 
-    // Isolate Downloader in its own WebView2 data directory while matching
-    // DEFAULT_WEBVIEW_BROWSER_ARGS so it never collides with "main"'s default
-    // userDataFolder (which preserves existing TikTok login cookies).
-    let downloader_data_dir = downloader_data_directory(app)?;
-    let dl_visible_now = cfg!(target_os = "linux");
-    let _built_dl_win = WebviewWindowBuilder::new(
+    let (dl_win, visible_now) = build_auxiliary_window(
         app,
         DOWNLOADER_WINDOW_LABEL,
-        WebviewUrl::App("downloader.html".into()),
-    )
-    .title("TikTok-Lyte — Trình tải xuống")
-    .inner_size(DOWNLOADER_WINDOW_WIDTH, DOWNLOADER_WINDOW_HEIGHT)
-    .min_inner_size(DOWNLOADER_MIN_WIDTH, DOWNLOADER_MIN_HEIGHT)
-    .resizable(true)
-    .center()
-    .visible(dl_visible_now)
-    .background_color(Color(13, 14, 21, 255))
-    .data_directory(downloader_data_dir)
-    .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
-    .build()
-    .map_err(|e| format!("Failed to build TikTok-Lyte — Trình tải xuống window: {e}"))?;
-
-    let Some(dl_win) = app.get_webview_window(DOWNLOADER_WINDOW_LABEL) else {
-        return Err(
-            "TikTok-Lyte — Trình tải xuống window failed to initialize (missing after build)."
-                .to_string(),
-        );
-    };
-    #[cfg(windows)]
-    dl_win.hwnd().map_err(|e| {
-        format!("TikTok-Lyte — Trình tải xuống window has no native HWND after build: {e}")
-    })?;
+        "downloader.html",
+        "TikTok-Lyte — Trình tải xuống",
+        "downloader-profile",
+        DOWNLOADER_WINDOW_WIDTH,
+        DOWNLOADER_WINDOW_HEIGHT,
+        DOWNLOADER_MIN_WIDTH,
+        DOWNLOADER_MIN_HEIGHT,
+        Color(13, 14, 21, 255),
+    )?;
 
     fit_window_to_work_area_on_monitor(
         &dl_win,
@@ -1032,7 +1060,7 @@ pub(crate) fn open_downloader_window_internal(
         DOWNLOADER_MIN_WIDTH,
         DOWNLOADER_MIN_HEIGHT,
     );
-    if !dl_visible_now {
+    if !visible_now {
         let _ = dl_win.show();
         let _ = dl_win.set_focus();
     }
@@ -1130,8 +1158,6 @@ async fn download_post_selection(
             if first_error.contains("403")
                 || first_error.to_ascii_lowercase().contains("forbidden") =>
         {
-            // TikTok media URLs are signed and short-lived. Re-inspect the
-            // canonical post once to obtain fresh CDN URLs before giving up.
             let refreshed_post = downloader::refresh_tiktok_post_http(
                 &app,
                 &probe_state,
@@ -1141,13 +1167,11 @@ async fn download_post_selection(
             .await
             .map_err(|refresh_error| {
                 format!(
-                    "{first_error}\n\nKhông thể lấy URL CDN mới khi phân tích lại bài đăng: {refresh_error}"
+                    "{first_error}\n\nKhông thể lấy URL CDN mới khi phân tích lại bài đăng: \
+                     {refresh_error}"
                 )
             })?;
 
-            // TikTok may rotate tt_chain_token while the refreshed page/API
-            // request is running. Re-read the WebView cookie jar immediately
-            // before the second CDN request.
             let refreshed_cookie_header =
                 downloader::tiktok_auth_cookies(&app, MAIN_WINDOW_LABEL).or(cookie_header);
             downloader::download_post_selection(
@@ -1164,17 +1188,14 @@ async fn download_post_selection(
             .await
             .map_err(|retry_error| {
                 format!(
-                    "Tải lại sau khi làm mới URL CDN vẫn thất bại. Lần đầu: {first_error}. Lần thử lại: {retry_error}"
+                    "Tải lại sau khi làm mới URL CDN vẫn thất bại. Lần đầu: {first_error}. \
+                     Lần thử lại: {retry_error}"
                 )
             })
         }
         Err(error) => Err(error),
     }
 }
-
-// ---- TikTok-Lyte additions: settings, sync, updater ------------------------
-// Media downloading is handled exclusively by downloader.rs (curl-based,
-// direct MP4 and original-image support) — no parallel download path.
 
 #[tauri::command]
 fn settings_get(state: tauri::State<settings::SettingsState>) -> serde_json::Value {
@@ -1183,7 +1204,7 @@ fn settings_get(state: tauri::State<settings::SettingsState>) -> serde_json::Val
 
 #[tauri::command]
 fn settings_set(
-    app: tauri::AppHandle,
+    app: AppHandle,
     state: tauri::State<settings::SettingsState>,
     patch: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -1192,56 +1213,28 @@ fn settings_set(
     Ok(result)
 }
 
-fn settings_data_directory<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
-    let base = app.path().app_local_data_dir()?;
-    let dir = base.join("settings-profile");
-    fs::create_dir_all(&dir).map_err(|error| {
-        tauri::Error::Io(std::io::Error::other(format!(
-            "Failed to create Settings WebView profile '{}': {error}",
-            dir.display()
-        )))
-    })?;
-    Ok(dir)
-}
-
-pub(crate) fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("settings") {
+pub(crate) fn open_settings_window(app: &AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
-        // Reload on every open so a failed/stale Settings document cannot leave
-        // the user with a permanently blank window.
         let _ = window.eval("window.location.reload();");
         return Ok(());
     }
 
-    let profile = settings_data_directory(app).map_err(|e| e.to_string())?;
-    // Match the downloader window lifecycle: build hidden on Windows, verify
-    // the native window exists, then show + focus.
-    let settings_visible_now = cfg!(target_os = "linux");
-    let _built_settings_win =
-        WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-            .title("TikTok-Lyte — Cài đặt")
-            .inner_size(460.0, 560.0)
-            .min_inner_size(400.0, 400.0)
-            .resizable(true)
-            .center()
-            .visible(settings_visible_now)
-            .background_color(Color(18, 18, 18, 255))
-            .data_directory(profile)
-            .additional_browser_args(DEFAULT_WEBVIEW_BROWSER_ARGS)
-            .build()
-            .map_err(|e| format!("Failed to build Settings window: {e}"))?;
-
-    let Some(settings_win) = app.get_webview_window("settings") else {
-        return Err("Không thể khởi tạo cửa sổ cài đặt (không tìm thấy sau khi tạo).".to_string());
-    };
-    #[cfg(windows)]
-    settings_win
-        .hwnd()
-        .map_err(|e| format!("Settings window has no native HWND after build: {e}"))?;
-
-    if !settings_visible_now {
+    let (settings_win, visible_now) = build_auxiliary_window(
+        app,
+        SETTINGS_WINDOW_LABEL,
+        "settings.html",
+        "TikTok-Lyte — Cài đặt",
+        "settings-profile",
+        460.0,
+        560.0,
+        400.0,
+        400.0,
+        Color(18, 18, 18, 255),
+    )?;
+    if !visible_now {
         let _ = settings_win.show();
     }
     let _ = settings_win.set_focus();
@@ -1249,24 +1242,24 @@ pub(crate) fn open_settings_window<R: tauri::Runtime>(app: &AppHandle<R>) -> Res
 }
 
 #[tauri::command]
-async fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
+async fn open_settings(app: AppHandle) -> Result<(), String> {
     open_settings_window(&app)
 }
 
 #[tauri::command]
 async fn sync_check(
-    app: tauri::AppHandle,
+    app: AppHandle,
     manual: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     sync::sync_check(app, manual.unwrap_or(true)).await
 }
 
 #[tauri::command]
-async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+async fn update_check(app: AppHandle) -> Result<serde_json::Value, String> {
     sync::update_check(app).await
 }
 
-fn apply_window_prefs<R: tauri::Runtime>(app: &AppHandle<R>) {
+fn apply_window_prefs(app: &AppHandle) {
     let state = app.state::<settings::SettingsState>();
     let Ok(map) = state.0.lock() else { return };
     let zoom = map
@@ -1284,13 +1277,8 @@ fn apply_window_prefs<R: tauri::Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn close_to_tray_enabled<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
-    app.state::<settings::SettingsState>()
-        .0
-        .lock()
-        .ok()
-        .and_then(|m| m.get("closeToTray").and_then(|v| v.as_bool()))
-        .unwrap_or(true)
+fn close_to_tray_enabled(app: &AppHandle) -> bool {
+    settings::get_bool(&app.state::<settings::SettingsState>(), "closeToTray", true)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1312,20 +1300,12 @@ pub fn run() {
             app.manage(settings::init(app.handle()));
             apply_window_prefs(app.handle());
             sync::start_sync_loop(app.handle().clone());
-            {
-                let auto_update = app
-                    .state::<settings::SettingsState>()
-                    .0
-                    .lock()
-                    .ok()
-                    .and_then(|m| m.get("updateAuto").and_then(|v| v.as_bool()))
-                    .unwrap_or(false);
-                if auto_update {
-                    let handle = app.handle().clone();
-                    tauri::async_runtime::spawn(async move {
-                        let _ = sync::update_check(handle).await;
-                    });
-                }
+
+            if settings::get_bool(&app.state::<settings::SettingsState>(), "updateAuto", false) {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = sync::update_check(handle).await;
+                });
             }
 
             if let Err(_e) = tray::setup_tray(app.handle()) {
@@ -1347,7 +1327,9 @@ pub fn run() {
                     api.prevent_close();
                     wake_watchdog();
                     if let Some(main) = window.get_webview_window(MAIN_WINDOW_LABEL) {
-                        let _ = main.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
+                        let _ = main.eval(
+                            "if (window.__onWindowHidden) window.__onWindowHidden();",
+                        );
                         let _ = main.hide();
                     }
                 }
@@ -1367,11 +1349,14 @@ pub fn run() {
                     if let Some(main) = window.get_webview_window(MAIN_WINDOW_LABEL) {
                         #[cfg(target_os = "linux")]
                         let _ = main.eval(
-                            "if (window.__resumeIfNeeded) window.__resumeIfNeeded(); if (window.__tiktoklyteEnsureForegroundAudio) window.__tiktoklyteEnsureForegroundAudio();",
+                            "if (window.__resumeIfNeeded) window.__resumeIfNeeded(); \
+                             if (window.__tiktoklyteEnsureForegroundAudio) \
+                             window.__tiktoklyteEnsureForegroundAudio();",
                         );
                         #[cfg(not(target_os = "linux"))]
                         let _ = main.eval(
-                            "if (window.__tiktoklyteEnsureForegroundAudio) window.__tiktoklyteEnsureForegroundAudio();",
+                            "if (window.__tiktoklyteEnsureForegroundAudio) \
+                             window.__tiktoklyteEnsureForegroundAudio();",
                         );
                     }
                 }
@@ -1398,28 +1383,26 @@ pub fn run() {
             "error while running TikTok-Lyte v",
             env!("CARGO_PKG_VERSION")
         ))
-        .run(|app_handle, event| {
-            match event {
-                #[cfg(target_os = "macos")]
-                tauri::RunEvent::Reopen {
-                    has_visible_windows: false,
-                    ..
-                } => {
-                    if let Some(window) = app_handle.get_webview_window(MAIN_WINDOW_LABEL) {
-                        let _ = window.unminimize();
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    } else {
-                        let _ = launch_main_window(app_handle, false);
-                    }
+        .run(|app_handle, event| match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => {
+                if let Some(window) = app_handle.get_webview_window(MAIN_WINDOW_LABEL) {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                } else {
+                    let _ = launch_main_window(app_handle, false);
                 }
-                tauri::RunEvent::Exit => {
-                    #[cfg(windows)]
-                    audio::sync(audio::Mode::Release);
-                }
-                _ => {
-                    let _ = app_handle;
-                }
+            }
+            tauri::RunEvent::Exit => {
+                #[cfg(windows)]
+                audio::sync(audio::Mode::Release);
+            }
+            _ => {
+                let _ = app_handle;
             }
         });
 }
@@ -1434,74 +1417,14 @@ fn is_local_host(host: &str) -> bool {
         || host == "ipc.localhost"
 }
 
-const TITLE_JS: &str = r#"
-    (function() {
-        try {
-            function getLoggedInHandle() {
-                try {
-                    var uData = window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
-                    if (uData && uData.__DEFAULT_SCOPE__) {
-                        var s = uData.__DEFAULT_SCOPE__;
-                        if (s['webapp.app-context'] && s['webapp.app-context'].user && s['webapp.app-context'].user.uniqueId) {
-                            var u1 = s['webapp.app-context'].user.uniqueId;
-                            if (u1 && !/^\d+$/.test(u1)) return u1;
-                        }
-                        if (s['webapp.user-detail'] && s['webapp.user-detail'].userInfo && s['webapp.user-detail'].userInfo.user && s['webapp.user-detail'].userInfo.user.uniqueId) {
-                            var u2 = s['webapp.user-detail'].userInfo.user.uniqueId;
-                            if (u2 && !/^\d+$/.test(u2)) return u2;
-                        }
-                    }
-                } catch(e1) {}
-
-                try {
-                    if (window.SIGI_STATE && window.SIGI_STATE.AppContext && window.SIGI_STATE.AppContext.user && window.SIGI_STATE.AppContext.user.uniqueId) {
-                        var u3 = window.SIGI_STATE.AppContext.user.uniqueId;
-                        if (u3 && !/^\d+$/.test(u3)) return u3;
-                    }
-                } catch(e2) {}
-
-                try {
-                    if (window.__INITIAL_STATE__ && window.__INITIAL_STATE__.appContext && window.__INITIAL_STATE__.appContext.user && window.__INITIAL_STATE__.appContext.user.uniqueId) {
-                        var u4 = window.__INITIAL_STATE__.appContext.user.uniqueId;
-                        if (u4 && !/^\d+$/.test(u4)) return u4;
-                    }
-                } catch(e3) {}
-
-                var navProfile = document.querySelector('a[data-e2e="nav-profile"]') ||
-                                 document.querySelector('a[data-e2e="profile-icon"]') ||
-                                 document.querySelector('a[data-e2e="user-profile"]') ||
-                                 document.querySelector('a[href^="/@"][class*="SideNav"]') ||
-                                 document.querySelector('[class*="HeaderRight"] a[href*="/@"]') ||
-                                 document.querySelector('[class*="DivHeaderRight"] a[href*="/@"]');
-                if (navProfile) {
-                    var href = navProfile.getAttribute('href') || '';
-                    var m = href.match(/\/@([a-zA-Z0-9_\.]+)/);
-                    if (m && m[1]) {
-                        var handle = m[1].replace(/\/$/, '');
-                        if (!/^\d+$/.test(handle)) return handle;
-                    }
-                }
-
-                if (location.pathname.indexOf('/@') === 0) {
-                    var isMyProfile = document.querySelector('[data-e2e="edit-profile-entrance"]') ||
-                                      Array.from(document.querySelectorAll('button')).some(function(b) {
-                                          return b.textContent && b.textContent.indexOf('Edit profile') !== -1;
-                                      });
-                    if (isMyProfile) {
-                        var pathHandle = location.pathname.split('/@')[1].split('/')[0];
-                        if (pathHandle && !/^\d+$/.test(pathHandle)) return pathHandle;
-                    }
-                }
-                return null;
-            }
-
-            var h = getLoggedInHandle();
-            if (h) {
-                document.title = 'tiktoklyte:' + h;
-            }
-        } catch(e) {}
-    })();
-"#;
+const TITLE_JS: &str = r#"(function(){
+    try {
+        var h = typeof window.__tiktoklyteGetUserHandle === 'function'
+            ? window.__tiktoklyteGetUserHandle()
+            : null;
+        if (h) document.title = 'tiktoklyte:' + h;
+    } catch (e) {}
+})();"#;
 
 #[cfg(windows)]
 const POPUP_INIT_JS: &str = r#"

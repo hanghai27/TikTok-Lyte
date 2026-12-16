@@ -176,7 +176,11 @@
       flex-shrink: 0;
     }
 
-    .engine-status[data-ready="ffmpeg"]::before {\n      background: var(--accent);\n    }\n\n    .engine-status[data-ready="progressive"]::before {
+    .engine-status[data-ready="ffmpeg"]::before {
+      background: var(--accent);
+    }
+
+    .engine-status[data-ready="progressive"]::before {
       background: var(--warn);
     }
 

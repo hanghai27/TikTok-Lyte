@@ -129,7 +129,10 @@ pub async fn sync_check(app: AppHandle, manual: bool) -> Result<Value, String> {
         return Ok(json!({ "state": "disabled" }));
     }
     if manifest_url.is_empty() {
-        return Ok(json!({ "state": "error", "message": "Chưa cấu hình URL tệp manifest." }));
+        return Ok(json!({
+            "state": "error",
+            "message": "Chưa cấu hình URL tệp manifest."
+        }));
     }
 
     {
@@ -166,18 +169,26 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
     let response = match req.send().await {
         Ok(r) => r,
         Err(e) => {
-            return json!({
-                "state": "error",
-                "message": if e.is_timeout() { "Đồng bộ quá thời gian chờ.".into() } else { e.to_string() }
-            })
+            let msg = if e.is_timeout() {
+                "Đồng bộ quá thời gian chờ.".into()
+            } else {
+                e.to_string()
+            };
+            return json!({ "state": "error", "message": msg });
         }
     };
 
     if response.status().as_u16() == 304 {
-        return json!({ "state": "current", "message": "Tệp manifest đồng bộ không thay đổi." });
+        return json!({
+            "state": "current",
+            "message": "Tệp manifest đồng bộ không thay đổi."
+        });
     }
     if !response.status().is_success() {
-        return json!({ "state": "error", "message": format!("Lỗi HTTP từ manifest: {}", response.status()) });
+        return json!({
+            "state": "error",
+            "message": format!("Lỗi HTTP từ manifest: {}", response.status())
+        });
     }
 
     let response_etag = response
@@ -193,7 +204,10 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
     let manifest: Manifest = match serde_json::from_str(&body) {
         Ok(m) => m,
         Err(e) => {
-            return json!({ "state": "error", "message": format!("Tệp manifest không hợp lệ: {e}") })
+            return json!({
+                "state": "error",
+                "message": format!("Tệp manifest không hợp lệ: {e}")
+            })
         }
     };
     let result = apply_manifest(app, manifest).await;
@@ -215,14 +229,18 @@ async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
     if let Some(min_shell) = &manifest.min_shell {
         if semver_gt(min_shell, env!("CARGO_PKG_VERSION")) {
             let msg = format!(
-                "Phiên bản TikTok-Lyte {min_shell}+ được yêu cầu cho bản dựng trang hiện tại. Vui lòng cập nhật ứng dụng."
+                "Phiên bản TikTok-Lyte {min_shell}+ được yêu cầu cho bản dựng trang hiện tại. \
+                 Vui lòng cập nhật ứng dụng."
             );
             return json!({ "state": "outdated", "message": msg });
         }
     }
 
     if epoch <= previous {
-        return json!({ "state": "current", "message": "Đã đồng bộ với manifest mới nhất." });
+        return json!({
+            "state": "current",
+            "message": "Đã đồng bộ với manifest mới nhất."
+        });
     }
 
     let mut patch = serde_json::Map::new();
@@ -320,7 +338,9 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
             "version": remote_version,
             "current": env!("CARGO_PKG_VERSION"),
             "feedUrl": feed,
-            "message": format!("Đã có phiên bản v{remote_version} — hãy tải xuống từ nguồn cập nhật."),
+            "message": format!(
+                "Đã có phiên bản v{remote_version} — hãy tải xuống từ nguồn cập nhật."
+            ),
         });
         let _ = app.emit("update-available", &result);
         Ok(result)
@@ -329,7 +349,10 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
             "state": "latest",
             "version": remote_version,
             "current": env!("CARGO_PKG_VERSION"),
-            "message": format!("Bạn đang sử dụng phiên bản mới nhất (v{}).", env!("CARGO_PKG_VERSION")),
+            "message": format!(
+                "Bạn đang sử dụng phiên bản mới nhất (v{}).",
+                env!("CARGO_PKG_VERSION")
+            ),
         }))
     }
 }

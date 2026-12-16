@@ -1,4 +1,4 @@
-// Sao chépright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
+// Copyright (c) 2026 Benedictus Reynaldo Hartanto (@benedictusrey). All rights reserved.
 // TikTok-Lyte — High-performance desktop client for TikTok (https://github.com/benedictusrey/TikTok-Lyte)
 // Licensed under the MIT License.
 
@@ -87,14 +87,6 @@
     return String(error);
   }
 
-  interface TikTokLyteDownloaderProgress {
-    phase?: "bytes" | string;
-    done?: number;
-    speedBps?: number;
-    completed?: number;
-    total?: number;
-  }
-
   function invoke<T = unknown>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const fn = window.__TAURI__?.core?.invoke;
     if (typeof fn !== "function") {
@@ -121,11 +113,10 @@
     statusBox.textContent = String(message || "");
     if (tone) statusBox.setAttribute("data-tone", tone);
     else statusBox.removeAttribute("data-tone");
-    if (statusOpenBtn) statusOpenBtn.hidden = !showOpenFolder;
+    statusOpenBtn.hidden = !showOpenFolder;
   }
 
   function setProgress(completed: number, total: number) {
-    if (!progressTrack || !progressFill) return;
     if (!Number.isFinite(completed) || !Number.isFinite(total) || total <= 0) {
       progressTrack.hidden = true;
       progressFill.style.width = "0%";
@@ -137,30 +128,23 @@
   }
 
   function setPreviewEmptyMessage(text: string, state = "idle") {
-    if (previewBox) previewBox.setAttribute("data-state", state);
-    if (previewEmptyText) {
-      previewEmptyText.textContent = text;
-    } else if (previewEmpty) {
-      previewEmpty.textContent = text;
-    }
+    previewBox.setAttribute("data-state", state);
+    previewEmptyText.textContent = text;
   }
 
   function updateUrlControls() {
     const val = urlInput.value.trim();
-    if (clearUrlBtn) clearUrlBtn.hidden = !val;
-    if (urlHint) {
-      if (!val) {
-        urlHint.textContent = `Tự động phân tích khi mở hoặc dán liên kết (${linkShortcutLabel})`;
-      } else if (isTikTokPostLink(val)) {
-        urlHint.textContent = "Đã nhận diện liên kết bài đăng TikTok";
-      } else {
-        urlHint.textContent = "Nhập liên kết tiktok.com/@user/video/... hoặc /photo/...";
-      }
+    clearUrlBtn.hidden = !val;
+    if (!val) {
+      urlHint.textContent = `Tự động phân tích khi mở hoặc dán liên kết (${linkShortcutLabel})`;
+    } else if (isTikTokPostLink(val)) {
+      urlHint.textContent = "Đã nhận diện liên kết bài đăng TikTok";
+    } else {
+      urlHint.textContent = "Nhập liên kết tiktok.com/@user/video/... hoặc /photo/...";
     }
   }
 
   function updateCaptionCounter() {
-    if (!captionCount) return;
     const len = captionInput.value.length;
     captionCount.textContent = `${len.toLocaleString()} ký tự`;
   }
@@ -208,20 +192,22 @@
   }
 
   function updateFormatSpec(item: TikTokLyteMediaItem | null) {
-    if (!formatSpecPreview || !item) return;
+    if (!item) return;
     const fmt = selectedFormatForItem(item);
-    const dims = fmt && fmt.width && fmt.height ? String(fmt.width) + "×" + String(fmt.height) : "";
+    const dims = fmt && fmt.width && fmt.height ? `${fmt.width}×${fmt.height}` : "";
     const codec = fmt && fmt.codecs ? fmt.codecs.toUpperCase() : "";
-    const bitrate = fmt && fmt.bandwidth >= 1000 ? String(Math.round(fmt.bandwidth / 1000)) + " kbps" : "";
-    const description = item.kind === "video" ? ([codec, bitrate].filter(Boolean).join(" · ") || "Video MP4") : "Ảnh tĩnh";
-    formatSpecPreview.textContent = dims ? dims + " (" + description + ")" : description;
-    if (outputNamePreview) outputNamePreview.textContent = formatOutputPattern(currentPost, item, currentSlideIndex());
+    const bitrate = fmt && fmt.bandwidth >= 1000 ? `${Math.round(fmt.bandwidth / 1000)} kbps` : "";
+    const description = item.kind === "video"
+      ? ([codec, bitrate].filter(Boolean).join(" · ") || "Video MP4")
+      : "Ảnh tĩnh";
+    formatSpecPreview.textContent = dims ? `${dims} (${description})` : description;
+    outputNamePreview.textContent = formatOutputPattern(currentPost, item, currentSlideIndex());
   }
 
   function setBusy(nextBusy: boolean, labelMode = "") {
     busy = nextBusy;
-    if (statusFooter) statusFooter.setAttribute("data-busy", nextBusy ? "1" : "0");
-    if (postSection) postSection.setAttribute("aria-busy", nextBusy ? "true" : "false");
+    statusFooter.setAttribute("data-busy", nextBusy ? "1" : "0");
+    postSection.setAttribute("aria-busy", nextBusy ? "true" : "false");
     if (!nextBusy) setProgress(0, 0);
     inspectBtn.disabled = nextBusy;
     inspectBtn.textContent = nextBusy && labelMode === "inspect" ? "Đang phân tích..." : "Phân tích liên kết";
@@ -238,11 +224,7 @@
   }
 
   function setBundleButtonLabel(text: string) {
-    if (downloadBundleLabel) {
-      downloadBundleLabel.textContent = text;
-    } else if (downloadBundleBtn) {
-      downloadBundleBtn.textContent = text;
-    }
+    downloadBundleLabel.textContent = text;
   }
 
   function updateActionButtons() {
@@ -254,8 +236,8 @@
 
     slideSelect.disabled = busy || !hasPost;
     formatSelect.disabled = busy || !hasPost;
-    if (prevSlideBtn) prevSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx <= 0;
-    if (nextSlideBtn) nextSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx >= items.length - 1;
+    prevSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx <= 0;
+    nextSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx >= items.length - 1;
     downloadSelectedBtn.disabled = busy || !hasPost;
     const canDownloadAudio = Boolean(
       hasAnyVideo && (currentPost?.musicUrl || currentPost?.ffmpegAvailable)
@@ -275,32 +257,22 @@
     if (isImageOnlyPost) {
       if (items.length > 1) {
         setBundleButtonLabel(`Lưu tất cả ${items.length} ảnh và chú thích`);
-        if (actionsNote) {
-          actionsNote.textContent = `Lưu toàn bộ ${items.length} ảnh theo thứ tự cùng caption.txt và metadata.json vào một thư mục.`;
-        }
+        actionsNote.textContent = `Lưu toàn bộ ${items.length} ảnh theo thứ tự cùng caption.txt và metadata.json vào một thư mục.`;
       } else {
         setBundleButtonLabel("Lưu ảnh và chú thích");
-        if (actionsNote) {
-          actionsNote.textContent = "Lưu ảnh ở độ phân giải gốc cùng caption.txt và metadata.json.";
-        }
+        actionsNote.textContent = "Lưu ảnh ở độ phân giải gốc cùng caption.txt và metadata.json.";
       }
     } else if (items.length > 1) {
       setBundleButtonLabel(`Lưu toàn bộ bài đăng (${items.length} mục)`);
-      if (actionsNote) {
-        actionsNote.textContent = `Lưu toàn bộ ${items.length} mục nội dung cùng caption.txt và metadata.json vào một thư mục.`;
-      }
+      actionsNote.textContent = `Lưu toàn bộ ${items.length} mục nội dung cùng caption.txt và metadata.json vào một thư mục.`;
     } else {
       setBundleButtonLabel("Lưu toàn bộ bài đăng");
-      if (actionsNote) {
-        actionsNote.textContent = "Lưu toàn bộ nội dung cùng caption.txt và metadata.json vào một thư mục.";
-      }
+      actionsNote.textContent = "Lưu toàn bộ nội dung cùng caption.txt và metadata.json vào một thư mục.";
     }
-    if (slideStrip) {
-      slideStrip.querySelectorAll<HTMLButtonElement>("button[data-slide-idx]").forEach(btn => {
-        btn.disabled = busy;
-      });
-    }
-    if (copyStemBtn) copyStemBtn.disabled = busy || !hasPost;
+    slideStrip.querySelectorAll<HTMLButtonElement>("button[data-slide-idx]").forEach(btn => {
+      btn.disabled = busy;
+    });
+    copyStemBtn.disabled = busy || !hasPost;
     const hasCaptionOrPost = Boolean(currentPost || captionInput.value.trim());
     copyCaptionBtn.disabled = busy || !captionInput.value.trim();
     saveCaptionBtn.disabled = busy || !hasCaptionOrPost;
@@ -314,12 +286,10 @@
         : "";
     }
     const pct = Math.round(previewZoom * 100);
-    if (previewZoomSlider) previewZoomSlider.value = String(pct);
-    if (previewZoomLabel) previewZoomLabel.textContent = `${pct}%`;
-    if (previewZoomResetBtn) previewZoomResetBtn.disabled = pct <= 100;
-    if (previewBox) {
-      previewBox.classList.toggle("is-zoomable", Boolean(previewThumb) && pct > 100);
-    }
+    previewZoomSlider.value = String(pct);
+    previewZoomLabel.textContent = `${pct}%`;
+    previewZoomResetBtn.disabled = pct <= 100;
+    previewBox.classList.toggle("is-zoomable", Boolean(previewThumb) && pct > 100);
   }
 
   function resetPreviewZoom() {
@@ -330,7 +300,7 @@
   }
 
   function clampPreviewPan() {
-    if (!previewBox || previewZoom <= 1.001) {
+    if (previewZoom <= 1.001) {
       previewPanX = 0;
       previewPanY = 0;
       return;
@@ -356,10 +326,9 @@
   }
 
   function syncPreviewZoomBar(showZoom: boolean) {
-    if (!previewZoomBar) return;
     previewZoomBar.hidden = !showZoom;
     if (!showZoom) {
-      previewBox?.classList.remove("is-panning", "is-zoomable");
+      previewBox.classList.remove("is-panning", "is-zoomable");
       resetPreviewZoom();
     }
   }
@@ -373,15 +342,14 @@
   }
 
   function updatePreview(item: TikTokLyteMediaItem | null, slideIndex: number) {
-    if (!previewBox || !previewEmpty || !previewTag) return;
     resetPreviewZoom();
     if (!item) {
       removePreviewThumb();
       previewEmpty.hidden = false;
       previewTag.hidden = true;
       setPreviewEmptyMessage("Bản xem trước sẽ tự động tải khi phân tích", "idle");
-      if (outputNamePreview) outputNamePreview.textContent = "username-YYYYMMDD-videoId.mp4";
-      if (formatSpecPreview) formatSpecPreview.textContent = "Độ phân giải gốc";
+      outputNamePreview.textContent = "username-YYYYMMDD-videoId.mp4";
+      formatSpecPreview.textContent = "Độ phân giải gốc";
       return;
     }
 
@@ -434,15 +402,10 @@
   }
 
   function setPrimaryDownloadLabel(text: string) {
-    if (downloadSelectedLabel) {
-      downloadSelectedLabel.textContent = text;
-    } else {
-      downloadSelectedBtn.textContent = text;
-    }
+    downloadSelectedLabel.textContent = text;
   }
 
   function syncSlideStrip(slideIndex: number) {
-    if (!slideStrip) return;
     slideStrip.querySelectorAll("button[data-slide-idx]").forEach(btn => {
       const isSelected = Number(btn.getAttribute("data-slide-idx")) === slideIndex;
       btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
@@ -451,7 +414,6 @@
   }
 
   function renderSlideStrip(items: TikTokLyteMediaItem[]) {
-    if (!slideStrip) return;
     slideStrip.replaceChildren();
     if (!Array.isArray(items) || items.length <= 1) {
       slideStrip.hidden = true;
@@ -654,7 +616,7 @@
       updateActionButtons();
     }
     setBusy(true, "inspect");
-    if (previewBox && !previewThumb && previewBox.getAttribute("data-state") !== "ready") {
+    if (!previewThumb && previewBox.getAttribute("data-state") !== "ready") {
       previewEmpty.hidden = false;
       setPreviewEmptyMessage("Đang phân tích nội dung và chú thích bài đăng...", "loading");
     }
@@ -667,7 +629,7 @@
       renderPost(post, targetUrl, ctx);
       setStatus(formatReadyStatus(post, currentSlideIndex()), "ok");
     } catch (error: unknown) {
-      if (previewBox && previewBox.getAttribute("data-state") === "loading") {
+      if (previewBox.getAttribute("data-state") === "loading") {
         setPreviewEmptyMessage("Bản xem trước sẽ tự động tải khi phân tích", "idle");
       }
       setStatus(getErrorMessage(error), "err");
@@ -735,14 +697,12 @@
     setStatus(`Nhấn ${pasteShortcutLabel} để dán liên kết; quá trình phân tích sẽ tự động bắt đầu.`);
   });
 
-  if (clearUrlBtn) {
-    clearUrlBtn.addEventListener("click", () => {
-      if (busy) return;
-      urlInput.value = "";
-      updateUrlControls();
-      urlInput.focus();
-    });
-  }
+  clearUrlBtn.addEventListener("click", () => {
+    if (busy) return;
+    urlInput.value = "";
+    updateUrlControls();
+    urlInput.focus();
+  });
 
   urlInput.addEventListener("input", updateUrlControls);
 
@@ -764,19 +724,11 @@
     }
   });
 
-  if (previewZoomSlider) {
+  function bindPreviewZoom() {
     previewZoomSlider.addEventListener("input", () => setPreviewZoom(Number(previewZoomSlider.value) / 100));
-  }
-  if (previewZoomOutBtn) {
     previewZoomOutBtn.addEventListener("click", () => setPreviewZoom(previewZoom - 0.15));
-  }
-  if (previewZoomInBtn) {
     previewZoomInBtn.addEventListener("click", () => setPreviewZoom(previewZoom + 0.15));
-  }
-  if (previewZoomResetBtn) {
     previewZoomResetBtn.addEventListener("click", resetPreviewZoom);
-  }
-  if (previewBox) {
     previewBox.addEventListener("wheel", event => {
       if (!previewThumb || currentSlideItem()?.kind !== "image") return;
       if (previewZoom <= 1 && event.deltaY > 0) return;
@@ -819,55 +771,6 @@
     window.addEventListener("blur", () => endPan());
   }
 
-  window.addEventListener("keydown", event => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l") {
-      event.preventDefault();
-      urlInput.focus();
-      urlInput.select();
-      return;
-    }
-    const activeEl = document.activeElement;
-    const activeTag = activeEl?.tagName;
-    const inRange = activeEl instanceof HTMLInputElement && activeEl.type === "range";
-    if (!event.altKey && !event.ctrlKey && !event.metaKey
-      && activeTag !== "TEXTAREA" && activeTag !== "SELECT" && (activeTag !== "INPUT" || inRange)) {
-      const canZoom = Boolean(previewThumb && currentSlideItem()?.kind === "image");
-      if (canZoom && (event.key === "+" || event.key === "=" || event.code === "NumpadAdd")) {
-        event.preventDefault();
-        setPreviewZoom(previewZoom + 0.15);
-        return;
-      }
-      if (canZoom && (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract")) {
-        event.preventDefault();
-        setPreviewZoom(previewZoom - 0.15);
-        return;
-      }
-      if (canZoom && (event.key === "0" || event.key === "f" || event.key === "F")) {
-        event.preventDefault();
-        resetPreviewZoom();
-        return;
-      }
-      if (canZoom && previewZoom > 1.001 && !inRange
-        && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-        event.preventDefault();
-        if (event.key === "ArrowUp") previewPanY += 32;
-        else if (event.key === "ArrowDown") previewPanY -= 32;
-        else if (event.key === "ArrowLeft") previewPanX += 32;
-        else previewPanX -= 32;
-        clampPreviewPan();
-        applyPreviewZoomTransform();
-        return;
-      }
-      if (!inRange && event.key === "ArrowLeft") {
-        event.preventDefault();
-        stepSlide(-1);
-      } else if (!inRange && event.key === "ArrowRight") {
-        event.preventDefault();
-        stepSlide(1);
-      }
-    }
-  });
-
   function stepSlide(delta: number) {
     const items = currentPost?.items || [];
     if (busy || items.length <= 1) return;
@@ -878,15 +781,69 @@
     }
   }
 
+  function bindKeyboardShortcuts() {
+    window.addEventListener("keydown", event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l") {
+        event.preventDefault();
+        urlInput.focus();
+        urlInput.select();
+        return;
+      }
+      const activeEl = document.activeElement;
+      const activeTag = activeEl?.tagName;
+      const inRange = activeEl instanceof HTMLInputElement && activeEl.type === "range";
+      if (!event.altKey && !event.ctrlKey && !event.metaKey
+        && activeTag !== "TEXTAREA" && activeTag !== "SELECT" && (activeTag !== "INPUT" || inRange)) {
+        const canZoom = Boolean(previewThumb && currentSlideItem()?.kind === "image");
+        if (canZoom && (event.key === "+" || event.key === "=" || event.code === "NumpadAdd")) {
+          event.preventDefault();
+          setPreviewZoom(previewZoom + 0.15);
+          return;
+        }
+        if (canZoom && (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract")) {
+          event.preventDefault();
+          setPreviewZoom(previewZoom - 0.15);
+          return;
+        }
+        if (canZoom && (event.key === "0" || event.key === "f" || event.key === "F")) {
+          event.preventDefault();
+          resetPreviewZoom();
+          return;
+        }
+        if (canZoom && previewZoom > 1.001 && !inRange
+          && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+          event.preventDefault();
+          if (event.key === "ArrowUp") previewPanY += 32;
+          else if (event.key === "ArrowDown") previewPanY -= 32;
+          else if (event.key === "ArrowLeft") previewPanX += 32;
+          else previewPanX -= 32;
+          clampPreviewPan();
+          applyPreviewZoomTransform();
+          return;
+        }
+        if (!inRange && event.key === "ArrowLeft") {
+          event.preventDefault();
+          stepSlide(-1);
+        } else if (!inRange && event.key === "ArrowRight") {
+          event.preventDefault();
+          stepSlide(1);
+        }
+      }
+    });
+  }
+
+  bindPreviewZoom();
+  bindKeyboardShortcuts();
+
   slideSelect.addEventListener("change", () => renderFormatsForSlide(currentSlideIndex()));
-  if (prevSlideBtn) prevSlideBtn.addEventListener("click", () => stepSlide(-1));
-  if (nextSlideBtn) nextSlideBtn.addEventListener("click", () => stepSlide(1));
+  prevSlideBtn.addEventListener("click", () => stepSlide(-1));
+  nextSlideBtn.addEventListener("click", () => stepSlide(1));
 
   formatSelect.addEventListener("change", () => {
     const item = currentSlideItem();
     if (item) {
       const idx = currentSlideIndex();
-      if (previewTag) previewTag.textContent = previewTagText(item, idx);
+      previewTag.textContent = previewTagText(item, idx);
       updatePrimaryButtonForSelection(item, idx);
       updateFormatSpec(item);
     }
@@ -894,19 +851,17 @@
 
   captionInput.addEventListener("input", updateActionButtons);
 
-  if (copyStemBtn) {
-    copyStemBtn.addEventListener("click", async () => {
-      const stem = outputNamePreview?.textContent?.trim();
-      if (!stem) return;
-      try {
-        await navigator.clipboard?.writeText?.(stem);
-        copyStemBtn.textContent = "Đã sao chép";
-        window.setTimeout(() => { copyStemBtn.textContent = "Sao chép"; }, 1200);
-      } catch {
-        setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
-      }
-    });
-  }
+  copyStemBtn.addEventListener("click", async () => {
+    const stem = outputNamePreview.textContent?.trim();
+    if (!stem) return;
+    try {
+      await navigator.clipboard?.writeText?.(stem);
+      copyStemBtn.textContent = "Đã sao chép";
+      window.setTimeout(() => { copyStemBtn.textContent = "Sao chép"; }, 1200);
+    } catch {
+      setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
+    }
+  });
 
   copyCaptionBtn.addEventListener("click", async () => {
     const text = captionInput.value;
@@ -921,13 +876,17 @@
 
   saveCaptionBtn.addEventListener("click", async () => {
     if (busy) return;
-    const postPayload = currentPost || {
+    const postPayload: TikTokLyteInspectedPost = currentPost || {
       videoId: "",
       username: "",
       displayName: "",
       postUrl: urlInput.value.trim(),
       createdAt: "",
       caption: captionInput.value,
+      musicTitle: null,
+      musicAuthor: null,
+      musicUrl: null,
+      ffmpegAvailable: false,
       items: []
     };
     setBusy(true, "save");
@@ -999,8 +958,9 @@
   downloadAudioBtn.addEventListener("click", () => runDownload("audio"));
   downloadBundleBtn.addEventListener("click", () => runDownload("bundle"));
 
-  const tauriEvent = window.__TAURI__?.event;
-  if (typeof tauriEvent?.listen === "function") {
+  function bindProgressEvents() {
+    const tauriEvent = window.__TAURI__?.event;
+    if (typeof tauriEvent?.listen !== "function") return;
     // Tauri listeners are native registrations: release them when this WebView
     // navigates or reloads, including while the async registration is pending.
     let progressPageUnloading = false;
@@ -1014,7 +974,7 @@
     void tauriEvent.listen<TikTokLyteDownloaderProgress>("downloader-progress", event => {
       const payload = event?.payload || {};
 
-      // Single-file byte progress: "12.4 MB \u2014 3.8 MB/s" (total unknown, bar hidden).
+      // Single-file byte progress: "12.4 MB — 3.8 MB/s" (total unknown, bar hidden).
       if (payload.phase === "bytes") {
         if (!busy || activeDownloadMode === "bundle") return;
         const done = Number(payload.done);
@@ -1043,13 +1003,15 @@
     }).catch(() => {});
   }
 
+  bindProgressEvents();
+
   const openFolderHandler = () => {
-    invoke("open_downloads_folder").catch(error => {
-      setStatus(error?.message || String(error), "err");
+    invoke("open_downloads_folder").catch((error: unknown) => {
+      setStatus(getErrorMessage(error), "err");
     });
   };
   openFolderBtn.addEventListener("click", openFolderHandler);
-  if (statusOpenBtn) statusOpenBtn.addEventListener("click", openFolderHandler);
+  statusOpenBtn.addEventListener("click", openFolderHandler);
 
   window.__tiktoklyteLoadDownloaderContext = loadPendingContext;
   updateUrlControls();

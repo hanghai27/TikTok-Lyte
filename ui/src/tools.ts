@@ -135,6 +135,15 @@
     return entry.payload || '';
   }
 
+  function cacheRecordList(value: unknown): void {
+    const entries = asUnknownArray(value);
+    if (!entries) return;
+    for (let i = 0; i < entries.length; i++) {
+      const item = asTikTokApiRecord(entries[i]);
+      if (item) cacheTikTokItem(item);
+    }
+  }
+
   function ingestTikTokJsonText(text: string): void {
     if (!text || text.length < 40 || text.charAt(0) !== '{') return;
     try {
@@ -142,25 +151,13 @@
       const data = asTikTokApiRecord(parsed);
       if (!data) return;
       if (data.itemInfo?.itemStruct) cacheTikTokItem(data.itemInfo.itemStruct);
-      const itemList = asUnknownArray(data.itemList);
-      if (itemList) {
-        for (var i = 0; i < itemList.length; i++) {
-          const item = asTikTokApiRecord(itemList[i]);
-          if (item) cacheTikTokItem(item);
-        }
-      }
-      const awemeList = asUnknownArray(data.aweme_list);
-      if (awemeList) {
-        for (var j = 0; j < awemeList.length; j++) {
-          const item = asTikTokApiRecord(awemeList[j]);
-          if (item) cacheTikTokItem(item);
-        }
-      }
+      cacheRecordList(data.itemList);
+      cacheRecordList(data.aweme_list);
       const detail = asTikTokApiRecord(data.aweme_detail);
       if (detail) cacheTikTokItem(detail);
       const dataEntries = asUnknownArray(data.data);
       if (dataEntries) {
-        for (var k = 0; k < dataEntries.length; k++) {
+        for (let k = 0; k < dataEntries.length; k++) {
           const entry = asTikTokApiRecord(dataEntries[k]);
           const item = entry ? asTikTokApiRecord(entry.item) : null;
           if (item) cacheTikTokItem(item);
@@ -255,7 +252,7 @@
       // Rust-side probe waiting 15s on a window where __tiktoklyteTools is
       // undefined. Function declarations hoist, so this is safe to assign now.
       try {
-        window.probePostForDownloader = probePostForDownloader;
+        window.__tiktoklyteGetUserHandle = getTikTokUserHandle;
         window.__tiktoklyteTools = {
           openDownloader: openNativeDownloader,
           probePostForDownloader: probePostForDownloader
@@ -435,8 +432,8 @@
         toast.textContent = msg;
         toast.style.opacity = '1';
         toast.style.transform = 'translateX(-50%) translateY(0)';
-        clearTimeout(window._toastTimeout);
-        window._toastTimeout = setTimeout(function () {
+        window.clearTimeout(window._toastTimeout);
+        window._toastTimeout = window.setTimeout(function () {
           toast.style.opacity = '0';
           toast.style.transform = 'translateX(-50%) translateY(8px)';
         }, 2200);
@@ -608,7 +605,7 @@
       function mountGuardCleanup(video: HTMLVideoElement | null): void {
         if (!video) return;
         if (video.__ttnowGuardTimer) {
-          clearTimeout(video.__ttnowGuardTimer);
+          window.clearTimeout(video.__ttnowGuardTimer);
           video.__ttnowGuardTimer = 0;
         }
         if (video.__ttnowGuardAbort) {
@@ -668,7 +665,7 @@
         video.addEventListener('loadeddata', release, opts);
         video.addEventListener('canplay', release, opts);
         video.addEventListener('playing', release, opts);
-        video.__ttnowGuardTimer = setTimeout(function () {
+        video.__ttnowGuardTimer = window.setTimeout(function () {
           if (video.__ttnowGuardGen !== gen) return;
           video.__ttnowGuardTimedOut = true;
           mountGuardReleaseTree(video);
@@ -698,13 +695,9 @@
           // (or TikTok) already chose, e.g. volume === 1.
           if (v.volume <= 0.005) v.volume = 0.5;
         } finally {
-          setTimeout(function () { _programmaticAudio = false; }, 0);
+          window.setTimeout(function () { _programmaticAudio = false; }, 0);
         }
       }
-
-      window.__tiktoklyteStartupTick = function () {
-        maybeStartupUnmute(activeVideo || document.querySelector('video'));
-      };
 
       window.__tiktoklyteActiveVideo = function () {
         if (activeVideo && activeVideo.isConnected) return activeVideo;
@@ -1196,10 +1189,10 @@
           var finish = function (val: string) {
             if (done) return;
             done = true;
-            clearTimeout(timer);
+            window.clearTimeout(timer);
             resolve(val || '');
           };
-          var timer = setTimeout(function () {
+          var timer = window.setTimeout(function () {
             try { if (ctrl) ctrl.abort(); } catch (_) {}
             finish('');
           }, ms);
@@ -1460,7 +1453,7 @@
         if (Date.now() - _lastScrollScanAt < 300) {
           wait = Math.max(wait, isLinuxWebKitRuntime() ? 500 : 250);
         }
-        _scanTimer = setTimeout(function () {
+        _scanTimer = window.setTimeout(function () {
           _scanTimer = null;
           _lastScrollScanAt = Date.now();
           scanVideoElements();
@@ -1515,9 +1508,9 @@
       window.addEventListener('beforeunload', function () {
         stageMutationObserver.disconnect();
         observer.disconnect();
-        if (_scanTimer !== null) clearTimeout(_scanTimer);
-        if (_pollTimer !== null) clearTimeout(_pollTimer);
-        if (window._toastTimeout) clearTimeout(window._toastTimeout);
+        if (_scanTimer !== null) window.clearTimeout(_scanTimer);
+        if (_pollTimer !== null) window.clearTimeout(_pollTimer);
+        if (window._toastTimeout) window.clearTimeout(window._toastTimeout);
         document.querySelectorAll<HTMLVideoElement>('video').forEach(mountGuardReleaseTree);
         _playingAudios = [];
         activeVideo = null;
@@ -1632,7 +1625,7 @@
         } catch (_) {}
       }
       [400, 1500, 4000].forEach(function (ms) {
-        setTimeout(function () { reportThemeBackground(false); }, ms);
+        window.setTimeout(function () { reportThemeBackground(false); }, ms);
       });
 
       // ── Playback Helpers ─────────────────────────────────────────────────
@@ -1760,6 +1753,10 @@
         showToast('Đã chụp khung hình');
       }
 
+      function notifyCorsFrameBlocked(): void {
+        showToast('TikTok CORS đã chặn thao tác chụp khung hình');
+      }
+
       window.captureFrame = function () {
         const v = activeVideo || document.querySelector<HTMLVideoElement>('video');
         if (!v || !v.videoWidth || !v.videoHeight) {
@@ -1778,7 +1775,7 @@
           // CORS-tainted video element fallback: retry via temporary CORS-enabled clone at currentTime
           var src = v.currentSrc || v.src;
           if (!src || src.indexOf('blob:') === 0) {
-            showToast('TikTok CORS đã chặn thao tác chụp khung hình');
+            notifyCorsFrameBlocked();
             return;
           }
           try {
@@ -1791,17 +1788,17 @@
               tmp.removeAttribute('src');
               tmp.load();
             };
-            var timer = setTimeout(function () {
+            var timer = window.setTimeout(function () {
               if (!done) {
                 done = true;
                 cleanup();
-                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
+                notifyCorsFrameBlocked();
               }
             }, 3500);
             tmp.addEventListener('seeked', function () {
               if (done) return;
               done = true;
-              clearTimeout(timer);
+              window.clearTimeout(timer);
               try {
                 var c2 = document.createElement('canvas');
                 c2.width = tmp.videoWidth || v.videoWidth;
@@ -1811,7 +1808,7 @@
                 context.drawImage(tmp, 0, 0);
                 triggerPngDownload(c2.toDataURL('image/png'));
               } catch (_) {
-                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
+                notifyCorsFrameBlocked();
               } finally {
                 cleanup();
               }
@@ -1822,21 +1819,24 @@
             tmp.addEventListener('error', function () {
               if (!done) {
                 done = true;
-                clearTimeout(timer);
+                window.clearTimeout(timer);
                 cleanup();
-                showToast('TikTok CORS đã chặn thao tác chụp khung hình');
+                notifyCorsFrameBlocked();
               }
             }, { once: true });
             tmp.src = src;
           } catch (_) {
-            showToast('TikTok CORS đã chặn thao tác chụp khung hình');
+            notifyCorsFrameBlocked();
           }
         }
       };
 
       window.copyCurrentUrl = function () {
         var url = window.location.href;
-        function fallbackCopy(onDone?: (ok: boolean) => void): void {
+        function reportCopyResult(ok: boolean): void {
+          showToast(ok ? 'Đã sao chép URL' : 'Không thể sao chép — hãy chọn và sao chép URL trên thanh địa chỉ');
+        }
+        function fallbackCopy(): void {
           var ta = document.createElement('textarea');
           ta.value = url;
           ta.style.position = 'fixed';
@@ -1846,20 +1846,15 @@
           var ok = false;
           try { ok = document.execCommand('copy'); } catch (_) {}
           ta.remove();
-          if (onDone) onDone(ok);
+          reportCopyResult(ok);
         }
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(url).then(function () {
-            showToast('Đã sao chép URL');
-          }, function () {
-            fallbackCopy(function (ok) {
-              showToast(ok ? 'Đã sao chép URL' : 'Không thể sao chép — hãy chọn và sao chép URL trên thanh địa chỉ');
-            });
-          });
+          navigator.clipboard.writeText(url).then(
+            function () { reportCopyResult(true); },
+            fallbackCopy
+          );
         } else {
-          fallbackCopy(function (ok) {
-            showToast(ok ? 'Đã sao chép URL' : 'Không thể sao chép — hãy chọn và sao chép URL trên thanh địa chỉ');
-          });
+          fallbackCopy();
         }
       };
 
@@ -1963,12 +1958,12 @@
 
       function armPollTick() {
         if (_pollTimer !== null) return;
-        _pollTimer = setTimeout(pollTick, pollIntervalMs());
+        _pollTimer = window.setTimeout(pollTick, pollIntervalMs());
       }
 
       function syncPollTick() {
         if (_pollTimer !== null) {
-          clearTimeout(_pollTimer);
+          window.clearTimeout(_pollTimer);
           _pollTimer = null;
         }
         armPollTick();

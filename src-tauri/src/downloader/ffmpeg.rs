@@ -9,18 +9,18 @@ fn ffmpeg_names() -> &'static [&'static str] {
     }
 }
 
+fn push_ffmpeg_dir_candidates(candidates: &mut Vec<PathBuf>, dir: &Path) {
+    for name in ffmpeg_names() {
+        candidates.push(dir.join(name));
+    }
+}
+
 fn executable_adjacent_ffmpeg_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for name in ffmpeg_names() {
-                candidates.push(dir.join(name));
-            }
-            candidates.push(dir.join("resources").join(if cfg!(windows) {
-                "ffmpeg.exe"
-            } else {
-                "ffmpeg"
-            }));
+            push_ffmpeg_dir_candidates(&mut candidates, dir);
+            push_ffmpeg_dir_candidates(&mut candidates, &dir.join("resources"));
         }
     }
     candidates
@@ -30,23 +30,17 @@ fn ffmpeg_search_candidates_with_app(app: Option<&AppHandle>) -> Vec<PathBuf> {
     let mut candidates = executable_adjacent_ffmpeg_candidates();
     if let Some(app) = app {
         if let Ok(resource_dir) = app.path().resource_dir() {
-            for name in ffmpeg_names() {
-                candidates.push(resource_dir.join(name));
-                candidates.push(resource_dir.join("resources").join(name));
-            }
+            push_ffmpeg_dir_candidates(&mut candidates, &resource_dir);
+            push_ffmpeg_dir_candidates(&mut candidates, &resource_dir.join("resources"));
         }
     }
     if let Some(paths) = env::var_os("PATH") {
         for dir in env::split_paths(&paths) {
-            for name in ffmpeg_names() {
-                candidates.push(dir.join(name));
-            }
+            push_ffmpeg_dir_candidates(&mut candidates, &dir);
         }
     }
     let tools = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools");
-    for name in ffmpeg_names() {
-        candidates.push(tools.join(name));
-    }
+    push_ffmpeg_dir_candidates(&mut candidates, &tools);
     #[cfg(windows)]
     {
         candidates.push(PathBuf::from(r"C:\ProgramData\chocolatey\bin\ffmpeg.exe"));
@@ -66,43 +60,51 @@ fn is_usable_ffmpeg_file(path: &Path) -> bool {
     path.is_file() && fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0)
 }
 
-fn log_ffmpeg_search_failure(candidates: &[PathBuf]) {
-    eprintln!(
-        "[TikTok-Lyte] FFmpeg not found. Searched paths:\n{}",
-        candidates
-            .iter()
-            .map(|path| format!("  - {}", path.display()))
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
+fn find_ffmpeg_binary_inner(app: Option<&AppHandle>) -> Option<PathBuf> {
+    let candidates = ffmpeg_search_candidates_with_app(app);
+    let found = candidates
+        .iter()
+        .find(|path| is_usable_ffmpeg_file(path))
+        .cloned();
+    if found.is_none() {
+        eprintln!(
+            "[TikTok-Lyte] FFmpeg not found. Searched paths:\n{}",
+            candidates
+                .iter()
+                .map(|path| format!("  - {}", path.display()))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    found
 }
 
 pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
-    let candidates = ffmpeg_search_candidates_with_app(Some(app));
-    let found = candidates
-        .iter()
-        .find(|path| is_usable_ffmpeg_file(path))
-        .cloned();
-    if found.is_none() {
-        log_ffmpeg_search_failure(&candidates);
-    }
-    found
+    find_ffmpeg_binary_inner(Some(app))
 }
 
 pub fn find_ffmpeg_binary() -> Option<PathBuf> {
-    let candidates = ffmpeg_search_candidates_with_app(None);
-    let found = candidates
-        .iter()
-        .find(|path| is_usable_ffmpeg_file(path))
-        .cloned();
-    if found.is_none() {
-        log_ffmpeg_search_failure(&candidates);
-    }
-    found
+    find_ffmpeg_binary_inner(None)
 }
 
 pub fn ffmpeg_available() -> bool {
     find_ffmpeg_binary().is_some()
+}
+
+pub(super) fn resolve_ffmpeg(override_path: Option<&Path>) -> Option<PathBuf> {
+    override_path
+        .map(Path::to_path_buf)
+        .or_else(find_ffmpeg_binary)
+}
+
+fn ffmpeg_command(ffmpeg: &Path, input: Option<&Path>) -> Command {
+    let mut command = Command::new(ffmpeg);
+    apply_no_window(&mut command);
+    command.args(["-hide_banner", "-loglevel", "error"]);
+    if let Some(input_path) = input {
+        command.arg("-i").arg(input_path);
+    }
+    command
 }
 
 fn run_ffmpeg_atomic(
@@ -113,16 +115,15 @@ fn run_ffmpeg_atomic(
     extension: &str,
     operation: &str,
 ) -> Result<(), String> {
-    let temp = unique_temp_media_path_near(target, tag, extension);
-    let mut command = Command::new(ffmpeg);
-    apply_no_window(&mut command);
+    let temp = TempFileGuard::new(unique_temp_media_path_near(target, tag, extension));
+    let mut command = ffmpeg_command(ffmpeg, None);
     let output = command
+        .arg("-y")
         .args(args)
-        .arg(&temp)
+        .arg(temp.path())
         .output()
         .map_err(|error| format!("Unable to start FFmpeg for {operation}: {error}"))?;
     if !output.status.success() {
-        let _ = fs::remove_file(&temp);
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
             "FFmpeg {operation} failed ({}): {}",
@@ -130,12 +131,13 @@ fn run_ffmpeg_atomic(
             detail.trim()
         ));
     }
-    let size = fs::metadata(&temp).map_or(0, |metadata| metadata.len());
+    let size = fs::metadata(temp.path()).map_or(0, |metadata| metadata.len());
     if size == 0 {
-        let _ = fs::remove_file(&temp);
         return Err(format!("FFmpeg {operation} produced an empty file."));
     }
-    replace_file_atomically(&temp, target)
+    replace_file_atomically(temp.path(), target)?;
+    let _ = temp.disarm();
+    Ok(())
 }
 
 /// Copy the first audio stream into an M4A container without re-encoding.
@@ -145,10 +147,6 @@ pub fn extract_audio_aac_m4a_ffmpeg(
     output_m4a: &Path,
 ) -> Result<(), String> {
     let args: Vec<std::ffi::OsString> = vec![
-        "-y".into(),
-        "-hide_banner".into(),
-        "-loglevel".into(),
-        "error".into(),
         "-i".into(),
         input_mp4.as_os_str().to_os_string(),
         "-vn".into(),
@@ -171,10 +169,6 @@ pub fn mux_video_audio_ffmpeg(
     output_mp4: &Path,
 ) -> Result<(), String> {
     let args: Vec<std::ffi::OsString> = vec![
-        "-y".into(),
-        "-hide_banner".into(),
-        "-loglevel".into(),
-        "error".into(),
         "-i".into(),
         input_mp4.as_os_str().to_os_string(),
         "-i".into(),
@@ -195,11 +189,7 @@ pub fn mux_video_audio_ffmpeg(
 
 /// Verify that a downloaded MP4 contains a decodable video track.
 pub fn ffmpeg_has_video_stream(ffmpeg: &Path, input: &Path) -> bool {
-    let mut command = Command::new(ffmpeg);
-    apply_no_window(&mut command);
-    command
-        .args(["-hide_banner", "-loglevel", "error", "-i"])
-        .arg(input)
+    ffmpeg_command(ffmpeg, Some(input))
         .args(["-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"])
         .output()
         .is_ok_and(|output| output.status.success())
@@ -207,21 +197,9 @@ pub fn ffmpeg_has_video_stream(ffmpeg: &Path, input: &Path) -> bool {
 
 /// Confirm the first audio stream can be copied into an AAC/ADTS stream.
 pub fn ffmpeg_has_aac_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
-    let mut command = Command::new(ffmpeg);
-    apply_no_window(&mut command);
-    command
-        .args(["-hide_banner", "-loglevel", "error", "-i"])
-        .arg(input)
+    ffmpeg_command(ffmpeg, Some(input))
         .args([
-            "-map",
-            "0:a:0",
-            "-frames:a",
-            "1",
-            "-c:a",
-            "copy",
-            "-f",
-            "adts",
-            "-",
+            "-map", "0:a:0", "-frames:a", "1", "-c:a", "copy", "-f", "adts", "-",
         ])
         .output()
         .is_ok_and(|output| output.status.success())
@@ -229,11 +207,7 @@ pub fn ffmpeg_has_aac_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
 
 /// Probe one audio packet without decoding or rewriting the source file.
 pub fn ffmpeg_has_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
-    let mut command = Command::new(ffmpeg);
-    apply_no_window(&mut command);
-    command
-        .args(["-hide_banner", "-loglevel", "error", "-i"])
-        .arg(input)
+    ffmpeg_command(ffmpeg, Some(input))
         .args(["-map", "0:a:0", "-frames:a", "1", "-f", "null", "-"])
         .output()
         .is_ok_and(|output| output.status.success())
