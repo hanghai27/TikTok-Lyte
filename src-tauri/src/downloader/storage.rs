@@ -275,7 +275,13 @@ pub(super) fn validate_or_remove_image(path: &Path) -> Result<(), String> {
 
 pub(super) fn collect_item_fallback_candidates(item: &MediaItem, primary_url: &str) -> Vec<String> {
     let mut urls = Vec::new();
+    let ffmpeg_available = find_ffmpeg_binary().is_some();
     for format in &item.formats {
+        // Never fall back from a progressive MP4 to a video-only DASH stream
+        // when no local FFmpeg exists to mux its separate audio track.
+        if format.requires_mux && !ffmpeg_available {
+            continue;
+        }
         if format.video_url != primary_url && !urls.contains(&format.video_url) {
             urls.push(format.video_url.clone());
         }
