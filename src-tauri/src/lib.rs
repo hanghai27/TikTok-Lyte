@@ -727,7 +727,7 @@ fn create_oauth_popup(
     app_handle: &AppHandle,
     url: &Url,
     features: tauri::webview::NewWindowFeatures,
-) -> NewWindowResponse {
+) -> NewWindowResponse<tauri::Wry> {
     let label = format!("popup-{}", POPUP_COUNTER.fetch_add(1, Ordering::Relaxed));
     diag!("[TikTok-Lyte] Intercepted OAuth login window: {}", url);
 
