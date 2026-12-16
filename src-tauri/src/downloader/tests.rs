@@ -67,7 +67,7 @@ fn video_formats_keep_dash_audio_attached_and_choose_avc_first() {
 #[test]
 fn mp4_validation_does_not_require_ffmpeg_when_unavailable() {
     let path = unique_temp_media_path("mp4-no-ffmpeg", "mp4");
-    fs::write(&path, b"\\0\\0\\0\\x18ftypisom").expect("write MP4 header");
+    fs::write(&path, b"\0\0\0\x18ftypisom").expect("write MP4 header");
     validate_or_remove_mp4(&path, None).expect("header-valid MP4 should be saved without FFmpeg");
     assert!(path.is_file());
     let _ = fs::remove_file(path);
