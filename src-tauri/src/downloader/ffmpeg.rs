@@ -91,7 +91,10 @@ pub fn find_ffmpeg_binary_with_app(app: &AppHandle) -> Option<PathBuf> {
 
 pub fn find_ffmpeg_binary() -> Option<PathBuf> {
     let candidates = ffmpeg_search_candidates_with_app(None);
-    let found = candidates.iter().find(|path| is_usable_ffmpeg_file(path)).cloned();
+    let found = candidates
+        .iter()
+        .find(|path| is_usable_ffmpeg_file(path))
+        .cloned();
     if found.is_none() {
         log_ffmpeg_search_failure(&candidates);
     }
