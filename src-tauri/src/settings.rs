@@ -142,8 +142,7 @@ fn save_settings_to_path(path: &Path, map: &Map<String, Value>) -> Result<(), St
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let text =
-        serde_json::to_string_pretty(&Value::Object(map.clone())).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
     let temp_name = format!(
         ".settings-{}-{}.tmp",
         std::process::id(),
@@ -172,20 +171,43 @@ pub fn get_bool(state: &SettingsState, key: &str, default: bool) -> bool {
         .unwrap_or(default)
 }
 
+pub fn get_u64(state: &SettingsState, key: &str, default: u64) -> u64 {
+    state
+        .0
+        .lock()
+        .ok()
+        .and_then(|m| m.get(key).and_then(|v| v.as_u64()))
+        .unwrap_or(default)
+}
+
+pub fn get_str(state: &SettingsState, key: &str) -> String {
+    state
+        .0
+        .lock()
+        .ok()
+        .and_then(|m| m.get(key).and_then(|v| v.as_str()).map(str::to_string))
+        .unwrap_or_default()
+}
+
 pub fn init(app: &AppHandle) -> SettingsState {
     SettingsState(Mutex::new(load(app)))
+}
+
+fn merge_with_defaults(map: &Map<String, Value>) -> Value {
+    let mut merged = defaults();
+    for (k, v) in map {
+        merged.insert(k.clone(), v.clone());
+    }
+    Value::Object(merged)
 }
 
 // ---- commands (invoked through the thin wrappers in lib.rs) ----------------
 
 pub fn settings_get(state: tauri::State<SettingsState>) -> Value {
-    let mut merged = defaults();
-    if let Ok(map) = state.0.lock() {
-        for (k, v) in map.iter() {
-            merged.insert(k.clone(), v.clone());
-        }
-    }
-    Value::Object(merged)
+    let Ok(map) = state.0.lock() else {
+        return Value::Object(defaults());
+    };
+    merge_with_defaults(&map)
 }
 
 pub fn settings_set(
@@ -196,21 +218,20 @@ pub fn settings_set(
     let patch_map = patch
         .as_object()
         .ok_or("settings_set expects an object patch")?;
-    {
-        let mut map = state.0.lock().map_err(|_| "settings lock poisoned")?;
-        let mut next = map.clone();
-        for (k, v) in patch_map {
-            if !WRITABLE_KEYS.contains(&k.as_str()) {
-                continue;
-            }
-            if let Some(clean) = sanitize_value(k, v) {
-                next.insert(k.clone(), clean);
-            }
+    let mut map = state.0.lock().map_err(|_| "settings lock poisoned")?;
+    let mut next = map.clone();
+    for (k, v) in patch_map {
+        if !WRITABLE_KEYS.contains(&k.as_str()) {
+            continue;
         }
-        save_settings(&app, &next)?;
-        *map = next;
+        if let Some(clean) = sanitize_value(k, v) {
+            next.insert(k.clone(), clean);
+        }
     }
-    Ok(settings_get(state))
+    save_settings(&app, &next)?;
+    let response = merge_with_defaults(&next);
+    *map = next;
+    Ok(response)
 }
 
 #[cfg(test)]

@@ -430,6 +430,25 @@ fn verify_finalized_mp4(
     Ok(())
 }
 
+fn run_and_verify_finalize(
+    ffmpeg: &Path,
+    video_path: &Path,
+    temp_audio: Option<(&Path, &ProbedMediaStreams)>,
+    video_probe: &ProbedMediaStreams,
+    require_audio: bool,
+) -> Result<(), String> {
+    emit_mp4_finalize_status(video_probe, temp_audio.is_some());
+    finalize_mp4_ffmpeg(
+        ffmpeg,
+        video_path,
+        temp_audio.map(|(path, _)| path),
+        video_probe,
+        temp_audio.map(|(_, probe)| probe),
+        video_path,
+    )?;
+    verify_finalized_mp4(ffmpeg, video_path, require_audio)
+}
+
 /// Probe the downloaded video stream and either stream-copy H.264+AAC (`+faststart`)
 /// or transcode HEVC/AV1/VP9 into H.264+AAC before saving the final MP4.
 #[allow(clippy::too_many_arguments)]
@@ -472,16 +491,13 @@ fn finalize_downloaded_mp4(
                 ua,
                 cookie_header,
             )?;
-            emit_mp4_finalize_status(&video_probe, true);
-            finalize_mp4_ffmpeg(
+            run_and_verify_finalize(
                 ffmpeg,
                 video_path,
-                Some(temp_audio.path()),
+                Some((temp_audio.path(), &audio_probe)),
                 &video_probe,
-                Some(&audio_probe),
-                video_path,
+                true,
             )?;
-            verify_finalized_mp4(ffmpeg, video_path, true)?;
             return Ok(None);
         }
 
@@ -496,19 +512,14 @@ fn finalize_downloaded_mp4(
                 cookie_header,
             ) {
                 Ok((temp_audio, audio_probe)) => {
-                    emit_mp4_finalize_status(&video_probe, true);
-                    match finalize_mp4_ffmpeg(
+                    match run_and_verify_finalize(
                         ffmpeg,
                         video_path,
-                        Some(temp_audio.path()),
+                        Some((temp_audio.path(), &audio_probe)),
                         &video_probe,
-                        Some(&audio_probe),
-                        video_path,
+                        true,
                     ) {
-                        Ok(()) => {
-                            verify_finalized_mp4(ffmpeg, video_path, true)?;
-                            return Ok(None);
-                        }
+                        Ok(()) => return Ok(None),
                         Err(error) => {
                             warning = Some(format!(
                                 "Không thể ghép âm thanh vào MP4; video gốc vẫn được giữ: {error}"
@@ -524,15 +535,11 @@ fn finalize_downloaded_mp4(
             }
         }
 
-        emit_mp4_finalize_status(&video_probe, false);
-        finalize_mp4_ffmpeg(ffmpeg, video_path, None, &video_probe, None, video_path)?;
-        verify_finalized_mp4(ffmpeg, video_path, false)?;
+        run_and_verify_finalize(ffmpeg, video_path, None, &video_probe, false)?;
         return Ok(warning);
     }
 
-    emit_mp4_finalize_status(&video_probe, false);
-    finalize_mp4_ffmpeg(ffmpeg, video_path, None, &video_probe, None, video_path)?;
-    verify_finalized_mp4(ffmpeg, video_path, true)?;
+    run_and_verify_finalize(ffmpeg, video_path, None, &video_probe, true)?;
     Ok(None)
 }
 

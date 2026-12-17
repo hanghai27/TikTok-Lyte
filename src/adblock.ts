@@ -67,9 +67,14 @@ function sweepAdCards(): number {
 
   for (const card of document.querySelectorAll(CARD_SELECTOR)) {
     if (hiddenCards.has(card)) continue;
-    const labelled = Array.from(
-      card.querySelectorAll("span, p, strong, div")
-    ).some(isLabel);
+    const nodes = card.querySelectorAll("span, p, strong, div");
+    let labelled = false;
+    for (let i = 0; i < nodes.length; i++) {
+      if (isLabel(nodes[i])) {
+        labelled = true;
+        break;
+      }
+    }
     if (labelled && hideCard(card)) removed += 1;
   }
 
@@ -155,8 +160,20 @@ export function installAdblock(enabled = true): void {
         sweepThrottled();
       }, 250);
     };
+    const onMutations = (mutations: MutationRecord[]): void => {
+      if (timer !== null) return;
+      for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i].addedNodes;
+        for (let j = 0; j < added.length; j++) {
+          if (added[j] instanceof Element) {
+            schedule();
+            return;
+          }
+        }
+      }
+    };
     try {
-      adObserver = new MutationObserver(schedule);
+      adObserver = new MutationObserver(onMutations);
       adObserver.observe(document.documentElement, {
         childList: true,
         subtree: true,

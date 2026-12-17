@@ -38,27 +38,16 @@ struct Manifest {
     message: Option<String>,
 }
 
-fn get_str(map: &serde_json::Map<String, Value>, key: &str) -> String {
-    map.get(key)
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string()
+fn setting_bool(app: &AppHandle, key: &str, default: bool) -> bool {
+    crate::settings::get_bool(&app.state::<SettingsState>(), key, default)
 }
 
-fn get_bool(map: &serde_json::Map<String, Value>, key: &str, default: bool) -> bool {
-    map.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
+fn setting_u64(app: &AppHandle, key: &str, default: u64) -> u64 {
+    crate::settings::get_u64(&app.state::<SettingsState>(), key, default)
 }
 
-fn get_u64(map: &serde_json::Map<String, Value>, key: &str, default: u64) -> u64 {
-    map.get(key).and_then(|v| v.as_u64()).unwrap_or(default)
-}
-
-fn settings_map(app: &AppHandle) -> serde_json::Map<String, Value> {
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|m| m.clone())
-        .unwrap_or_default()
+fn setting_str(app: &AppHandle, key: &str) -> String {
+    crate::settings::get_str(&app.state::<SettingsState>(), key)
 }
 
 /// Persist a settings update before publishing it to the in-memory state.
@@ -99,9 +88,8 @@ fn semver_gt(a: &str, b: &str) -> bool {
     }
 }
 
-/// Reload ONLY the main TikTok window. The old version reloaded every window
-/// except settings — a manifest `reload` would kill the downloader mid-transfer
-/// and reset popup/login windows unnecessarily.
+/// Reload all open TikTok app windows (`main` & `window-*`), leaving
+/// downloader, settings, and OAuth popup windows untouched.
 fn reload_tabs(app: &AppHandle) {
     for win in crate::tiktok_app_windows(app) {
         let _ = win.eval("try{location.reload()}catch(e){}");
@@ -122,9 +110,8 @@ impl Drop for BusyGuard {
 
 /// One manifest check. `manual` bypasses the enabled flag.
 pub async fn sync_check(app: AppHandle, manual: bool) -> Result<Value, String> {
-    let map = settings_map(&app);
-    let enabled = get_bool(&map, "syncEnabled", false);
-    let manifest_url = get_str(&map, "syncManifestUrl");
+    let enabled = setting_bool(&app, "syncEnabled", false);
+    let manifest_url = setting_str(&app, "syncManifestUrl");
     if !enabled && !manual {
         return Ok(json!({ "state": "disabled" }));
     }
@@ -222,8 +209,7 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
 }
 
 async fn apply_manifest(app: &AppHandle, manifest: Manifest) -> Value {
-    let map = settings_map(app);
-    let previous = get_u64(&map, "syncEpoch", 0);
+    let previous = setting_u64(app, "syncEpoch", 0);
     let epoch = manifest.epoch.unwrap_or(0);
 
     if let Some(min_shell) = &manifest.min_shell {
@@ -271,9 +257,8 @@ pub fn start_sync_loop(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
-            let map = settings_map(&app);
-            let enabled = get_bool(&map, "syncEnabled", false);
-            let interval = get_u64(&map, "syncIntervalMinutes", 30).clamp(5, 24 * 60);
+            let enabled = setting_bool(&app, "syncEnabled", false);
+            let interval = setting_u64(&app, "syncIntervalMinutes", 30).clamp(5, 24 * 60);
             let due = app
                 .state::<SyncState>()
                 .last_check
@@ -294,8 +279,7 @@ pub fn start_sync_loop(app: AppHandle) {
 /// format) and report whether a newer version exists. Download/install is
 /// left to the user — Tauri's updater plugin needs signed artifacts.
 pub async fn update_check(app: AppHandle) -> Result<Value, String> {
-    let map = settings_map(&app);
-    let feed = get_str(&map, "updateFeedUrl")
+    let feed = setting_str(&app, "updateFeedUrl")
         .trim_end_matches('/')
         .to_string();
     if feed.is_empty() {

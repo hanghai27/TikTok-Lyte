@@ -208,22 +208,42 @@ function isPostImageCandidate(img: Element): img is HTMLImageElement {
 }
 
 function findActiveMedia(): Element | null {
-  const videos = Array.from(document.querySelectorAll("video"));
+  const videos = document.querySelectorAll("video");
+  let bestPlaying: HTMLVideoElement | null = null;
+  let bestPlayingArea = 0;
+  let bestVisible: HTMLVideoElement | null = null;
+  let bestVisibleArea = 0;
 
-  const playing = videos
-    .filter((v) => !v.paused && !v.ended && v.readyState > 1 && visibleIntersectionArea(v) > 0)
-    .sort((a, b) => visibleIntersectionArea(b) - visibleIntersectionArea(a));
-  if (playing.length) return playing[0];
+  for (let i = 0; i < videos.length; i++) {
+    const v = videos[i];
+    const area = visibleIntersectionArea(v);
+    if (area <= 0) continue;
+    if (!v.paused && !v.ended && v.readyState > 1) {
+      if (area > bestPlayingArea) {
+        bestPlayingArea = area;
+        bestPlaying = v;
+      }
+    } else if (v.readyState > 0 && area > bestVisibleArea) {
+      bestVisibleArea = area;
+      bestVisible = v;
+    }
+  }
+  if (bestPlaying) return bestPlaying;
+  if (bestVisible) return bestVisible;
 
-  const visibleVideos = videos
-    .filter((v) => v.readyState > 0 && visibleIntersectionArea(v) > 0)
-    .sort((a, b) => visibleIntersectionArea(b) - visibleIntersectionArea(a));
-  if (visibleVideos.length) return visibleVideos[0];
-
-  const postImages = Array.from(document.querySelectorAll("img"))
-    .filter(isPostImageCandidate)
-    .sort((a, b) => visibleIntersectionArea(b) - visibleIntersectionArea(a));
-  return postImages[0] ?? null;
+  const images = document.querySelectorAll("img");
+  let bestImg: HTMLImageElement | null = null;
+  let bestImgArea = 0;
+  for (let i = 0; i < images.length; i++) {
+    const img = images[i];
+    if (!isPostImageCandidate(img)) continue;
+    const area = visibleIntersectionArea(img);
+    if (area > bestImgArea) {
+      bestImgArea = area;
+      bestImg = img;
+    }
+  }
+  return bestImg;
 }
 
 function updateHudPosition(): void {
@@ -334,11 +354,29 @@ export function installDownloadButton(): void {
     cleanupBound = true;
 
     const onViewportChange = (): void => schedulePositionUpdate();
+    const hasElementNode = (nodes: NodeList): boolean => {
+      for (let i = 0; i < nodes.length; i++) {
+        if (nodes[i] instanceof Element) return true;
+      }
+      return false;
+    };
+    const onDomMutation = (mutations: MutationRecord[]): void => {
+      if (positionRaf !== undefined) return;
+      const hud = document.getElementById(HUD_ID);
+      for (let i = 0; i < mutations.length; i++) {
+        const m = mutations[i];
+        if (hud && (m.target === hud || hud.contains(m.target))) continue;
+        if (hasElementNode(m.addedNodes) || hasElementNode(m.removedNodes)) {
+          schedulePositionUpdate();
+          return;
+        }
+      }
+    };
     window.addEventListener("scroll", onViewportChange, { capture: true, passive: true });
     window.addEventListener("resize", onViewportChange, { passive: true });
 
     if (document.documentElement) {
-      domObserver = new MutationObserver(onViewportChange);
+      domObserver = new MutationObserver(onDomMutation);
       domObserver.observe(document.documentElement, { childList: true, subtree: true });
     }
 

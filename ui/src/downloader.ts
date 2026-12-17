@@ -29,7 +29,6 @@
   const downloadSelectedLabel = requiredElement<HTMLSpanElement>("download-selected-label");
   const downloadBundleBtn = requiredElement<HTMLButtonElement>("download-bundle-btn");
   const downloadBundleLabel = requiredElement<HTMLSpanElement>("download-bundle-label");
-  const actionsGrid = document.querySelector<HTMLElement>(".actions-grid");
   const actionsNote = requiredElement<HTMLElement>("actions-note");
   const postSummary = requiredElement<HTMLDivElement>("post-summary");
   const engineBadge = requiredElement<HTMLSpanElement>("engine-badge");
@@ -289,10 +288,6 @@
         ? "Trích xuất AAC từ MP4 bằng FFmpeg -vn -c:a copy"
         : "Cần FFmpeg để trích xuất M4A từ MP4";
     downloadBundleBtn.disabled = busy || !hasPost;
-    if (actionsGrid) {
-      if (!hasAnyVideo) actionsGrid.setAttribute("data-image-only", "1");
-      else actionsGrid.removeAttribute("data-image-only");
-    }
     if (isImageOnlyPost) {
       if (items.length > 1) {
         setBundleButtonLabel(`Lưu tất cả ${items.length} ảnh và chú thích`);
@@ -374,6 +369,9 @@
 
   function removePreviewThumb() {
     if (previewThumb) {
+      previewThumb.onload = null;
+      previewThumb.onerror = null;
+      previewThumb.removeAttribute("src");
       previewThumb.remove();
       previewThumb = null;
     }
@@ -971,12 +969,10 @@
       // credentialed WebView payload, re-reads tt_chain_token, and retries
       // once. Avoid a second UI-side retry that would duplicate downloads.
       const downloadPost = currentPost;
-      const downloadItemIndex = itemIndex;
-      const downloadFormatId = formatId;
       const result = await invoke<TikTokLyteDownloadOutcome>("download_post_selection", {
         post: downloadPost,
-        itemIndex: downloadItemIndex,
-        formatId: downloadFormatId,
+        itemIndex,
+        formatId,
         mode,
         customCaption: captionInput.value,
         userAgent: navigator.userAgent
@@ -1014,6 +1010,7 @@
       progressPageUnloading = true;
       unlistenProgress?.();
       unlistenProgress = null;
+      removePreviewThumb();
       if (pasteTimer !== null) {
         window.clearTimeout(pasteTimer);
         pasteTimer = null;

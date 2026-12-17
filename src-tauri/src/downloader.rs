@@ -155,17 +155,26 @@ impl Drop for ProgressSinkGuard {
     }
 }
 
-fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
-    if let Some(win) = sink.app.get_webview_window(&sink.window_label) {
-        let _ = win.emit(
-            "downloader-progress",
-            serde_json::json!({
-                "phase": "bytes",
-                "done": done,
-                "speedBps": (speed_bps.max(0.0)) as u64,
-            }),
-        );
+pub(super) fn emit_downloader_json(
+    app: &AppHandle,
+    window_label: &str,
+    payload: serde_json::Value,
+) {
+    if let Some(win) = app.get_webview_window(window_label) {
+        let _ = win.emit("downloader-progress", payload);
     }
+}
+
+fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
+    emit_downloader_json(
+        &sink.app,
+        &sink.window_label,
+        serde_json::json!({
+            "phase": "bytes",
+            "done": done,
+            "speedBps": (speed_bps.max(0.0)) as u64,
+        }),
+    );
 }
 
 pub(super) fn emit_processing_progress(message: &str) {
@@ -175,15 +184,14 @@ pub(super) fn emit_processing_progress(message: &str) {
         .as_ref()
         .map(|(_, sink)| sink.clone());
     if let Some(sink) = sink {
-        if let Some(win) = sink.app.get_webview_window(&sink.window_label) {
-            let _ = win.emit(
-                "downloader-progress",
-                serde_json::json!({
-                    "phase": "processing",
-                    "message": message,
-                }),
-            );
-        }
+        emit_downloader_json(
+            &sink.app,
+            &sink.window_label,
+            serde_json::json!({
+                "phase": "processing",
+                "message": message,
+            }),
+        );
     }
 }
 

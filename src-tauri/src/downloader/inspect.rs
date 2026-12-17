@@ -5,15 +5,31 @@ fn normalize_tiktok_username(value: &str) -> String {
     value.trim_start_matches('@').to_string()
 }
 
+fn find_ascii_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    if !needle.is_ascii() || haystack.len() < needle.len() {
+        return None;
+    }
+    let n = needle.as_bytes();
+    haystack
+        .as_bytes()
+        .windows(n.len())
+        .enumerate()
+        .find_map(|(idx, window)| {
+            (window.eq_ignore_ascii_case(n) && haystack.is_char_boundary(idx)).then_some(idx)
+        })
+}
+
 fn read_xml_attr(tag: &str, name: &str) -> Option<String> {
-    let lower_tag = tag.to_ascii_lowercase();
-    let needle = format!("{}=", name.to_ascii_lowercase());
+    let needle = format!("{name}=");
     let mut offset = 0;
-    while let Some(pos) = lower_tag[offset..].find(&needle) {
+    while let Some(pos) = find_ascii_ignore_case(&tag[offset..], &needle) {
         let abs = offset + pos;
         let prev_ok = abs == 0
-            || lower_tag.as_bytes()[abs - 1].is_ascii_whitespace()
-            || lower_tag.as_bytes()[abs - 1] == b'<';
+            || tag.as_bytes()[abs - 1].is_ascii_whitespace()
+            || tag.as_bytes()[abs - 1] == b'<';
         let after = &tag[abs + needle.len()..];
         offset = abs + needle.len();
         if !prev_ok {
@@ -55,27 +71,28 @@ fn xml_tag_end(source: &str, from: usize) -> Option<(usize, bool)> {
 }
 
 fn extract_tag_inner(source: &str, tag: &str) -> Option<String> {
-    let lower = source.to_ascii_lowercase();
-    let open = format!("<{}", tag.to_ascii_lowercase());
-    let start = lower.find(&open)?;
+    let open = format!("<{tag}");
+    let start = find_ascii_ignore_case(source, &open)?;
     let (open_end, self_closing) = xml_tag_end(source, start)?;
     if self_closing {
         return None;
     }
-    let close = format!("</{}>", tag.to_ascii_lowercase());
-    let end = lower[open_end..].find(&close)? + open_end;
+    let close = format!("</{tag}>");
+    let end = find_ascii_ignore_case(&source[open_end..], &close)? + open_end;
     Some(unescape_url(source[open_end..end].trim()))
 }
 
 fn tag_blocks<'a>(source: &'a str, tag: &str) -> Vec<&'a str> {
-    let open_prefix = format!("<{}", tag.to_ascii_lowercase());
-    let close_tag = format!("</{}>", tag.to_ascii_lowercase());
-    let lower = source.to_ascii_lowercase();
+    let open_prefix = format!("<{tag}");
+    let close_tag = format!("</{tag}>");
     let mut blocks = Vec::new();
     let mut pos = 0;
-    while let Some(start) = lower[pos..].find(&open_prefix) {
+    while let Some(start) = find_ascii_ignore_case(&source[pos..], &open_prefix) {
         let abs_start = pos + start;
-        let next_char = lower.as_bytes().get(abs_start + open_prefix.len()).copied();
+        let next_char = source
+            .as_bytes()
+            .get(abs_start + open_prefix.len())
+            .copied();
         if !matches!(next_char, Some(b'>' | b' ' | b'\t' | b'\r' | b'\n')) {
             pos = abs_start + open_prefix.len();
             continue;
@@ -87,7 +104,7 @@ fn tag_blocks<'a>(source: &'a str, tag: &str) -> Vec<&'a str> {
             pos = open_end;
             continue;
         }
-        if let Some(end_rel) = lower[open_end..].find(&close_tag) {
+        if let Some(end_rel) = find_ascii_ignore_case(&source[open_end..], &close_tag) {
             let abs_end = open_end + end_rel + close_tag.len();
             blocks.push(&source[abs_start..abs_end]);
             pos = abs_end;
@@ -215,7 +232,7 @@ fn parse_dash_representation(rep: &str, set_head: &str, set_mime: &str) -> Optio
 }
 
 pub fn parse_dash_manifest(xml: &str) -> (Vec<DashTrack>, Vec<DashTrack>) {
-    if xml.trim().is_empty() || !xml.to_ascii_lowercase().contains("<baseurl") {
+    if xml.trim().is_empty() || find_ascii_ignore_case(xml, "<baseurl").is_none() {
         return (Vec::new(), Vec::new());
     }
     let mut videos = Vec::new();
@@ -1001,18 +1018,16 @@ pub fn extract_post_from_json_text_with_user(
 }
 
 fn find_meta_content(html: &str, attr_name: &str, attr_value: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    let target = attr_value.to_ascii_lowercase();
     let mut pos = 0;
-    while let Some(idx) = lower[pos..].find("<meta") {
+    while let Some(idx) = find_ascii_ignore_case(&html[pos..], "<meta") {
         let abs = pos + idx;
-        let Some(gt_rel) = lower[abs..].find('>') else {
+        let Some(gt_rel) = html[abs..].find('>') else {
             break;
         };
         let tag = &html[abs..abs + gt_rel + 1];
         pos = abs + gt_rel + 1;
         let matches =
-            read_xml_attr(tag, attr_name).is_some_and(|v| v.eq_ignore_ascii_case(&target));
+            read_xml_attr(tag, attr_name).is_some_and(|v| v.eq_ignore_ascii_case(attr_value));
         if matches {
             if let Some(content) = read_xml_attr(tag, "content") {
                 return Some(unescape_url(&content));
@@ -1023,12 +1038,12 @@ fn find_meta_content(html: &str, attr_name: &str, attr_value: &str) -> Option<St
 }
 
 fn find_script_inner_by_id<'a>(html: &'a str, id_name: &str) -> Option<&'a str> {
-    let lower = html.to_ascii_lowercase();
-    let needle = format!("id=\"{}\"", id_name.to_ascii_lowercase());
-    let needle_sq = format!("id='{}'", id_name.to_ascii_lowercase());
-    let idx = lower.find(&needle).or_else(|| lower.find(&needle_sq))?;
-    let gt = lower[idx..].find('>')? + idx + 1;
-    let end = lower[gt..].find("</script>")? + gt;
+    let needle = format!("id=\"{id_name}\"");
+    let needle_sq = format!("id='{id_name}'");
+    let idx = find_ascii_ignore_case(html, &needle)
+        .or_else(|| find_ascii_ignore_case(html, &needle_sq))?;
+    let gt = html[idx..].find('>')? + idx + 1;
+    let end = find_ascii_ignore_case(&html[gt..], "</script>")? + gt;
     Some(html[gt..end].trim())
 }
 

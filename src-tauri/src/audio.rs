@@ -122,7 +122,7 @@ fn exe_icon_utf16() -> Option<&'static [u16]> {
 
 /// PIDs of this process and all its descendants (covers `msedgewebview2.exe`
 /// audio/renderer children owned by TikTok-Now).
-fn process_tree() -> HashSet<u32> {
+pub(crate) fn app_process_tree_pids() -> HashSet<u32> {
     let root = std::process::id();
     let mut tree = HashSet::with_capacity(16);
     tree.insert(root);
@@ -245,7 +245,7 @@ where
         else {
             return false;
         };
-        let tree = process_tree();
+        let tree = app_process_tree_pids();
         visit_active_render_managers(&enumerator, |manager| {
             let Ok(sessions): Result<IAudioSessionEnumerator, _> = manager.GetSessionEnumerator()
             else {
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn process_tree_includes_current_pid_and_group_guid_is_non_zero() {
-        let tree = process_tree();
+        let tree = app_process_tree_pids();
         assert!(tree.contains(&std::process::id()));
         assert_ne!(TIKTOK_NOW_AUDIO_GROUP.data1, 0);
     }
@@ -564,7 +564,7 @@ mod tests {
             let _ = ensure_foreground_audio_ready();
             let _ = active_render_endpoint_ids();
             for _ in 0..100 {
-                let tree = process_tree();
+                let tree = app_process_tree_pids();
                 assert!(tree.contains(&std::process::id()));
             }
             if hr.is_ok() {

@@ -5,14 +5,11 @@
   background: #0c0e15;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --surface: rgba(20, 23, 34, 0.9);
-  --surface-raised: #191d2a;
   --surface-control: #10131d;
   --line: rgba(166, 178, 209, 0.14);
   --text-muted: #9da6bd;
   --text-dim: #78829c;
   --cyan: #45e2e4;
-  --pink: #ff5b91;
   --focus: #7ff4f2;
   --danger: #ff899d;
 }

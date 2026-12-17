@@ -64,13 +64,29 @@ fn is_usable_ffmpeg_file(path: &Path) -> bool {
     path.is_file() && fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0)
 }
 
+static FFMPEG_CACHE: Mutex<Option<PathBuf>> = Mutex::new(None);
+static FFMPEG_MISSING_LOGGED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 fn find_ffmpeg_binary_inner(app: Option<&AppHandle>) -> Option<PathBuf> {
+    if let Some(cached) = FFMPEG_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|path| is_usable_ffmpeg_file(path))
+        .cloned()
+    {
+        return Some(cached);
+    }
     let candidates = ffmpeg_search_candidates_with_app(app);
     let found = candidates
         .iter()
         .find(|path| is_usable_ffmpeg_file(path))
         .cloned();
-    if found.is_none() {
+    if let Some(ref path) = found {
+        FFMPEG_MISSING_LOGGED.store(false, Ordering::Relaxed);
+        *FFMPEG_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
+    } else if !FFMPEG_MISSING_LOGGED.swap(true, Ordering::Relaxed) {
         eprintln!(
             "[TikTok-Lyte] FFmpeg not found. Searched paths:\n{}",
             candidates
@@ -453,14 +469,6 @@ pub fn ffmpeg_has_aac_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
             "adts",
             "-",
         ])
-        .output()
-        .is_ok_and(|output| output.status.success())
-}
-
-/// Probe one audio packet without decoding or rewriting the source file.
-pub fn ffmpeg_has_audio_stream(ffmpeg: &Path, input: &Path) -> bool {
-    ffmpeg_command(ffmpeg, Some(input))
-        .args(["-map", "0:a:0", "-frames:a", "1", "-f", "null", "-"])
         .output()
         .is_ok_and(|output| output.status.success())
 }

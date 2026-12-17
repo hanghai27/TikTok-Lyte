@@ -10,7 +10,8 @@
 //! clamps and centers using Tauri's `Monitor::work_area()`, skipping
 //! `set_position` on Wayland where compositors own window placement.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashSet;
+use std::sync::Mutex;
 
 /// Default client (content) size in logical pixels for the main window.
 pub const DEFAULT_INNER_SIZE: (f64, f64) = (1326.0, 1032.0);
@@ -24,7 +25,32 @@ pub const DOWNLOADER_WINDOW_HEIGHT: f64 = 860.0;
 pub const DOWNLOADER_MIN_WIDTH: f64 = 580.0;
 pub const DOWNLOADER_MIN_HEIGHT: f64 = 600.0;
 
-static FITTED: AtomicBool = AtomicBool::new(false);
+static FITTED_WINDOWS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn is_window_fitted(label: &str) -> bool {
+    FITTED_WINDOWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|set| set.contains(label))
+}
+
+fn mark_window_fitted(label: &str) {
+    let mut guard = FITTED_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .get_or_insert_with(HashSet::new)
+        .insert(label.to_string());
+}
+
+pub(crate) fn untrack_fitted_window(label: &str) {
+    if let Some(set) = FITTED_WINDOWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        set.remove(label);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorkAreaFrame {
@@ -161,16 +187,45 @@ pub fn fit_window_to_work_area_on_monitor(
     true
 }
 
-/// Resize and center the main window inside the monitor work area once per process.
 #[cfg(windows)]
-pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
-    if FITTED.load(Ordering::Acquire) || !window.is_visible().unwrap_or(false) {
-        return;
-    }
+struct WindowRects {
+    outer: windows::Win32::Foundation::RECT,
+    visible: windows::Win32::Foundation::RECT,
+    client: windows::Win32::Foundation::RECT,
+}
 
+#[cfg(windows)]
+unsafe fn query_window_rects(hwnd: windows::Win32::Foundation::HWND) -> Option<WindowRects> {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
+
+    let mut outer = RECT::default();
+    GetWindowRect(hwnd, &mut outer).ok()?;
+    let mut visible = RECT::default();
+    DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_EXTENDED_FRAME_BOUNDS,
+        &mut visible as *mut _ as *mut _,
+        std::mem::size_of::<RECT>() as u32,
+    )
+    .ok()?;
+    let mut client = RECT::default();
+    GetClientRect(hwnd, &mut client).ok()?;
+    Some(WindowRects {
+        outer,
+        visible,
+        client,
+    })
+}
+
+/// Resize and center a TikTok window inside the monitor work area once per window lifecycle.
+#[cfg(windows)]
+pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
+    let label = window.label();
+    if is_window_fitted(label) || !window.is_visible().unwrap_or(false) {
+        return;
+    }
 
     let Ok(hwnd) = window.hwnd() else {
         return;
@@ -181,7 +236,7 @@ pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
         let Ok(Some(monitor)) = window.current_monitor() else {
             return;
         };
-        // FITTED is only latched after monitor + frame bounds succeed, so a
+        // Window is latched only after monitor + frame bounds succeed, so a
         // transient failure (window still initializing) can retry later.
         let wa = monitor.work_area();
         let wa_x = wa.position.x;
@@ -197,30 +252,15 @@ pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
         let visible_x = wa_x + ((wa_w - visible_w) / 2).max(0);
         let visible_y = wa_y + ((wa_h - target_visible_h) / 2).max(0);
 
-        let mut outer = RECT::default();
-        if GetWindowRect(hwnd, &mut outer).is_err() {
+        let Some(rects) = query_window_rects(hwnd) else {
             return;
-        }
-        let mut visible = RECT::default();
-        if DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            &mut visible as *mut _ as *mut _,
-            std::mem::size_of::<RECT>() as u32,
-        )
-        .is_err()
-        {
-            return;
-        }
-        let mut client = RECT::default();
-        if GetClientRect(hwnd, &mut client).is_err() {
-            return;
-        }
-        FITTED.store(true, Ordering::Release);
+        };
+        mark_window_fitted(label);
 
-        let border_left = visible.left - outer.left;
-        let border_top = visible.top - outer.top;
-        let top_chrome = (visible.bottom - visible.top) - (client.bottom - client.top);
+        let border_left = rects.visible.left - rects.outer.left;
+        let border_top = rects.visible.top - rects.outer.top;
+        let top_chrome =
+            (rects.visible.bottom - rects.visible.top) - (rects.client.bottom - rects.client.top);
 
         let client_w = visible_w.max(1);
         let client_h = (target_visible_h - top_chrome).max(1);
@@ -245,21 +285,11 @@ pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
                 let Ok(hwnd2) = w2.hwnd() else { return };
                 let hwnd2 = windows::Win32::Foundation::HWND(hwnd2.0);
 
-                let mut outer = RECT::default();
-                let mut vis = RECT::default();
-                let mut client = RECT::default();
-                if GetWindowRect(hwnd2, &mut outer).is_err()
-                    || DwmGetWindowAttribute(
-                        hwnd2,
-                        DWMWA_EXTENDED_FRAME_BOUNDS,
-                        &mut vis as *mut _ as *mut _,
-                        std::mem::size_of::<RECT>() as u32,
-                    )
-                    .is_err()
-                    || GetClientRect(hwnd2, &mut client).is_err()
-                {
+                let Some(cur_rects) = query_window_rects(hwnd2) else {
                     return;
-                }
+                };
+                let vis = cur_rects.visible;
+                let client = cur_rects.client;
 
                 let dw = visible_w - (vis.right - vis.left);
                 let dh = target_visible_h - (vis.bottom - vis.top);
@@ -289,7 +319,8 @@ pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
 /// visible so 768p/800p/900p screens never overflow.
 #[cfg(not(windows))]
 pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
-    if FITTED.load(Ordering::Acquire) || !window.is_visible().unwrap_or(false) {
+    let label = window.label();
+    if is_window_fitted(label) || !window.is_visible().unwrap_or(false) {
         return;
     }
     if fit_window_to_work_area_on_monitor(
@@ -300,7 +331,7 @@ pub fn fit_window_to_work_area(window: &tauri::WebviewWindow) {
         MIN_INNER_SIZE.0,
         MIN_INNER_SIZE.1,
     ) {
-        FITTED.store(true, Ordering::Release);
+        mark_window_fitted(label);
     }
 }
 

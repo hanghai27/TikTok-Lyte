@@ -188,6 +188,16 @@
     return entry.payload || '';
   }
 
+  function pruneExpiredTikTokItemCache(): void {
+    if (_ttnowItemCache.size === 0) return;
+    var now = Date.now();
+    _ttnowItemCache.forEach(function (entry, key) {
+      if (now - entry.ts > _TTNOW_CACHE_TTL_MS) {
+        _ttnowItemCache.delete(key);
+      }
+    });
+  }
+
   function cacheRecordList(value: unknown): void {
     const entries = asUnknownArray(value);
     if (!entries) return;
@@ -758,6 +768,11 @@
         }
       }
 
+      function fallbackActiveVideo(): HTMLVideoElement | null {
+        if (activeVideo && activeVideo.isConnected) return activeVideo;
+        return document.querySelector<HTMLVideoElement>('video');
+      }
+
       window.__tiktoklyteActiveVideo = function () {
         if (activeVideo && activeVideo.isConnected) return activeVideo;
         var playing = Array.from(document.querySelectorAll('video')).find(function (v) { return !v.paused; });
@@ -790,6 +805,65 @@
         }
       };
 
+      function releaseVideoDecoderBuffer(video: HTMLVideoElement, preserveForRestore: boolean): void {
+        try {
+          if (!video.paused) video.pause();
+        } catch (_) {}
+        video.preload = 'none';
+        if (!preserveForRestore) {
+          observer.unobserve(video);
+          mountGuardReleaseTree(video);
+          delete video.dataset.ttnowPrunedSrc;
+          delete video.dataset.ttnowPrunedTime;
+          try {
+            if (video.srcObject) video.srcObject = null;
+            var hasChildSource = Boolean(video.querySelector('source'));
+            if (hasChildSource) {
+              video.querySelectorAll('source').forEach(function (srcEl) {
+                srcEl.removeAttribute('src');
+              });
+            }
+            if (video.hasAttribute('src') || hasChildSource || video.currentSrc) {
+              video.removeAttribute('src');
+              video.load();
+            }
+          } catch (_) {}
+          return;
+        }
+        // Only prune direct HTTP/HTTPS sources on offscreen/hidden connected videos;
+        // never detach TikTok's active MSE `blob:` streams.
+        var rawSrc = video.getAttribute('src') || '';
+        if (rawSrc && /^https?:\/\//i.test(rawSrc) && !video.dataset.ttnowPrunedSrc) {
+          video.dataset.ttnowPrunedSrc = rawSrc;
+          if (video.currentTime > 0 && Number.isFinite(video.currentTime)) {
+            video.dataset.ttnowPrunedTime = String(video.currentTime);
+          }
+          try {
+            video.removeAttribute('src');
+            video.load();
+          } catch (_) {}
+        }
+      }
+
+      function restorePrunedVideoSource(video: HTMLVideoElement): void {
+        if (video.preload === 'none') video.preload = 'auto';
+        var prunedSrc = video.dataset.ttnowPrunedSrc;
+        if (!prunedSrc) return;
+        delete video.dataset.ttnowPrunedSrc;
+        var savedTime = Number(video.dataset.ttnowPrunedTime || '0');
+        delete video.dataset.ttnowPrunedTime;
+        video.src = prunedSrc;
+        if (Number.isFinite(savedTime) && savedTime > 0.25) {
+          video.addEventListener('loadedmetadata', function () {
+            try {
+              if (Number.isFinite(video.duration) && savedTime < video.duration) {
+                video.currentTime = savedTime;
+              }
+            } catch (_) {}
+          }, { once: true });
+        }
+      }
+
       var observer = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
           if (!(entry.target instanceof HTMLVideoElement)) return;
@@ -798,6 +872,7 @@
             if (activeVideo && activeVideo !== vid) {
               activeVideo.pause();
             }
+            restorePrunedVideoSource(vid);
             vid.play().catch(function () {});
             activeVideo = vid;
             _intendedPlaying = true;
@@ -838,12 +913,22 @@
       }
 
       // TikTok virtualizes and recycles feed videos. Re-scan page nodes so
-      // each media element receives its handlers only once.
+      // each media element receives its handlers only once and prune distant
+      // paused buffers to keep GPU/decoder memory low.
       function scanVideoElements() {
         if (!isTikTokPage || window.__tiktoklyte_is_dm()) return;
         var videos = document.querySelectorAll('video');
+        var shouldPruneOffscreen = !document.hidden && videos.length > 3;
+        var viewportH = window.innerHeight || 800;
         for (var i = 0; i < videos.length; i++) {
-          setupVideoListeners(videos[i]);
+          var vid = videos[i];
+          setupVideoListeners(vid);
+          if (shouldPruneOffscreen && vid !== activeVideo && vid.paused && !vid.dataset.ttnowPrunedSrc) {
+            var rect = vid.getBoundingClientRect();
+            if (rect.bottom < -viewportH * 2.5 || rect.top > viewportH * 3.5) {
+              releaseVideoDecoderBuffer(vid, true);
+            }
+          }
         }
       }
 
@@ -1534,8 +1619,7 @@
           ? [node]
           : Array.from(node.querySelectorAll<HTMLVideoElement>('video'));
         videos.forEach(function (video) {
-          observer.unobserve(video);
-          mountGuardReleaseTree(video);
+          releaseVideoDecoderBuffer(video, false);
           if (activeVideo === video) {
             activeVideo = null;
             _intendedPlaying = false;
@@ -1560,7 +1644,7 @@
               setupVideoListeners(node);
               needsScan = true;
             } else {
-              if (node.querySelector('video, img')) needsScan = true;
+              if (!needsScan && node.querySelector('video, img')) needsScan = true;
               if (checkAuthToastNodes(node)) {
                 var handle = getTikTokUserHandle();
                 var nextTitle = handle ? ('tiktoklyte:' + handle) : 'tiktoklyte_LOGGED_IN';
@@ -1579,8 +1663,13 @@
         if (_scanTimer !== null) window.clearTimeout(_scanTimer);
         if (_pollTimer !== null) window.clearTimeout(_pollTimer);
         if (window._toastTimeout) window.clearTimeout(window._toastTimeout);
+        for (var ti = 0; ti < _themeTimers.length; ti++) {
+          window.clearTimeout(_themeTimers[ti]);
+        }
+        _themeTimers = [];
         document.querySelectorAll<HTMLVideoElement>('video').forEach(mountGuardReleaseTree);
         _playingAudios = [];
+        _scrollContainerCache = { el: null, at: 0 };
         activeVideo = null;
       }, { once: true });
 
@@ -1599,7 +1688,9 @@
 
       // ── 5b. Pause-on-Minimize & Resume-on-Restore ────────────────────────
       window.__onWindowHidden = function () {
-        var v = activeVideo || document.querySelector('video');
+        _scrollContainerCache = { el: null, at: 0 };
+        pruneExpiredTikTokItemCache();
+        var v = fallbackActiveVideo();
         var wasPlaying = !!(v && !v.paused);
         _playingAudios = Array.from(document.querySelectorAll('audio')).filter(function (a) { return !a.paused; });
         _resumeOnVisible = _intendedPlaying || wasPlaying || _playingAudios.length > 0;
@@ -1618,12 +1709,26 @@
           _mutedByHide = !v.muted;
           if (!v.muted) v.muted = true;
         }
+        // Flush decoder/network readahead buffers on offscreen videos and set
+        // preload='none' everywhere so delayed WebView2 suspension drops RAM/VRAM.
+        var vh = window.innerHeight || 800;
+        document.querySelectorAll<HTMLVideoElement>('video').forEach(function (vid) {
+          if (vid !== v) {
+            var rect = vid.getBoundingClientRect();
+            if (rect.bottom < 0 || rect.top > vh) {
+              releaseVideoDecoderBuffer(vid, true);
+              return;
+            }
+          }
+          vid.preload = 'none';
+        });
       };
 
       window.__resumeIfNeeded = function () {
+        var v = fallbackActiveVideo();
+        if (v) restorePrunedVideoSource(v);
         if (!_resumeOnVisible) return;
         _resumeOnVisible = false;
-        var v = activeVideo || document.querySelector<HTMLVideoElement>('video');
         if (v) {
           if (_mutedByHide) {
             _programmaticAudio = true;
@@ -1646,7 +1751,7 @@
       };
 
       window.__tiktoklytePauseReport = function () {
-        var v = activeVideo || document.querySelector('video');
+        var v = fallbackActiveVideo();
         var media = document.querySelectorAll('video, audio').length;
         return JSON.stringify({
           media: media,
@@ -1674,6 +1779,7 @@
 
       // ── Theme Background Sync (TTNOWBG:r,g,b) ────────────────────────────
       var _lastThemeBgKey: string | null = null;
+      var _themeTimers: number[] = [];
       function reportThemeBackground(force: boolean): void {
         try {
           if (!isTikTokPage) return;
@@ -1693,7 +1799,7 @@
         } catch (_) {}
       }
       [400, 1500, 4000].forEach(function (ms) {
-        window.setTimeout(function () { reportThemeBackground(false); }, ms);
+        _themeTimers.push(window.setTimeout(function () { reportThemeBackground(false); }, ms));
       });
 
       // ── Playback Helpers ─────────────────────────────────────────────────
@@ -1708,12 +1814,13 @@
           showToast('Điều khiển phát không khả dụng trong mục Tin nhắn');
           return false;
         }
-        var v = activeVideo || document.querySelector('video');
+        var v = fallbackActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để phát hoặc tạm dừng');
           return false;
         }
         if (v.paused) {
+          restorePrunedVideoSource(v);
           var p = v.play();
           if (p && p.catch) {
             p.catch(function () { showToast('TikTok không cho phép phát video này'); });
@@ -1731,7 +1838,7 @@
           showToast('Điều khiển âm thanh không khả dụng trong mục Tin nhắn');
           return false;
         }
-        var v = activeVideo || document.querySelector('video');
+        var v = fallbackActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để bật hoặc tắt tiếng');
           return false;
@@ -1748,7 +1855,7 @@
           showToast('Không thể tua video trong mục Tin nhắn');
           return false;
         }
-        var v = activeVideo || document.querySelector('video');
+        var v = fallbackActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để tua');
           return false;
@@ -1768,7 +1875,7 @@
       };
 
       window.togglePip = function () {
-        var v = activeVideo || document.querySelector('video');
+        var v = fallbackActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để bật hình trong hình');
           return false;
@@ -1826,7 +1933,7 @@
       }
 
       window.captureFrame = function () {
-        const v = activeVideo || document.querySelector<HTMLVideoElement>('video');
+        const v = fallbackActiveVideo();
         if (!v || !v.videoWidth || !v.videoHeight) {
           showToast('Không có khung hình video khả dụng');
           return;
@@ -2019,10 +2126,11 @@
           if (curRoute !== _lastRoute) {
             _lastRoute = curRoute;
             scheduleStageScan(100);
-          } else if (!document.hidden) {
-            scanVideoElements();
           }
-          maybeStartupUnmute(activeVideo || document.querySelector('video'));
+          var startupVideo = (activeVideo && activeVideo.isConnected)
+            ? activeVideo
+            : (Date.now() <= _startupGraceUntil ? document.querySelector<HTMLVideoElement>('video') : null);
+          maybeStartupUnmute(startupVideo);
         } catch (_) {
         } finally {
           _pollRunning = false;

@@ -42,11 +42,17 @@ const INIT_JS: &str = include_str!("../../frontend/tiktok-tools.js");
 
 /// WebView2 browser arguments for the main and auxiliary windows.
 const DEFAULT_WEBVIEW_BROWSER_ARGS: &str = "\
---enable-features=msTranslate \
---disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,Translate \
 --disable-direct-composition-video-overlays \
 --no-first-run \
---autoplay-policy=no-user-gesture-required";
+--autoplay-policy=no-user-gesture-required \
+--disable-background-networking \
+--disable-component-update \
+--disable-domain-reliability \
+--disable-sync \
+--disable-default-apps \
+--metrics-recording-only \
+--no-pings";
 
 static NEXT_WINDOW_SEQ: AtomicUsize = AtomicUsize::new(1);
 #[cfg(windows)]
@@ -132,7 +138,19 @@ pub(crate) fn active_tiktok_window(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 pub(crate) fn is_window_hidden_in_tray(window: &WebviewWindow) -> bool {
-    !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false)
+    is_window_hidden_state(window.is_minimized().ok(), window.is_visible().ok())
+}
+
+fn show_and_focus_window(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+pub(crate) fn hide_tiktok_window(window: &WebviewWindow) {
+    let _ = window.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
+    let _ = window.hide();
+    wake_watchdog();
 }
 
 pub(crate) fn reveal_window(window: &WebviewWindow) {
@@ -453,15 +471,24 @@ fn set_page_sleep(w: &WebviewWindow, sleeping: bool) {
 
 #[cfg(not(target_os = "linux"))]
 fn pause_media_for_hidden(w: &WebviewWindow) {
+    #[cfg(windows)]
     let w_sleep = w.clone();
     let _ = w.eval_with_callback(PAUSE_JS, move |_report| {
         diag!("[TikTok-Lyte] Watchdog pause report: {}", _report);
         #[cfg(windows)]
-        if is_window_hidden_state(w_sleep.is_minimized().ok(), w_sleep.is_visible().ok()) {
-            set_page_sleep(&w_sleep, true);
-        }
-        #[cfg(not(windows))]
-        let _ = &w_sleep;
+        std::thread::spawn(move || {
+            // Let JS finish releasing detached/offscreen media buffers before suspending.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if is_window_hidden_in_tray(&w_sleep) {
+                set_page_sleep(&w_sleep, true);
+                let all_hidden = tiktok_app_windows(w_sleep.app_handle())
+                    .iter()
+                    .all(is_window_hidden_in_tray);
+                if all_hidden {
+                    webview_sleep::trim_process_tree_working_set();
+                }
+            }
+        });
     });
     #[cfg(debug_assertions)]
     if !PAUSE_RECHECK_IN_FLIGHT.swap(true, Ordering::Relaxed) {
@@ -478,7 +505,7 @@ fn pause_media_for_hidden(w: &WebviewWindow) {
     {
         let all_hidden = tiktok_app_windows(w.app_handle())
             .iter()
-            .all(|win| is_window_hidden_state(win.is_minimized().ok(), win.is_visible().ok()));
+            .all(is_window_hidden_in_tray);
         if all_hidden && audio::sync(audio::Mode::Hidden) {
             diag!("[TikTok-Lyte] Watchdog: audio sessions muted");
         }
@@ -500,22 +527,34 @@ fn resume_media_for_visible(w: &WebviewWindow) {
     }
 }
 
+fn parse_hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn parse_rgb_triplet(inner: &str) -> Option<Color> {
+    let mut parts = inner.split(',').map(|s| s.trim().parse::<u8>().ok());
+    Some(Color(parts.next()??, parts.next()??, parts.next()??, 255))
+}
+
 fn parse_css_color_to_native(value: &str) -> Option<Color> {
-    let v = value.trim().to_lowercase();
-    if v.is_empty() || v == "transparent" {
+    let v = value.trim();
+    if v.is_empty() || v.eq_ignore_ascii_case("transparent") {
         return None;
     }
     if let Some(hex) = v.strip_prefix('#') {
-        if !hex.is_ascii() {
-            return None;
-        }
-        return match hex.len() {
-            3 => Some(Color(
-                u8::from_str_radix(&hex[0..1].repeat(2), 16).ok()?,
-                u8::from_str_radix(&hex[1..2].repeat(2), 16).ok()?,
-                u8::from_str_radix(&hex[2..3].repeat(2), 16).ok()?,
-                255,
-            )),
+        let bytes = hex.as_bytes();
+        return match bytes.len() {
+            3 => {
+                let r = parse_hex_nibble(bytes[0])?;
+                let g = parse_hex_nibble(bytes[1])?;
+                let b = parse_hex_nibble(bytes[2])?;
+                Some(Color((r << 4) | r, (g << 4) | g, (b << 4) | b, 255))
+            }
             6 => Some(Color(
                 u8::from_str_radix(&hex[0..2], 16).ok()?,
                 u8::from_str_radix(&hex[2..4], 16).ok()?,
@@ -525,23 +564,18 @@ fn parse_css_color_to_native(value: &str) -> Option<Color> {
             _ => None,
         };
     }
-    if v.starts_with("rgb") {
+    if v.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("rgb")) {
         if let (Some(open), Some(close)) = (v.find('('), v.rfind(')')) {
             if open < close {
-                let nums: Vec<u8> = v[open + 1..close]
-                    .split(',')
-                    .filter_map(|s| s.trim().parse::<u8>().ok())
-                    .collect();
-                if nums.len() >= 3 {
-                    return Some(Color(nums[0], nums[1], nums[2], 255));
-                }
+                return parse_rgb_triplet(&v[open + 1..close]);
             }
         }
     }
-    if !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ',') {
-        let parts: Vec<u8> = v.split(',').filter_map(|s| s.parse::<u8>().ok()).collect();
-        if parts.len() == 3 {
-            return Some(Color(parts[0], parts[1], parts[2], 255));
+    if v.bytes().all(|b| b.is_ascii_digit() || b == b',') {
+        let mut parts = v.split(',').map(|s| s.parse::<u8>().ok());
+        let color = Color(parts.next()??, parts.next()??, parts.next()??, 255);
+        if parts.next().is_none() {
+            return Some(color);
         }
     }
     None
@@ -1205,8 +1239,7 @@ pub(crate) fn open_downloader_window_internal(
                 DOWNLOADER_MIN_HEIGHT,
             );
         }
-        let _ = window.show();
-        let _ = window.set_focus();
+        show_and_focus_window(&window);
         let _ = window.eval(
             "if (window.__tiktoklyteLoadDownloaderContext) \
              window.__tiktoklyteLoadDownloaderContext();",
@@ -1270,6 +1303,12 @@ fn submit_downloader_probe(
     state.resolve_probe(&request_id, payload_json)
 }
 
+fn source_window_label(app: &AppHandle) -> String {
+    active_tiktok_window(app)
+        .map(|w| w.label().to_string())
+        .unwrap_or_else(|| MAIN_WINDOW_LABEL.to_string())
+}
+
 #[tauri::command]
 async fn inspect_tiktok_post(
     app: AppHandle,
@@ -1277,9 +1316,7 @@ async fn inspect_tiktok_post(
     url: String,
     seed_payload_json: Option<String>,
 ) -> Result<downloader::InspectedPost, String> {
-    let source_label = active_tiktok_window(&app)
-        .map(|w| w.label().to_string())
-        .unwrap_or_else(|| MAIN_WINDOW_LABEL.to_string());
+    let source_label = source_window_label(&app);
     let mut post = downloader::inspect_tiktok_post_http(
         &app,
         &probe_state,
@@ -1315,9 +1352,7 @@ async fn download_post_selection(
     custom_caption: Option<String>,
     user_agent: Option<String>,
 ) -> Result<downloader::DownloadOutcome, String> {
-    let source_label = active_tiktok_window(&app)
-        .map(|w| w.label().to_string())
-        .unwrap_or_else(|| MAIN_WINDOW_LABEL.to_string());
+    let source_label = source_window_label(&app);
     let cookie_header = downloader::tiktok_auth_cookies(&app, &source_label);
     let post_url = post.post_url.clone();
     let first_attempt = downloader::download_post_selection(
@@ -1392,9 +1427,7 @@ fn settings_set(
 
 pub(crate) fn open_settings_window(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+        show_and_focus_window(&window);
         let _ = window.eval("window.location.reload();");
         return Ok(());
     }
@@ -1509,15 +1542,15 @@ pub fn run() {
                     && close_to_tray_enabled(window.app_handle())
                 {
                     api.prevent_close();
-                    wake_watchdog();
                     if let Some(target) = window.get_webview_window(window.label()) {
-                        let _ =
-                            target.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
-                        let _ = target.hide();
+                        hide_tiktok_window(&target);
+                    } else {
+                        wake_watchdog();
                     }
                 }
             }
             tauri::WindowEvent::Destroyed => {
+                geometry::untrack_fitted_window(window.label());
                 #[cfg(windows)]
                 {
                     let mut set = SLEEPING_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());

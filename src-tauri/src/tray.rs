@@ -78,16 +78,9 @@ fn toggle_all_windows(app: &AppHandle) {
         crate::show_all_windows(app);
     } else {
         for window in &windows {
-            hide_window(window);
+            crate::hide_tiktok_window(window);
         }
     }
-}
-
-/// Hide-to-tray with pause-first ordering.
-fn hide_window(window: &WebviewWindow) {
-    let _ = window.eval("if (window.__onWindowHidden) window.__onWindowHidden();");
-    let _ = window.hide();
-    crate::wake_watchdog();
 }
 
 fn with_restored_main(app: &AppHandle, action: impl FnOnce(&WebviewWindow)) {

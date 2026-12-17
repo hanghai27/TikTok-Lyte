@@ -38,16 +38,42 @@ function fixPictureSources(root: ParentNode = document): void {
 
 let pictureFixTimer: number | undefined;
 let pictureObserver: MutationObserver | null = null;
-function schedulePictureFix(): void {
-  if (pictureFixTimer !== undefined) return;
-  pictureFixTimer = window.setTimeout(() => {
-    pictureFixTimer = undefined;
-    try {
+const pendingPictureRoots = new Set<Element>();
+
+function flushPictureFixes(): void {
+  pictureFixTimer = undefined;
+  if (pendingPictureRoots.size === 0) return;
+  try {
+    if (pendingPictureRoots.size > 60) {
+      pendingPictureRoots.clear();
       fixPictureSources();
-    } catch {
-      // cosmetic only
+      return;
     }
-  }, 400);
+    const roots = Array.from(pendingPictureRoots);
+    pendingPictureRoots.clear();
+    for (let i = 0; i < roots.length; i++) {
+      if (roots[i].isConnected) fixPictureSources(roots[i]);
+    }
+  } catch {
+    pendingPictureRoots.clear();
+    // cosmetic only
+  }
+}
+
+function schedulePictureFix(mutations: MutationRecord[]): void {
+  let hasElements = false;
+  for (let i = 0; i < mutations.length; i++) {
+    const added = mutations[i].addedNodes;
+    for (let j = 0; j < added.length; j++) {
+      const node = added[j];
+      if (node instanceof Element) {
+        pendingPictureRoots.add(node);
+        hasElements = true;
+      }
+    }
+  }
+  if (!hasElements || pictureFixTimer !== undefined) return;
+  pictureFixTimer = window.setTimeout(flushPictureFixes, 400);
 }
 
 function installPictureSourceFix(): void {
@@ -55,25 +81,13 @@ function installPictureSourceFix(): void {
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => fixPictureSources(), { once: true });
   }
-  // TikTok mutates the feed constantly — batch fixes instead of per-mutation.
+  // TikTok mutates the feed constantly — scope fixes to newly added subtrees.
   const root = document.documentElement || document;
   pictureObserver = new MutationObserver(schedulePictureFix);
   pictureObserver.observe(root, {
     childList: true,
     subtree: true,
   });
-  window.addEventListener(
-    "beforeunload",
-    () => {
-      pictureObserver?.disconnect();
-      pictureObserver = null;
-      if (pictureFixTimer !== undefined) {
-        window.clearTimeout(pictureFixTimer);
-        pictureFixTimer = undefined;
-      }
-    },
-    { once: true }
-  );
 }
 
 if (!window.__tiktoklyteInjectEntryInstalled) {
@@ -97,16 +111,28 @@ if (!window.__tiktoklyteInjectEntryInstalled) {
   }
 
   // Ctrl/Cmd+Shift+D opens the native downloader.
-  document.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.repeat || event.altKey || isEditableTarget(event.target)) return;
-      const mod = isMac() ? event.metaKey : event.ctrlKey;
-      if (!mod || !event.shiftKey || event.key.toLowerCase() !== "d") return;
+  const onDownloadShortcut = (event: KeyboardEvent): void => {
+    if (event.repeat || event.altKey || isEditableTarget(event.target)) return;
+    const mod = isMac() ? event.metaKey : event.ctrlKey;
+    if (!mod || !event.shiftKey || event.key.toLowerCase() !== "d") return;
 
-      event.preventDefault();
-      void activateDownload();
+    event.preventDefault();
+    void activateDownload();
+  };
+  document.addEventListener("keydown", onDownloadShortcut, true);
+
+  window.addEventListener(
+    "beforeunload",
+    () => {
+      document.removeEventListener("keydown", onDownloadShortcut, true);
+      pictureObserver?.disconnect();
+      pictureObserver = null;
+      pendingPictureRoots.clear();
+      if (pictureFixTimer !== undefined) {
+        window.clearTimeout(pictureFixTimer);
+        pictureFixTimer = undefined;
+      }
     },
-    true
+    { once: true }
   );
 }

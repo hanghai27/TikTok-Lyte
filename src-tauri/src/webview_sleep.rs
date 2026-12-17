@@ -57,3 +57,29 @@ pub fn set_sleeping(webview: &PlatformWebview, sleeping: bool) {
         }
     }
 }
+
+/// Trim physical working-set pages across the host app and descendant
+/// `msedgewebview2.exe` processes once windows are suspended in the tray.
+pub fn trim_process_tree_working_set() {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    };
+
+    for pid in crate::audio::app_process_tree_pids() {
+        if pid == 0 {
+            continue;
+        }
+        unsafe {
+            if let Ok(handle) = OpenProcess(
+                PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            ) {
+                let _ = EmptyWorkingSet(handle);
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+}

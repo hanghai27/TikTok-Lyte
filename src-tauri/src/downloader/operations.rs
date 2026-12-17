@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 
 type BundleItemResult = (usize, Result<(PathBuf, Option<String>), String>);
 
@@ -61,12 +62,10 @@ fn emit_bundle_progress(
     completed: usize,
     total: usize,
 ) {
-    let Some(label) = downloader_window_label else {
-        return;
-    };
-    if let Some(dl_win) = app.get_webview_window(label) {
-        let _ = dl_win.emit(
-            "downloader-progress",
+    if let Some(label) = downloader_window_label {
+        emit_downloader_json(
+            app,
+            label,
             serde_json::json!({ "completed": completed, "total": total }),
         );
     }
@@ -395,19 +394,24 @@ async fn download_bundle_mode(
     let mut indexed_results: Vec<BundleItemResult> = Vec::with_capacity(item_count);
     let mut join_set = tokio::task::JoinSet::new();
     let mut completed_items = 0usize;
+    let shared_ffmpeg: Arc<Option<PathBuf>> = Arc::new(ffmpeg_path);
+    let shared_referer: Arc<str> = Arc::from(referer);
+    let shared_ua: Arc<str> = Arc::from(ua);
+    let shared_cookie: Option<Arc<str>> = cookie_header.map(Arc::from);
+    let has_ffmpeg = shared_ffmpeg.is_some();
 
     for (idx, item) in post.items.iter().enumerate() {
         let chosen = if idx == item_index {
-            pick_item_format_with_ffmpeg(item, format_id, ffmpeg_path.is_some())
+            pick_item_format_with_ffmpeg(item, format_id, has_ffmpeg)
         } else {
-            pick_item_format_with_ffmpeg(item, None, ffmpeg_path.is_some())
+            pick_item_format_with_ffmpeg(item, None, has_ffmpeg)
         };
         let Some(fmt) = chosen else {
             completed_items += 1;
             emit_bundle_progress(app, downloader_window_label, completed_items, item_count);
             continue;
         };
-        if fmt.requires_mux && ffmpeg_path.is_none() {
+        if fmt.requires_mux && !has_ffmpeg {
             indexed_results.push((
                 idx,
                 Err(
@@ -428,18 +432,18 @@ async fn download_bundle_mode(
         let primary = MediaCandidate {
             url: fmt.video_url.clone(),
             requires_mux: fmt.requires_mux,
-            audio_url: resolve_fallback_audio_url(fmt, post, ffmpeg_path.is_some()),
+            audio_url: resolve_fallback_audio_url(fmt, post, has_ffmpeg),
         };
         let fallback_candidates = collect_item_fallback_candidates(
             item,
             fmt,
-            ffmpeg_path.is_some(),
+            has_ffmpeg,
             post.music_url.as_deref(),
         );
-        let ffmpeg_clone = ffmpeg_path.clone();
-        let ref_clone = referer.to_string();
-        let ua_clone = ua.to_string();
-        let cookie_clone = cookie_header.map(str::to_string);
+        let ffmpeg_ref = Arc::clone(&shared_ffmpeg);
+        let ref_ref = Arc::clone(&shared_referer);
+        let ua_ref = Arc::clone(&shared_ua);
+        let cookie_ref = shared_cookie.as_ref().map(Arc::clone);
 
         while join_set.len() >= 6 {
             if let Some(joined) = join_set.join_next().await {
@@ -454,11 +458,11 @@ async fn download_bundle_mode(
                 &primary,
                 &fallback_candidates,
                 &effective_kind,
-                &ref_clone,
-                &ua_clone,
-                cookie_clone.as_deref(),
+                &ref_ref,
+                &ua_ref,
+                cookie_ref.as_deref(),
                 &target_path,
-                ffmpeg_clone.as_deref(),
+                ffmpeg_ref.as_deref(),
             );
             (idx, res)
         });
