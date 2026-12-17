@@ -309,11 +309,132 @@ pub(super) fn probe_media_streams_ffmpeg(
     })
 }
 
-/// Build FFmpeg arguments that fast-copy H.264+AAC or transcode non-H.264/non-AAC to H.264+AAC MP4.
-pub(super) fn build_finalize_mp4_args(
+/// Target H.264 video encoding strategy for MP4 finalization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum VideoEncodeMode {
+    Copy,
+    #[cfg(target_os = "windows")]
+    MediaFoundation,
+    #[cfg(target_os = "macos")]
+    VideoToolbox,
+    Libx264,
+}
+
+impl VideoEncodeMode {
+    fn operation_name(self) -> &'static str {
+        match self {
+            Self::Copy => "MP4 faststart remux",
+            #[cfg(target_os = "windows")]
+            Self::MediaFoundation => "H.264 MediaFoundation transcode",
+            #[cfg(target_os = "macos")]
+            Self::VideoToolbox => "H.264 VideoToolbox transcode",
+            Self::Libx264 => "H.264 libx264 transcode",
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn supports_libx264_fallback(self) -> bool {
+        matches!(self, Self::MediaFoundation)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn supports_libx264_fallback(self) -> bool {
+        matches!(self, Self::VideoToolbox)
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+static PREFERRED_H264_ENCODER_FAILED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+pub(super) fn preferred_transcode_mode_with_latch(preferred_failed: bool) -> VideoEncodeMode {
+    #[cfg(target_os = "windows")]
+    {
+        if preferred_failed {
+            VideoEncodeMode::Libx264
+        } else {
+            VideoEncodeMode::MediaFoundation
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if preferred_failed {
+            VideoEncodeMode::Libx264
+        } else {
+            VideoEncodeMode::VideoToolbox
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = preferred_failed;
+        VideoEncodeMode::Libx264
+    }
+}
+
+fn preferred_transcode_mode() -> VideoEncodeMode {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let failed = PREFERRED_H264_ENCODER_FAILED.get().copied().unwrap_or(false);
+        preferred_transcode_mode_with_latch(failed)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        preferred_transcode_mode_with_latch(false)
+    }
+}
+
+fn push_video_encode_args(args: &mut Vec<std::ffi::OsString>, mode: VideoEncodeMode) {
+    match mode {
+        VideoEncodeMode::Copy => {
+            args.extend(["-c:v".into(), "copy".into()]);
+        }
+        #[cfg(target_os = "windows")]
+        VideoEncodeMode::MediaFoundation => {
+            args.extend([
+                "-c:v".into(),
+                "h264_mf".into(),
+                "-rate_control".into(),
+                "vbr".into(),
+                "-b:v".into(),
+                "6000k".into(),
+                "-maxrate".into(),
+                "9000k".into(),
+                "-bufsize".into(),
+                "12000k".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
+        }
+        #[cfg(target_os = "macos")]
+        VideoEncodeMode::VideoToolbox => {
+            args.extend([
+                "-c:v".into(),
+                "h264_videotoolbox".into(),
+                "-b:v".into(),
+                "6000k".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
+        }
+        VideoEncodeMode::Libx264 => {
+            args.extend([
+                "-c:v".into(),
+                "libx264".into(),
+                "-preset".into(),
+                "veryfast".into(),
+                "-crf".into(),
+                "20".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
+        }
+    }
+}
+
+/// Build FFmpeg arguments for an explicit `VideoEncodeMode` (`copy`, hardware H.264, or `libx264`).
+pub(super) fn build_finalize_mp4_args_for_mode(
     input_mp4: &Path,
     optional_audio: Option<&Path>,
-    video_is_h264: bool,
+    mode: VideoEncodeMode,
     has_audio: bool,
     audio_is_aac: bool,
 ) -> Vec<std::ffi::OsString> {
@@ -338,19 +459,7 @@ pub(super) fn build_finalize_mp4_args(
         }
     }
 
-    if video_is_h264 {
-        args.push("-c:v".into());
-        args.push("copy".into());
-    } else {
-        args.push("-c:v".into());
-        args.push("libx264".into());
-        args.push("-crf".into());
-        args.push("18".into());
-        args.push("-preset".into());
-        args.push("veryfast".into());
-        args.push("-pix_fmt".into());
-        args.push("yuv420p".into());
-    }
+    push_video_encode_args(&mut args, mode);
 
     if has_audio || optional_audio.is_some() {
         if audio_is_aac {
@@ -369,7 +478,24 @@ pub(super) fn build_finalize_mp4_args(
     args
 }
 
-/// Remux H.264 instantly (`-c:v copy`) or transcode HEVC/AV1/VP9 to H.264 (`libx264`) + AAC MP4.
+/// Build FFmpeg arguments using `-c:v copy` for H.264 or the current platform's H.264 encoder.
+pub(super) fn build_finalize_mp4_args(
+    input_mp4: &Path,
+    optional_audio: Option<&Path>,
+    video_is_h264: bool,
+    has_audio: bool,
+    audio_is_aac: bool,
+) -> Vec<std::ffi::OsString> {
+    let mode = if video_is_h264 {
+        VideoEncodeMode::Copy
+    } else {
+        preferred_transcode_mode()
+    };
+    build_finalize_mp4_args_for_mode(input_mp4, optional_audio, mode, has_audio, audio_is_aac)
+}
+
+/// Remux H.264 instantly (`-c:v copy`) or transcode HEVC/AV1/VP9 to H.264 + AAC MP4,
+/// trying platform-preferred hardware encoding first and falling back cleanly to `libx264`.
 pub(super) fn finalize_mp4_ffmpeg(
     ffmpeg: &Path,
     input_mp4: &Path,
@@ -387,19 +513,54 @@ pub(super) fn finalize_mp4_ffmpeg(
     } else {
         (video_probe.has_audio(), video_probe.is_aac_audio())
     };
-    let args = build_finalize_mp4_args(
-        input_mp4,
-        optional_audio,
-        video_is_h264,
-        has_audio,
-        audio_is_aac,
-    );
-    let operation = if video_is_h264 {
-        "MP4 faststart remux"
+    let mode = if video_is_h264 {
+        VideoEncodeMode::Copy
     } else {
-        "H.264 compatibility transcode"
+        preferred_transcode_mode()
     };
-    run_ffmpeg_atomic(ffmpeg, &args, output_mp4, "compat", "mp4", operation)
+    let args =
+        build_finalize_mp4_args_for_mode(input_mp4, optional_audio, mode, has_audio, audio_is_aac);
+    let primary_res = run_ffmpeg_atomic(
+        ffmpeg,
+        &args,
+        output_mp4,
+        "compat",
+        "mp4",
+        mode.operation_name(),
+    );
+
+    let Err(primary_err) = primary_res else {
+        return Ok(());
+    };
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if mode.supports_libx264_fallback() {
+        let fallback_args = build_finalize_mp4_args_for_mode(
+            input_mp4,
+            optional_audio,
+            VideoEncodeMode::Libx264,
+            has_audio,
+            audio_is_aac,
+        );
+        return match run_ffmpeg_atomic(
+            ffmpeg,
+            &fallback_args,
+            output_mp4,
+            "compat",
+            "mp4",
+            VideoEncodeMode::Libx264.operation_name(),
+        ) {
+            Ok(()) => {
+                let _ = PREFERRED_H264_ENCODER_FAILED.set(true);
+                Ok(())
+            }
+            Err(fallback_err) => Err(format!(
+                "{primary_err} (fallback libx264 failed: {fallback_err})"
+            )),
+        };
+    }
+
+    Err(primary_err)
 }
 
 /// Copy the first audio stream into an M4A container without re-encoding.

@@ -933,7 +933,7 @@ Input #0, mov,mp4, from 'clip_2k.mp4':
 }
 
 #[test]
-fn builds_finalize_mp4_args_for_copy_and_libx264_transcode_modes() {
+fn builds_finalize_mp4_args_for_copy_and_adaptive_h264_transcode_modes() {
     let to_strs = |args: Vec<std::ffi::OsString>| -> Vec<String> {
         args.into_iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -963,10 +963,15 @@ fn builds_finalize_mp4_args_for_copy_and_libx264_transcode_modes() {
         ]
     );
 
-    let args = ffmpeg::build_finalize_mp4_args(video, None, false, true, true);
-    let hevc_aac_transcode = to_strs(args);
+    let libx264_aac_args = ffmpeg::build_finalize_mp4_args_for_mode(
+        video,
+        None,
+        ffmpeg::VideoEncodeMode::Libx264,
+        true,
+        true,
+    );
     assert_eq!(
-        hevc_aac_transcode,
+        to_strs(libx264_aac_args),
         vec![
             "-i",
             "in.mp4",
@@ -976,10 +981,10 @@ fn builds_finalize_mp4_args_for_copy_and_libx264_transcode_modes() {
             "0:a:0",
             "-c:v",
             "libx264",
-            "-crf",
-            "18",
             "-preset",
             "veryfast",
+            "-crf",
+            "20",
             "-pix_fmt",
             "yuv420p",
             "-c:a",
@@ -989,10 +994,15 @@ fn builds_finalize_mp4_args_for_copy_and_libx264_transcode_modes() {
         ]
     );
 
-    let args = ffmpeg::build_finalize_mp4_args(video, Some(audio), false, true, false);
-    let av1_dash_opus_mux = to_strs(args);
+    let av1_dash_opus_args = ffmpeg::build_finalize_mp4_args_for_mode(
+        video,
+        Some(audio),
+        ffmpeg::VideoEncodeMode::Libx264,
+        true,
+        false,
+    );
     assert_eq!(
-        av1_dash_opus_mux,
+        to_strs(av1_dash_opus_args),
         vec![
             "-i",
             "in.mp4",
@@ -1004,10 +1014,10 @@ fn builds_finalize_mp4_args_for_copy_and_libx264_transcode_modes() {
             "1:a:0",
             "-c:v",
             "libx264",
-            "-crf",
-            "18",
             "-preset",
             "veryfast",
+            "-crf",
+            "20",
             "-pix_fmt",
             "yuv420p",
             "-c:a",
@@ -1019,8 +1029,100 @@ fn builds_finalize_mp4_args_for_copy_and_libx264_transcode_modes() {
         ]
     );
 
-    let args = ffmpeg::build_finalize_mp4_args(video, None, false, false, false);
-    let hevc_silent = to_strs(args);
+    #[cfg(target_os = "windows")]
+    {
+        assert_eq!(
+            ffmpeg::preferred_transcode_mode_with_latch(false),
+            ffmpeg::VideoEncodeMode::MediaFoundation
+        );
+        assert_eq!(
+            ffmpeg::preferred_transcode_mode_with_latch(true),
+            ffmpeg::VideoEncodeMode::Libx264
+        );
+        let mf_args = ffmpeg::build_finalize_mp4_args(video, None, false, true, true);
+        assert_eq!(
+            to_strs(mf_args),
+            vec![
+                "-i",
+                "in.mp4",
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-c:v",
+                "h264_mf",
+                "-rate_control",
+                "vbr",
+                "-b:v",
+                "6000k",
+                "-maxrate",
+                "9000k",
+                "-bufsize",
+                "12000k",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "copy",
+                "-movflags",
+                "+faststart",
+            ]
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(
+            ffmpeg::preferred_transcode_mode_with_latch(false),
+            ffmpeg::VideoEncodeMode::VideoToolbox
+        );
+        assert_eq!(
+            ffmpeg::preferred_transcode_mode_with_latch(true),
+            ffmpeg::VideoEncodeMode::Libx264
+        );
+        let vt_args = ffmpeg::build_finalize_mp4_args(video, None, false, true, true);
+        assert_eq!(
+            to_strs(vt_args),
+            vec![
+                "-i",
+                "in.mp4",
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-c:v",
+                "h264_videotoolbox",
+                "-b:v",
+                "6000k",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "copy",
+                "-movflags",
+                "+faststart",
+            ]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(
+            ffmpeg::preferred_transcode_mode_with_latch(false),
+            ffmpeg::VideoEncodeMode::Libx264
+        );
+        assert_eq!(
+            ffmpeg::preferred_transcode_mode_with_latch(true),
+            ffmpeg::VideoEncodeMode::Libx264
+        );
+    }
+
+    let silent_args = ffmpeg::build_finalize_mp4_args_for_mode(
+        video,
+        None,
+        ffmpeg::VideoEncodeMode::Libx264,
+        false,
+        false,
+    );
+    let hevc_silent = to_strs(silent_args);
     assert!(hevc_silent.contains(&"-an".to_string()));
     assert!(hevc_silent.contains(&"libx264".to_string()));
     assert!(hevc_silent.contains(&"+faststart".to_string()));
