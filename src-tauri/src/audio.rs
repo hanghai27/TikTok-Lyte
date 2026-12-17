@@ -106,6 +106,11 @@ fn persist_marker(guard: &mut Book, hold: bool) {
     guard.marker_on = hold;
 }
 
+fn sync_marker(guard: &mut Book) {
+    let hold = !guard.muted_by_us.is_empty();
+    persist_marker(guard, hold);
+}
+
 fn exe_icon_utf16() -> Option<&'static [u16]> {
     static ICON_W: OnceLock<Option<Vec<u16>>> = OnceLock::new();
     ICON_W
@@ -423,8 +428,7 @@ pub fn sync(mode: Mode) -> bool {
             Mode::Visible => guard.was_hidden = false,
             Mode::Release => {}
         }
-        let hold = !guard.muted_by_us.is_empty();
-        persist_marker(&mut guard, hold);
+        sync_marker(&mut guard);
     }
     changed
 }
@@ -449,8 +453,7 @@ pub fn ensure_foreground_audio_ready() -> bool {
     };
     if enumerated {
         guard.was_hidden = false;
-        let hold = !guard.muted_by_us.is_empty();
-        persist_marker(&mut guard, hold);
+        sync_marker(&mut guard);
     }
     unmuted_any
 }

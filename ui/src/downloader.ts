@@ -892,31 +892,34 @@
 
   captionInput.addEventListener("input", updateActionButtons);
 
-  copyStemBtn.addEventListener("click", async () => {
+  async function writeClipboard(text: string, onCopied: () => void): Promise<void> {
+    try {
+      await navigator.clipboard?.writeText?.(text);
+      onCopied();
+    } catch {
+      setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
+    }
+  }
+
+  copyStemBtn.addEventListener("click", () => {
     const stem = outputNamePreview.textContent?.trim();
     if (!stem) return;
-    try {
-      await navigator.clipboard?.writeText?.(stem);
+    void writeClipboard(stem, () => {
       copyStemBtn.textContent = "Đã sao chép";
       if (copyStemTimer !== null) window.clearTimeout(copyStemTimer);
       copyStemTimer = window.setTimeout(() => {
         copyStemTimer = null;
         copyStemBtn.textContent = "Sao chép";
       }, 1200);
-    } catch {
-      setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
-    }
+    });
   });
 
-  copyCaptionBtn.addEventListener("click", async () => {
+  copyCaptionBtn.addEventListener("click", () => {
     const text = captionInput.value;
     if (!text.trim()) return;
-    try {
-      await navigator.clipboard?.writeText?.(text);
+    void writeClipboard(text, () => {
       setStatus("Đã sao chép chú thích bài đăng vào bộ nhớ tạm.", "ok");
-    } catch {
-      setStatus("Không thể ghi vào bộ nhớ tạm.", "warn");
-    }
+    });
   });
 
   saveCaptionBtn.addEventListener("click", async () => {
@@ -979,15 +982,15 @@
         customCaption: captionInput.value,
         userAgent: navigator.userAgent
       });
+      let msg: string;
       if (mode === "bundle") {
         setProgress(downloadPost.items.length, downloadPost.items.length);
         const dest = result.subfolder ? `Downloads/TikTok-Lyte/${result.subfolder}` : "Downloads/TikTok-Lyte";
-        const msg = `Đã lưu ${result.savedPaths.length} tệp${result.captionPath ? " + caption.txt" : ""} tại ${dest}`;
-        setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
+        msg = `Đã lưu ${result.savedPaths.length} tệp${result.captionPath ? " + caption.txt" : ""} tại ${dest}`;
       } else {
-        const msg = `Đã lưu ${result.savedPaths[0] || "tệp"}`;
-        setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
+        msg = `Đã lưu ${result.savedPaths[0] || "tệp"}`;
       }
+      setStatus(result.warning ? `${msg}\nLưu ý: ${result.warning}` : msg, result.warning ? "warn" : "ok", true);
     } catch (error) {
       setStatus(getErrorMessage(error), "err");
     } finally {

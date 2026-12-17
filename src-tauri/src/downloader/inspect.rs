@@ -1,10 +1,5 @@
 use super::*;
 
-/// Normalize TikTok usernames consistently across page, seed, and oEmbed data.
-fn normalize_tiktok_username(value: &str) -> String {
-    value.trim_start_matches('@').to_string()
-}
-
 fn find_ascii_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
@@ -479,6 +474,23 @@ pub(super) fn sort_and_annotate_video_formats(formats: &mut Vec<MediaFormat>) {
     }
 }
 
+fn resolve_video_metrics(
+    w_addr: u32,
+    h_addr: u32,
+    base_w: u32,
+    base_h: u32,
+    bitrate: u64,
+) -> (u32, u32, u64) {
+    let w = if w_addr > 0 { w_addr } else { base_w };
+    let h = if h_addr > 0 { h_addr } else { base_h };
+    let bw = if bitrate > 0 {
+        bitrate
+    } else {
+        (w as u64) * (h as u64)
+    };
+    (w, h, bw)
+}
+
 fn collect_bitrate_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut Vec<MediaFormat>) {
     let Some(arr) = vid
         .get("bitrateInfo")
@@ -496,9 +508,8 @@ fn collect_bitrate_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut 
             continue;
         }
         let primary = urls.remove(0);
-        let w = if w_addr > 0 { w_addr } else { base_w };
-        let h = if h_addr > 0 { h_addr } else { base_h };
         let bitrate = json_u64(entry, &["Bitrate", "bit_rate"]);
+        let (w, h, bandwidth) = resolve_video_metrics(w_addr, h_addr, base_w, base_h, bitrate);
         let codecs = normalize_video_codec(raw_codec, is_bytevc1);
         push_unique_format(
             formats,
@@ -507,11 +518,7 @@ fn collect_bitrate_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut 
                 label: format_resolution_label(w, h, bitrate, &codecs, ""),
                 width: w,
                 height: h,
-                bandwidth: if bitrate > 0 {
-                    bitrate
-                } else {
-                    (w as u64) * (h as u64)
-                },
+                bandwidth,
                 codecs,
                 ext: "mp4".to_string(),
                 video_url: primary,
@@ -574,8 +581,7 @@ fn collect_addr_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut Vec
             continue;
         }
         let primary = urls.remove(0);
-        let w = if w_addr > 0 { w_addr } else { base_w };
-        let h = if h_addr > 0 { h_addr } else { base_h };
+        let (w, h, bandwidth) = resolve_video_metrics(w_addr, h_addr, base_w, base_h, bitrate);
         push_unique_format(
             formats,
             MediaFormat {
@@ -583,11 +589,7 @@ fn collect_addr_formats(vid: &Value, base_w: u32, base_h: u32, formats: &mut Vec
                 label: format_resolution_label(w, h, bitrate, "", ""),
                 width: w,
                 height: h,
-                bandwidth: if bitrate > 0 {
-                    bitrate
-                } else {
-                    (w as u64) * (h as u64)
-                },
+                bandwidth,
                 codecs: String::new(),
                 ext: "mp4".to_string(),
                 video_url: primary,
@@ -1203,6 +1205,18 @@ fn post_richness_score(post: &InspectedPost) -> (usize, usize, u64, usize) {
     (item_count, fmt_count, max_area, meta_score)
 }
 
+fn fill_if_empty(dst: &mut String, src: String) {
+    if dst.is_empty() {
+        *dst = src;
+    }
+}
+
+fn fill_if_none<T>(dst: &mut Option<T>, src: Option<T>) {
+    if dst.is_none() {
+        *dst = src;
+    }
+}
+
 /// Merge two inspected post representations, keeping the richest media items and filling any empty metadata.
 pub fn merge_inspected_post(primary: InspectedPost, secondary: InspectedPost) -> InspectedPost {
     let (mut rich, other) = if post_richness_score(&secondary) > post_richness_score(&primary) {
@@ -1210,30 +1224,14 @@ pub fn merge_inspected_post(primary: InspectedPost, secondary: InspectedPost) ->
     } else {
         (primary, secondary)
     };
-    if rich.video_id.is_empty() {
-        rich.video_id = other.video_id;
-    }
-    if rich.username.is_empty() {
-        rich.username = other.username;
-    }
-    if rich.display_name.is_empty() {
-        rich.display_name = other.display_name;
-    }
-    if rich.created_at.is_empty() {
-        rich.created_at = other.created_at;
-    }
-    if rich.caption.is_empty() {
-        rich.caption = other.caption;
-    }
-    if rich.music_title.is_none() {
-        rich.music_title = other.music_title;
-    }
-    if rich.music_author.is_none() {
-        rich.music_author = other.music_author;
-    }
-    if rich.music_url.is_none() {
-        rich.music_url = other.music_url;
-    }
+    fill_if_empty(&mut rich.video_id, other.video_id);
+    fill_if_empty(&mut rich.username, other.username);
+    fill_if_empty(&mut rich.display_name, other.display_name);
+    fill_if_empty(&mut rich.created_at, other.created_at);
+    fill_if_empty(&mut rich.caption, other.caption);
+    fill_if_none(&mut rich.music_title, other.music_title);
+    fill_if_none(&mut rich.music_author, other.music_author);
+    fill_if_none(&mut rich.music_url, other.music_url);
     if rich.post_url.is_empty() || rich.post_url == "https://www.tiktok.com/" {
         if !other.post_url.is_empty() {
             rich.post_url = other.post_url;

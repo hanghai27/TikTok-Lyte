@@ -199,13 +199,16 @@ fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
     );
 }
 
-pub(super) fn emit_processing_progress(message: &str) {
-    let sink = PROGRESS_SINK
+pub(super) fn current_progress_sink() -> Option<DownloadProgressSink> {
+    PROGRESS_SINK
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .map(|(_, sink)| sink.clone());
-    if let Some(sink) = sink {
+        .map(|(_, sink)| sink.clone())
+}
+
+pub(super) fn emit_processing_progress(message: &str) {
+    if let Some(sink) = current_progress_sink() {
         emit_downloader_json(
             &sink.app,
             &sink.window_label,

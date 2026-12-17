@@ -229,10 +229,14 @@ pub fn username_from_url(input: &str) -> Option<String> {
     None
 }
 
+pub(super) fn normalize_tiktok_username(value: &str) -> String {
+    value.trim().trim_start_matches('@').to_string()
+}
+
 pub fn canonical_post_url(username: &str, video_id: &str, is_photo: bool) -> String {
     let kind_seg = if is_photo { "photo" } else { "video" };
     if !video_id.trim().is_empty() {
-        let user = username.trim().trim_start_matches('@');
+        let user = normalize_tiktok_username(username);
         if !user.is_empty() {
             format!(
                 "https://www.tiktok.com/@{user}/{kind_seg}/{}",

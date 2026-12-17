@@ -109,6 +109,25 @@ async function savePatch(): Promise<void> {
   patch = {};
 }
 
+function checkActionButton(
+  label: string,
+  pendingText: string,
+  failPrefix: string,
+  command: "sync_check" | "update_check",
+  args?: Record<string, unknown>
+): HTMLButtonElement {
+  return actionButton(label, async () => {
+    showStatus(pendingText);
+    try {
+      await savePatch();
+      const r = await invoke<CheckResult>(command, args);
+      showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
+    } catch (e) {
+      showStatus(`${failPrefix}: ${formatError(e)}`, "error");
+    }
+  });
+}
+
 async function main(): Promise<void> {
   let settings: Settings;
   try {
@@ -162,16 +181,13 @@ async function main(): Promise<void> {
   form.append(field("Chu kỳ đồng bộ (phút)", interval, "Tối thiểu 5 phút"));
 
   form.append(
-    actionButton("Đồng bộ ngay", async () => {
-      showStatus("Đang lưu và đồng bộ...");
-      try {
-        await savePatch();
-        const r = await invoke<CheckResult>("sync_check", { manual: true });
-        showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
-      } catch (e) {
-        showStatus(`Đồng bộ thất bại: ${formatError(e)}`, "error");
-      }
-    })
+    checkActionButton(
+      "Đồng bộ ngay",
+      "Đang lưu và đồng bộ...",
+      "Đồng bộ thất bại",
+      "sync_check",
+      { manual: true }
+    )
   );
 
   // --- Updates ---
@@ -186,16 +202,12 @@ async function main(): Promise<void> {
   form.append(row("Kiểm tra cập nhật khi khởi động", toggle(settings.updateAuto, (v) => (patch.updateAuto = v))));
 
   form.append(
-    actionButton("Kiểm tra cập nhật", async () => {
-      showStatus("Đang lưu và kiểm tra cập nhật...");
-      try {
-        await savePatch();
-        const r = await invoke<CheckResult>("update_check");
-        showStatus(r.message || r.state, r.state === "error" ? "error" : "success");
-      } catch (e) {
-        showStatus(`Kiểm tra thất bại: ${formatError(e)}`, "error");
-      }
-    })
+    checkActionButton(
+      "Kiểm tra cập nhật",
+      "Đang lưu và kiểm tra cập nhật...",
+      "Kiểm tra thất bại",
+      "update_check"
+    )
   );
 }
 

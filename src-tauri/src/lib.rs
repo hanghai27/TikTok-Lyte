@@ -144,6 +144,11 @@ pub(crate) fn is_window_hidden_in_tray(window: &WebviewWindow) -> bool {
     is_window_hidden_state(window.is_minimized().ok(), window.is_visible().ok())
 }
 
+#[cfg(windows)]
+fn all_tiktok_windows_hidden(app: &AppHandle) -> bool {
+    tiktok_app_windows(app).iter().all(is_window_hidden_in_tray)
+}
+
 fn show_and_focus_window(window: &WebviewWindow) {
     let _ = window.unminimize();
     let _ = window.show();
@@ -486,16 +491,11 @@ fn pause_media_for_hidden(w: &WebviewWindow) {
                 std::thread::sleep(std::time::Duration::from_millis(300));
                 if is_window_hidden_in_tray(&w_thread) {
                     set_page_sleep(&w_thread, true);
-                    let all_hidden = tiktok_app_windows(w_thread.app_handle())
-                        .iter()
-                        .all(is_window_hidden_in_tray);
-                    if all_hidden {
+                    if all_tiktok_windows_hidden(w_thread.app_handle()) {
                         webview_sleep::trim_process_tree_working_set();
                         std::thread::sleep(std::time::Duration::from_millis(2200));
                         if is_window_hidden_in_tray(&w_thread)
-                            && tiktok_app_windows(w_thread.app_handle())
-                                .iter()
-                                .all(is_window_hidden_in_tray)
+                            && all_tiktok_windows_hidden(w_thread.app_handle())
                         {
                             webview_sleep::trim_process_tree_working_set();
                         }
@@ -516,13 +516,8 @@ fn pause_media_for_hidden(w: &WebviewWindow) {
         });
     }
     #[cfg(windows)]
-    {
-        let all_hidden = tiktok_app_windows(w.app_handle())
-            .iter()
-            .all(is_window_hidden_in_tray);
-        if all_hidden && audio::sync(audio::Mode::Hidden) {
-            diag!("[TikTok-Lyte] Watchdog: audio sessions muted");
-        }
+    if all_tiktok_windows_hidden(w.app_handle()) && audio::sync(audio::Mode::Hidden) {
+        diag!("[TikTok-Lyte] Watchdog: audio sessions muted");
     }
 }
 
@@ -667,8 +662,7 @@ fn watch_app_windows(app: AppHandle) {
 
     let mut last_hidden_by_label: HashMap<String, bool> = HashMap::new();
     for win in tiktok_app_windows(&app) {
-        let hidden = is_window_hidden_state(win.is_minimized().ok(), win.is_visible().ok());
-        last_hidden_by_label.insert(win.label().to_string(), hidden);
+        last_hidden_by_label.insert(win.label().to_string(), is_window_hidden_in_tray(&win));
     }
     let mut last_all_hidden = last_hidden_by_label.values().all(|&h| h);
     #[cfg(windows)]
@@ -719,7 +713,7 @@ fn watch_app_windows(app: AppHandle) {
 
         for win in &windows {
             let label = win.label().to_string();
-            let hidden = is_window_hidden_state(win.is_minimized().ok(), win.is_visible().ok());
+            let hidden = is_window_hidden_in_tray(win);
             if !hidden {
                 all_hidden = false;
             }
@@ -812,9 +806,9 @@ fn watch_app_windows(app: AppHandle) {
                 #[cfg(debug_assertions)]
                 if startup_ticks >= 25 {
                     startup_reported = true;
-                    if let Some(first_visible) = windows.iter().find(|w| {
-                        !is_window_hidden_state(w.is_minimized().ok(), w.is_visible().ok())
-                    }) {
+                    if let Some(first_visible) =
+                        windows.iter().find(|w| !is_window_hidden_in_tray(w))
+                    {
                         let _ = first_visible.eval_with_callback(REPORT_JS, |report| {
                             diag!("[TikTok-Lyte] Watchdog startup report: {}", report);
                         });
@@ -1260,9 +1254,7 @@ pub(crate) fn open_downloader_window_internal(
     let main_monitor = active_tiktok_window(app).and_then(|m| m.current_monitor().ok().flatten());
 
     if let Some(window) = app.get_webview_window(DOWNLOADER_WINDOW_LABEL) {
-        let hidden_or_min =
-            !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false);
-        let _ = window.unminimize();
+        let hidden_or_min = is_window_hidden_in_tray(&window);
         if hidden_or_min {
             fit_window_to_work_area_on_monitor(
                 &window,
@@ -1303,8 +1295,7 @@ pub(crate) fn open_downloader_window_internal(
         DOWNLOADER_MIN_HEIGHT,
     );
     if !visible_now {
-        let _ = dl_win.show();
-        let _ = dl_win.set_focus();
+        show_and_focus_window(&dl_win);
     }
     Ok(())
 }
@@ -1479,9 +1470,10 @@ pub(crate) fn open_settings_window(app: &AppHandle) -> Result<(), String> {
         Color(18, 18, 18, 255),
     )?;
     if !visible_now {
-        let _ = settings_win.show();
+        show_and_focus_window(&settings_win);
+    } else {
+        let _ = settings_win.set_focus();
     }
-    let _ = settings_win.set_focus();
     Ok(())
 }
 
@@ -1601,7 +1593,7 @@ pub fn run() {
             }
             tauri::WindowEvent::Focused(true) if is_tiktok_app_window_label(window.label()) => {
                 wake_watchdog();
-                if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+                if !is_window_hidden_state(window.is_minimized().ok(), window.is_visible().ok()) {
                     #[cfg(windows)]
                     let _ = audio::ensure_foreground_audio_ready();
                     if let Some(target) = window.get_webview_window(window.label()) {
@@ -1707,7 +1699,6 @@ const POPUP_INIT_JS: &str = r#"
                 }
             });
             popupDarkObserver.observe(document, { childList: true, subtree: true });
-            applyDark();
         }
         var closeTimer = setInterval(function() {
             try {

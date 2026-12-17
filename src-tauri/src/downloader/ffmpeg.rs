@@ -423,17 +423,6 @@ pub fn extract_audio_aac_m4a_ffmpeg(
     run_ffmpeg_atomic(ffmpeg, &args, output_m4a, "audio", "m4a", "M4A extraction")
 }
 
-/// Add a separate audio stream to a silent MP4, preserving both streams.
-pub fn mux_video_audio_ffmpeg(
-    ffmpeg: &Path,
-    input_mp4: &Path,
-    input_audio: &Path,
-    output_mp4: &Path,
-) -> Result<(), String> {
-    let args = build_finalize_mp4_args(input_mp4, Some(input_audio), true, true, true);
-    run_ffmpeg_atomic(ffmpeg, &args, output_mp4, "mux", "mp4", "video/audio mux")
-}
-
 /// Verify that a downloaded MP4 contains a decodable video track.
 pub fn ffmpeg_has_video_stream(ffmpeg: &Path, input: &Path) -> bool {
     ffmpeg_command(ffmpeg, Some(input))

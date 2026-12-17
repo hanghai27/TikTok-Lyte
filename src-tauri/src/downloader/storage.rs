@@ -159,13 +159,7 @@ pub(super) fn resolve_download_dir_with_custom(
 fn prepare_download_folder(app: &AppHandle) -> Result<PathBuf, String> {
     let custom_dir = app
         .try_state::<crate::settings::SettingsState>()
-        .and_then(|state| {
-            state.0.lock().ok().and_then(|map| {
-                map.get("downloadDir")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-            })
-        });
+        .map(|state| crate::settings::get_str(&state, "downloadDir"));
     let default_downloads = app.path().download_dir().map_err(|e| e.to_string())?;
     let dir = resolve_download_dir_with_custom(default_downloads, custom_dir.as_deref())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

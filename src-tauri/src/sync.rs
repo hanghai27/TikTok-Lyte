@@ -91,6 +91,29 @@ fn semver_gt(a: &str, b: &str) -> bool {
     }
 }
 
+enum BoundedReadError {
+    TooLarge(&'static str),
+    Transport(String),
+}
+
+async fn read_bounded_text(
+    response: reqwest::Response,
+    max_bytes: u64,
+    limit_err: &'static str,
+) -> Result<String, BoundedReadError> {
+    if response.content_length().is_some_and(|len| len > max_bytes) {
+        return Err(BoundedReadError::TooLarge(limit_err));
+    }
+    let body = response
+        .text()
+        .await
+        .map_err(|e| BoundedReadError::Transport(e.to_string()))?;
+    if body.len() as u64 > max_bytes {
+        return Err(BoundedReadError::TooLarge(limit_err));
+    }
+    Ok(body)
+}
+
 /// Reload all open TikTok app windows (`main` & `window-*`), leaving
 /// downloader, settings, and OAuth popup windows untouched.
 fn reload_tabs(app: &AppHandle) {
@@ -187,26 +210,19 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
 
-    if response
-        .content_length()
-        .is_some_and(|len| len > MAX_MANIFEST_BYTES)
+    let body = match read_bounded_text(
+        response,
+        MAX_MANIFEST_BYTES,
+        "Tệp manifest vượt quá kích thước cho phép.",
+    )
+    .await
     {
-        return json!({
-            "state": "error",
-            "message": "Tệp manifest vượt quá kích thước cho phép."
-        });
-    }
-
-    let body = match response.text().await {
-        Ok(t) => t,
-        Err(e) => return json!({ "state": "error", "message": e.to_string() }),
+        Ok(text) => text,
+        Err(BoundedReadError::TooLarge(msg)) => return json!({ "state": "error", "message": msg }),
+        Err(BoundedReadError::Transport(msg)) => {
+            return json!({ "state": "error", "message": msg })
+        }
     };
-    if body.len() as u64 > MAX_MANIFEST_BYTES {
-        return json!({
-            "state": "error",
-            "message": "Tệp manifest vượt quá kích thước cho phép."
-        });
-    }
     let manifest: Manifest = match serde_json::from_str(&body) {
         Ok(m) => m,
         Err(e) => {
@@ -318,22 +334,19 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
         .error_for_status()
         .map_err(|e| e.to_string())?;
-    if response
-        .content_length()
-        .is_some_and(|len| len > MAX_UPDATE_YML_BYTES)
+    let text = match read_bounded_text(
+        response,
+        MAX_UPDATE_YML_BYTES,
+        "Tệp latest.yml vượt quá kích thước cho phép.",
+    )
+    .await
     {
-        return Ok(json!({
-            "state": "error",
-            "message": "Tệp latest.yml vượt quá kích thước cho phép."
-        }));
-    }
-    let text = response.text().await.map_err(|e| e.to_string())?;
-    if text.len() as u64 > MAX_UPDATE_YML_BYTES {
-        return Ok(json!({
-            "state": "error",
-            "message": "Tệp latest.yml vượt quá kích thước cho phép."
-        }));
-    }
+        Ok(text) => text,
+        Err(BoundedReadError::TooLarge(msg)) => {
+            return Ok(json!({ "state": "error", "message": msg }));
+        }
+        Err(BoundedReadError::Transport(msg)) => return Err(msg),
+    };
 
     // latest.yml is YAML; we only need the top-level `version:` scalar.
     let remote_version = text

@@ -326,6 +326,8 @@
     } catch (_) {}
   }
 
+  var _TTNOW_API_RE = /\/api\/(?:post|item|recommend|user|search|related|aweme)/i;
+
   if (isTikTokPage && typeof window.fetch === 'function' && !window.__ttnowFetchHooked) {
     window.__ttnowFetchHooked = true;
     var origFetch = window.fetch;
@@ -333,7 +335,7 @@
       return origFetch.call(this, input, init).then(function (res) {
         try {
           var url = (res && res.url) || '';
-          if (res && res.ok && /\/api\/(?:post|item|recommend|user|search|related|aweme)/i.test(url)) {
+          if (res && res.ok && _TTNOW_API_RE.test(url)) {
             var ctype = '';
             try { ctype = res.headers.get('content-type') || ''; } catch (_) {}
             if (/json/i.test(ctype)) {
@@ -369,7 +371,7 @@
             try {
               var reqUrl = String(this._ttnowUrl || this.responseURL || '');
               if (this.status >= 200 && this.status < 300 &&
-                  /\/api\/(?:post|item|recommend|user|search|related|aweme)/i.test(reqUrl) &&
+                  _TTNOW_API_RE.test(reqUrl) &&
                   (!this.responseType || this.responseType === 'text')) {
                 ingestTikTokJsonText(this.responseText);
               }
@@ -606,11 +608,14 @@
       }
       window.showToast = showToast;
 
+      function blockInDm(message: string): boolean {
+        if (!window.__tiktoklyte_is_dm()) return false;
+        showToast(message);
+        return true;
+      }
+
       window.toggleAutoScroll = function () {
-        if (window.__tiktoklyte_is_dm()) {
-          showToast('Không thể tự động chuyển video trong mục Tin nhắn');
-          return false;
-        }
+        if (blockInDm('Không thể tự động chuyển video trong mục Tin nhắn')) return false;
         window.autoScrollEnabled = !window.autoScrollEnabled;
         showToast(window.autoScrollEnabled
           ? 'Tự động chuyển video: BẬT (khi video kết thúc)'
@@ -851,51 +856,58 @@
         }, { capture: true, signal: pageSignal });
       });
 
+      function setVideoAudioProgrammatically(fn: () => void, deferReset = false): void {
+        _programmaticAudio = true;
+        try {
+          fn();
+        } finally {
+          if (deferReset) {
+            window.setTimeout(function () { _programmaticAudio = false; }, 0);
+          } else {
+            _programmaticAudio = false;
+          }
+        }
+      }
+
+      function restoreHiddenMute(v: HTMLVideoElement): void {
+        if (!_mutedByHide) return;
+        setVideoAudioProgrammatically(function () { v.muted = _wasMutedBeforeHide; });
+        _mutedByHide = false;
+      }
+
+      function unmuteVideoWithFloor(v: HTMLVideoElement, deferReset = false): void {
+        setVideoAudioProgrammatically(function () {
+          if (v.muted) v.muted = false;
+          // Only rescue a zeroed volume — never override a level the user
+          // (or TikTok) already chose, e.g. volume === 1.
+          if (v.volume <= 0.005) v.volume = 0.5;
+        }, deferReset);
+      }
+
       function maybeStartupUnmute(v: HTMLVideoElement | null): void {
         if (!v || _mutedByHide || document.hidden) return;
         if (_userTouchedAudio || v.dataset.ttnowUserAudio === '1') return;
         if (Date.now() > _startupGraceUntil && v.dataset.ttnowAudioInitialized === '1') return;
         v.dataset.ttnowAudioInitialized = '1';
-        _programmaticAudio = true;
-        try {
-          if (v.muted) v.muted = false;
-          // Only rescue a zeroed volume — never override a level the user
-          // (or TikTok) already chose, e.g. volume === 1.
-          if (v.volume <= 0.005) v.volume = 0.5;
-        } finally {
-          window.setTimeout(function () { _programmaticAudio = false; }, 0);
-        }
+        unmuteVideoWithFloor(v, true);
       }
 
-      function fallbackActiveVideo(): HTMLVideoElement | null {
-        if (activeVideo && activeVideo.isConnected) return activeVideo;
-        return document.querySelector<HTMLVideoElement>('video');
-      }
-
-      window.__tiktoklyteActiveVideo = function () {
+      function getActiveVideo(): HTMLVideoElement | null {
         if (activeVideo && activeVideo.isConnected) return activeVideo;
         var playing = Array.from(document.querySelectorAll('video')).find(function (v) { return !v.paused; });
         return playing || document.querySelector('video') || null;
-      };
+      }
+
+      window.__tiktoklyteActiveVideo = getActiveVideo;
 
       window.__tiktoklyteEnsureForegroundAudio = function () {
         try {
           if (!isWindowForeground()) return 'hidden';
-          var v = window.__tiktoklyteActiveVideo();
+          var v = getActiveVideo();
           if (!v) return 'no-video';
-          if (_mutedByHide) {
-            _programmaticAudio = true;
-            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
-            _mutedByHide = false;
-          }
+          restoreHiddenMute(v);
           if (!_userTouchedAudio && v.dataset.ttnowUserAudio !== '1' && !v.paused && v.muted) {
-            _programmaticAudio = true;
-            try {
-              v.muted = false;
-              if (v.volume <= 0.005) v.volume = 0.5;
-            } finally {
-              _programmaticAudio = false;
-            }
+            unmuteVideoWithFloor(v);
             return 'unmuted';
           }
           return 'ok';
@@ -1074,6 +1086,10 @@
         return m ? m[1] : '';
       }
 
+      function idFromXgElement(el: Element | null): string {
+        return el ? (idFromXgAttribute(el.id) || idFromXgAttribute(el.getAttribute('data-xgplayerid'))) : '';
+      }
+
       function extractVideoIdFromStageDom(stage: Element | null, mediaEl: Element | null, container: Element | null): string {
         var scopes = [stage, mediaEl && mediaEl.parentElement, container];
         for (var s = 0; s < scopes.length; s++) {
@@ -1084,16 +1100,11 @@
             var lid = videoIdFromUrl(link.href);
             if (lid) return lid;
           }
-          var ownId = idFromXgAttribute(sc.id) || idFromXgAttribute(sc.getAttribute('data-xgplayerid'));
+          var ownId = idFromXgElement(sc) || idFromXgElement(sc.querySelector('[id^="xgwrapper-"], [data-xgplayerid]'));
           if (ownId) return ownId;
-          var xg = sc.querySelector('[id^="xgwrapper-"], [data-xgplayerid]');
-          if (xg) {
-            var xid = idFromXgAttribute(xg.id) || idFromXgAttribute(xg.getAttribute('data-xgplayerid'));
-            if (xid) return xid;
-          }
         }
         for (var el = mediaEl || stage; el instanceof Element; el = el.parentElement) {
-          var aid = idFromXgAttribute(el.id) || idFromXgAttribute(el.getAttribute('data-xgplayerid'));
+          var aid = idFromXgElement(el);
           if (aid) return aid;
           if (el === container) break;
         }
@@ -1142,99 +1153,103 @@
         return propsKey;
       }
 
-      function extractVideoIdFromReactFiber(anchorEl: Element | null): string {
-        if (!(anchorEl instanceof Element)) return '';
+      function walkReactFiberNodes<T>(
+        anchorEl: Element | null,
+        visit: (node: ReactFiberNode, isPropsObject: boolean) => T | null
+      ): T | null {
+        if (!(anchorEl instanceof Element)) return null;
         try {
-          var pickId = function (obj: TikTokApiRecord): string {
-            var dataRecord = asTikTokApiRecord(obj.data);
-            var candidates: unknown[] = [
-              obj.id, obj.itemId, obj.awemeId, obj.aweme_id, obj.videoId,
-              obj.videoSource?.id,
-              obj.itemInfo?.itemStruct?.id || obj.itemInfo?.itemStruct?.aweme_id,
-              obj.itemStruct?.id || obj.itemStruct?.aweme_id,
-              obj.item?.id || obj.item?.aweme_id,
-              dataRecord?.id || dataRecord?.aweme_id
-            ];
-            for (var c = 0; c < candidates.length; c++) {
-              var v = String(candidates[c] || '');
-              if (/^\d{15,22}$/.test(v)) return v;
-            }
-            return '';
-          };
           for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
             var fKey = findReactKeyOnElement(el);
             if (!fKey) continue;
             var fib = asReactFiberNode((el as unknown as Record<string, unknown>)[fKey]);
             if (fKey.indexOf('__reactProps$') === 0) {
-              var direct = pickId(fib || {});
-              if (direct) return direct;
+              if (fib) {
+                var direct = visit(fib, true);
+                if (direct !== null) return direct;
+              }
               continue;
             }
             for (var depth = 0; fib && depth < 35; depth++, fib = asReactFiberNode(fib.return)) {
-              var hit = pickId(asTikTokApiRecord(fib.memoizedProps) || {}) || pickId(asTikTokApiRecord(fib.pendingProps) || {});
-              if (hit) return hit;
+              var hit = visit(fib, false);
+              if (hit !== null) return hit;
             }
           }
         } catch (_) {}
-        return '';
+        return null;
+      }
+
+      function extractVideoIdFromReactFiber(anchorEl: Element | null): string {
+        var pickId = function (obj: TikTokApiRecord): string {
+          var dataRecord = asTikTokApiRecord(obj.data);
+          var candidates: unknown[] = [
+            obj.id, obj.itemId, obj.awemeId, obj.aweme_id, obj.videoId,
+            obj.videoSource?.id,
+            obj.itemInfo?.itemStruct?.id || obj.itemInfo?.itemStruct?.aweme_id,
+            obj.itemStruct?.id || obj.itemStruct?.aweme_id,
+            obj.item?.id || obj.item?.aweme_id,
+            dataRecord?.id || dataRecord?.aweme_id
+          ];
+          for (var c = 0; c < candidates.length; c++) {
+            var v = String(candidates[c] || '');
+            if (/^\d{15,22}$/.test(v)) return v;
+          }
+          return '';
+        };
+        return walkReactFiberNodes(anchorEl, function (node, isPropsObject) {
+          if (isPropsObject) return pickId(node) || null;
+          return (
+            pickId(asTikTokApiRecord(node.memoizedProps) || {})
+            || pickId(asTikTokApiRecord(node.pendingProps) || {})
+          ) || null;
+        }) || '';
       }
 
       function extractFromReactFiber(anchorEl: Element | null, targetId: string): string {
-        if (!(anchorEl instanceof Element)) return '';
-        try {
-          var seen = new Set<object>();
-          var looksLikeAweme = function (obj: TikTokApiRecord): boolean {
-            var id = String(obj.id || obj.aweme_id || '');
-            if (!/^\d{15,22}$/.test(id)) return false;
-            if (targetId && id !== targetId) return false;
-            return Boolean(obj.video || obj.imagePost || obj.image_post_info || obj.desc || obj.author);
-          };
-          var bfs = function (root: TikTokApiRecord): TikTokApiRecord | null {
-            var q: Array<{ v: unknown; d: number }> = [{ v: root, d: 0 }];
-            var count = 0;
-            while (q.length && count < 100) {
-              var cur = q.shift();
-              if (!cur || cur.d > 6) continue;
-              const arrayValue = asUnknownArray(cur.v);
-              if (arrayValue) {
-                if (seen.has(arrayValue)) continue;
-                seen.add(arrayValue);
-                for (const child of arrayValue.slice(0, 32)) {
-                  q.push({ v: child, d: cur.d + 1 });
-                }
-                continue;
+        var seen = new Set<object>();
+        var looksLikeAweme = function (obj: TikTokApiRecord): boolean {
+          var id = String(obj.id || obj.aweme_id || '');
+          if (!/^\d{15,22}$/.test(id)) return false;
+          if (targetId && id !== targetId) return false;
+          return Boolean(obj.video || obj.imagePost || obj.image_post_info || obj.desc || obj.author);
+        };
+        var bfs = function (root: TikTokApiRecord): TikTokApiRecord | null {
+          var q: Array<{ v: unknown; d: number }> = [{ v: root, d: 0 }];
+          var count = 0;
+          while (q.length && count < 100) {
+            var cur = q.shift();
+            if (!cur || cur.d > 6) continue;
+            const arrayValue = asUnknownArray(cur.v);
+            if (arrayValue) {
+              if (seen.has(arrayValue)) continue;
+              seen.add(arrayValue);
+              for (const child of arrayValue.slice(0, 32)) {
+                q.push({ v: child, d: cur.d + 1 });
               }
-              var v = asTikTokApiRecord(cur.v);
-              if (!v || v === (window as unknown) || seen.has(v)) continue;
-              seen.add(v);
-              count++;
-              if (looksLikeAweme(v)) return v;
-              var keys: string[];
-              try { keys = Object.keys(v); } catch (_) { continue; }
-              for (var i = 0; i < Math.min(keys.length, 32); i++) {
-                var k = keys[i];
-                if (k === 'return' || k === 'child' || k === 'sibling' || k === '_owner' || k === 'stateNode') continue;
-                q.push({ v: v[k], d: cur.d + 1 });
-              }
-            }
-            return null;
-          };
-          for (var el: Element | null = anchorEl, hop = 0; el && hop < 12; el = el.parentElement, hop++) {
-            var fKey = findReactKeyOnElement(el);
-            if (!fKey) continue;
-            var fib = asReactFiberNode((el as unknown as Record<string, unknown>)[fKey]);
-            if (fKey.indexOf('__reactProps$') === 0) {
-              var pHit = fib ? bfs(fib) : null;
-              if (pHit) return JSON.stringify(pHit);
               continue;
             }
-            for (var depth = 0; fib && depth < 35; depth++, fib = asReactFiberNode(fib.return)) {
-              var hit = bfs(asTikTokApiRecord(fib.memoizedProps ?? fib.pendingProps) || fib);
-              if (hit) return JSON.stringify(hit);
+            var v = asTikTokApiRecord(cur.v);
+            if (!v || v === (window as unknown) || seen.has(v)) continue;
+            seen.add(v);
+            count++;
+            if (looksLikeAweme(v)) return v;
+            var keys: string[];
+            try { keys = Object.keys(v); } catch (_) { continue; }
+            for (var i = 0; i < Math.min(keys.length, 32); i++) {
+              var k = keys[i];
+              if (k === 'return' || k === 'child' || k === 'sibling' || k === '_owner' || k === 'stateNode') continue;
+              q.push({ v: v[k], d: cur.d + 1 });
             }
           }
-        } catch (_) {}
-        return '';
+          return null;
+        };
+        return walkReactFiberNodes(anchorEl, function (node, isPropsObject) {
+          var target = isPropsObject
+            ? node
+            : (asTikTokApiRecord(node.memoizedProps ?? node.pendingProps) || node);
+          var hit = bfs(target);
+          return hit ? JSON.stringify(hit) : null;
+        }) || '';
       }
 
       function extractAuthorUsernameFromContainer(container: ParentNode | null): string {
@@ -1698,7 +1713,7 @@
       // ── Unified Debounced MutationObserver (Zero full-page innerText) ────
       var _scanTimer: number | null = null;
       var _lastScrollScanAt = 0;
-      function scheduleStageScan(delayMs = 0): void {
+      function scheduleStageScan(delayMs?: number): void {
         if (_scanTimer !== null) return;
         var base = isLinuxWebKitRuntime() ? 450 : 140;
         var wait = typeof delayMs === 'number' ? delayMs : base;
@@ -1794,7 +1809,7 @@
       window.__onWindowHidden = function () {
         _scrollContainerCache = { el: null, at: 0 };
         pruneTikTokItemCache(8, 512 * 1024);
-        var v = fallbackActiveVideo();
+        var v = getActiveVideo();
         var wasPlaying = !!(v && !v.paused);
         _playingAudios = Array.from(document.querySelectorAll('audio')).filter(function (a) { return !a.paused; });
         _resumeOnVisible = _intendedPlaying || wasPlaying || _playingAudios.length > 0;
@@ -1829,16 +1844,12 @@
       };
 
       window.__resumeIfNeeded = function () {
-        var v = fallbackActiveVideo();
+        var v = getActiveVideo();
         if (v) restorePrunedVideoSource(v);
         if (!_resumeOnVisible) return;
         _resumeOnVisible = false;
         if (v) {
-          if (_mutedByHide) {
-            _programmaticAudio = true;
-            try { v.muted = _wasMutedBeforeHide; } finally { _programmaticAudio = false; }
-            _mutedByHide = false;
-          }
+          restoreHiddenMute(v);
           if (v.paused) {
             var p2 = v.play();
             if (p2 && p2.catch) p2.catch(function () {});
@@ -1855,7 +1866,7 @@
       };
 
       window.__tiktoklytePauseReport = function () {
-        var v = fallbackActiveVideo();
+        var v = getActiveVideo();
         var media = document.querySelectorAll('video, audio').length;
         return JSON.stringify({
           media: media,
@@ -1914,11 +1925,8 @@
       };
 
       window.togglePlayPause = function () {
-        if (window.__tiktoklyte_is_dm()) {
-          showToast('Điều khiển phát không khả dụng trong mục Tin nhắn');
-          return false;
-        }
-        var v = fallbackActiveVideo();
+        if (blockInDm('Điều khiển phát không khả dụng trong mục Tin nhắn')) return false;
+        var v = getActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để phát hoặc tạm dừng');
           return false;
@@ -1938,11 +1946,8 @@
       };
 
       window.toggleMute = function () {
-        if (window.__tiktoklyte_is_dm()) {
-          showToast('Điều khiển âm thanh không khả dụng trong mục Tin nhắn');
-          return false;
-        }
-        var v = fallbackActiveVideo();
+        if (blockInDm('Điều khiển âm thanh không khả dụng trong mục Tin nhắn')) return false;
+        var v = getActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để bật hoặc tắt tiếng');
           return false;
@@ -1955,11 +1960,8 @@
       };
 
       window.seekBy = function (delta) {
-        if (window.__tiktoklyte_is_dm()) {
-          showToast('Không thể tua video trong mục Tin nhắn');
-          return false;
-        }
-        var v = fallbackActiveVideo();
+        if (blockInDm('Không thể tua video trong mục Tin nhắn')) return false;
+        var v = getActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để tua');
           return false;
@@ -1979,7 +1981,7 @@
       };
 
       window.togglePip = function () {
-        var v = fallbackActiveVideo();
+        var v = getActiveVideo();
         if (!v) {
           showToast('Không tìm thấy video để bật hình trong hình');
           return false;
@@ -2037,7 +2039,7 @@
       }
 
       window.captureFrame = function () {
-        const v = fallbackActiveVideo();
+        const v = getActiveVideo();
         if (!v || !v.videoWidth || !v.videoHeight) {
           showToast('Không có khung hình video khả dụng');
           return;
@@ -2067,13 +2069,14 @@
               tmp.removeAttribute('src');
               tmp.load();
             };
-            var timer = window.setTimeout(function () {
-              if (!done) {
-                done = true;
-                cleanup();
-                notifyCorsFrameBlocked();
-              }
-            }, 3500);
+            var failClone = function () {
+              if (done) return;
+              done = true;
+              window.clearTimeout(timer);
+              cleanup();
+              notifyCorsFrameBlocked();
+            };
+            var timer = window.setTimeout(failClone, 3500);
             tmp.addEventListener('seeked', function () {
               if (done) return;
               done = true;
@@ -2095,14 +2098,7 @@
             tmp.addEventListener('loadeddata', function () {
               try { tmp.currentTime = v.currentTime || 0; } catch (_) {}
             }, { once: true });
-            tmp.addEventListener('error', function () {
-              if (!done) {
-                done = true;
-                window.clearTimeout(timer);
-                cleanup();
-                notifyCorsFrameBlocked();
-              }
-            }, { once: true });
+            tmp.addEventListener('error', failClone, { once: true });
             tmp.src = src;
           } catch (_) {
             notifyCorsFrameBlocked();

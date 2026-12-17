@@ -102,11 +102,7 @@ fn run_curl_download(
     cookie_header: Option<&str>,
     output_path: &Path,
 ) -> std::io::Result<Output> {
-    let sink = PROGRESS_SINK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(|(_, sink)| sink.clone());
+    let sink = current_progress_sink();
     let mut child = spawn_curl_child(cmd, url, cookie_header, true)?;
     if let Some(sink) = sink {
         let mut last_bytes = 0u64;
