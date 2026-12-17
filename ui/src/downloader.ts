@@ -69,6 +69,8 @@
   let queuedContext: TikTokLyteDownloaderContext | null = null;
   let pasteTimer: number | null = null;
   let copyStemTimer: number | null = null;
+  const pageAbort = typeof AbortController === "function" ? new AbortController() : null;
+  const pageSignal = pageAbort?.signal;
 
   function getErrorMessage(error: unknown): string {
     if (typeof error === "string") return error;
@@ -807,7 +809,7 @@
     previewBox.addEventListener("pointerup", event => endPan(event.pointerId));
     previewBox.addEventListener("pointercancel", event => endPan(event.pointerId));
     previewBox.addEventListener("lostpointercapture", () => endPan());
-    window.addEventListener("blur", () => endPan());
+    window.addEventListener("blur", () => endPan(), { signal: pageSignal });
   }
 
   function stepSlide(delta: number) {
@@ -868,7 +870,7 @@
           stepSlide(1);
         }
       }
-    });
+    }, { signal: pageSignal });
   }
 
   bindPreviewZoom();
@@ -1008,9 +1010,12 @@
     let unlistenProgress: TikTokLyteUnlisten | null = null;
     window.addEventListener("beforeunload", () => {
       progressPageUnloading = true;
+      pageAbort?.abort();
       unlistenProgress?.();
       unlistenProgress = null;
       removePreviewThumb();
+      currentPost = null;
+      queuedContext = null;
       if (pasteTimer !== null) {
         window.clearTimeout(pasteTimer);
         pasteTimer = null;

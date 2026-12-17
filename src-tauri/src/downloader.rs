@@ -49,6 +49,28 @@ mod models;
 pub use models::*;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+pub(super) const TIKTOK_REFERER: &str = "https://www.tiktok.com/";
+
+pub(super) fn matches_codec_token(lower: &str, token: &str) -> bool {
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part == token)
+}
+
+pub(super) fn is_avc_codec(codecs: &str) -> bool {
+    let c = codecs.trim().to_ascii_lowercase();
+    c.contains("avc1")
+        || c.contains("avc3")
+        || c.contains("h264")
+        || c.contains("h.264")
+        || matches_codec_token(&c, "libx264")
+        || matches_codec_token(&c, "avc")
+}
+
+pub(super) fn is_aac_codec(codecs: &str) -> bool {
+    let c = codecs.trim().to_ascii_lowercase();
+    c.contains("mp4a") || matches_codec_token(&c, "aac")
+}
 pub(super) fn read_file_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
     let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut bytes = vec![0; max_bytes];

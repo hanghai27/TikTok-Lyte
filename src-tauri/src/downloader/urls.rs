@@ -82,7 +82,7 @@ fn is_tiktok_cdn_host(host: &str) -> bool {
     ];
     if EXACT_SUFFIXES
         .iter()
-        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+        .any(|d| host == *d || host.strip_suffix(d).is_some_and(|p| p.ends_with('.')))
     {
         return true;
     }
@@ -242,6 +242,6 @@ pub fn canonical_post_url(username: &str, video_id: &str, is_photo: bool) -> Str
             format!("https://www.tiktok.com/@i/{kind_seg}/{}", video_id.trim())
         }
     } else {
-        "https://www.tiktok.com/".to_string()
+        TIKTOK_REFERER.to_string()
     }
 }

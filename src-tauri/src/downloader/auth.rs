@@ -24,21 +24,24 @@ pub fn cookie_header_from_pairs(pairs: &[(String, String)]) -> Option<String> {
 /// Forward only explicitly allowlisted TikTok media cookies to allowlisted CDN hosts.
 /// Never send sessionid/sid_tt or the full app cookie jar to media servers.
 pub(super) fn tiktok_media_cookie_header(raw: Option<&str>) -> Option<String> {
+    let mut has_chain_token = false;
+    let mut has_ttwid = false;
     let mut allowed = Vec::new();
     for part in raw?.split(';') {
         let Some((name, value)) = part.trim().split_once('=') else {
             continue;
         };
-        let name = name.trim().to_ascii_lowercase();
-        if matches!(name.as_str(), "tt_chain_token" | "ttwid") {
-            let value = strip_ctl_chars(value).trim().to_string();
-            if !value.is_empty()
-                && !allowed
-                    .iter()
-                    .any(|entry: &String| entry.starts_with(&format!("{name}=")))
-            {
-                allowed.push(format!("{name}={value}"));
-            }
+        let clean_name = name.trim();
+        let value = strip_ctl_chars(value).trim().to_string();
+        if value.is_empty() {
+            continue;
+        }
+        if clean_name.eq_ignore_ascii_case("tt_chain_token") && !has_chain_token {
+            has_chain_token = true;
+            allowed.push(format!("tt_chain_token={value}"));
+        } else if clean_name.eq_ignore_ascii_case("ttwid") && !has_ttwid {
+            has_ttwid = true;
+            allowed.push(format!("ttwid={value}"));
         }
     }
     (!allowed.is_empty()).then(|| allowed.join("; "))
@@ -47,7 +50,7 @@ pub(super) fn tiktok_media_cookie_header(raw: Option<&str>) -> Option<String> {
 pub fn tiktok_auth_cookies(app: &AppHandle, main_window_label: &str) -> Option<String> {
     let mut pairs = Vec::new();
     if let Some(win) = app.get_webview_window(main_window_label) {
-        if let Ok(tt_url) = "https://www.tiktok.com/".parse() {
+        if let Ok(tt_url) = TIKTOK_REFERER.parse() {
             if let Ok(cookies) = win.cookies_for_url(tt_url) {
                 for cookie in cookies {
                     pairs.push((cookie.name().to_string(), cookie.value().to_string()));

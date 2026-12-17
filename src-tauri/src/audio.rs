@@ -11,7 +11,7 @@
 //! - Unmutes on visible transition, on newly-created sessions, and while the
 //!   window is in foreground focus; releases held mutes cleanly on exit.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -131,17 +131,14 @@ pub(crate) fn app_process_tree_pids() -> HashSet<u32> {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return tree;
         };
-        let mut children: HashMap<u32, Vec<u32>> = HashMap::with_capacity(128);
+        let mut edges: Vec<(u32, u32)> = Vec::with_capacity(128);
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
         if Process32FirstW(snapshot, &mut entry).is_ok() {
             loop {
-                children
-                    .entry(entry.th32ParentProcessID)
-                    .or_default()
-                    .push(entry.th32ProcessID);
+                edges.push((entry.th32ParentProcessID, entry.th32ProcessID));
                 if Process32NextW(snapshot, &mut entry).is_err() {
                     break;
                 }
@@ -149,14 +146,17 @@ pub(crate) fn app_process_tree_pids() -> HashSet<u32> {
         }
         let _ = CloseHandle(snapshot);
 
+        edges.sort_unstable_by_key(|&(ppid, _)| ppid);
         let mut queue = VecDeque::with_capacity(16);
         queue.push_back(root);
         while let Some(pid) = queue.pop_front() {
-            if let Some(kids) = children.get(&pid) {
-                for &kid in kids {
-                    if tree.insert(kid) {
-                        queue.push_back(kid);
-                    }
+            let start = edges.partition_point(|&(ppid, _)| ppid < pid);
+            for &(ppid, kid) in &edges[start..] {
+                if ppid != pid {
+                    break;
+                }
+                if tree.insert(kid) {
+                    queue.push_back(kid);
                 }
             }
         }
@@ -372,6 +372,7 @@ pub fn register_app_sessions() -> AudioSessionKeepAlive {
 pub fn sync(mode: Mode) -> bool {
     let mut changed = false;
     let mut seen = HashSet::new();
+    let mut guard = book();
     let enumerated = unsafe {
         enumerate_app_sessions(|_pid, id_opt, session, volume| {
             let id = match id_opt {
@@ -380,7 +381,6 @@ pub fn sync(mode: Mode) -> bool {
             };
             seen.insert(id.clone());
 
-            let mut guard = book();
             let transition = mode == Mode::Visible && guard.was_hidden;
             let is_new = guard.branded.insert(id.clone());
             // brand_audio_session is idempotent — call it for new AND known
@@ -413,7 +413,6 @@ pub fn sync(mode: Mode) -> bool {
     };
 
     if enumerated {
-        let mut guard = book();
         guard.branded.retain(|id| seen.contains(id));
         guard.muted_by_us.retain(|id| seen.contains(id));
         if mode == Mode::Release {
@@ -434,6 +433,7 @@ pub fn sync(mode: Mode) -> bool {
 /// `"TikTok-Now"` with the app icon/group and unmuted while foreground/visible.
 pub fn ensure_foreground_audio_ready() -> bool {
     let mut unmuted_any = false;
+    let mut guard = book();
     let enumerated = unsafe {
         enumerate_app_sessions(|_, id_opt, session, volume| {
             brand_audio_session(session);
@@ -442,13 +442,12 @@ pub fn ensure_foreground_audio_ready() -> bool {
             {
                 unmuted_any = true;
                 if let Some(id) = id_opt {
-                    book().muted_by_us.remove(id);
+                    guard.muted_by_us.remove(id);
                 }
             }
         })
     };
     if enumerated {
-        let mut guard = book();
         guard.was_hidden = false;
         let hold = !guard.muted_by_us.is_empty();
         persist_marker(&mut guard, hold);

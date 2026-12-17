@@ -7,6 +7,8 @@
 // This follows the non-invasive approach used by TikTok-Now's network cache
 // hook: observe-only network hooks are acceptable; response mutation is not.
 
+import { hasElementNodes, subscribeElementMutations } from "./dom-observer";
+
 const LABEL_WORDS =
   /^(?:sponsored|promoted|advertisement|ad|paid partnership|sponsored post|promoted post)$/i;
 
@@ -144,6 +146,7 @@ export function installAdblock(enabled = true): void {
       // TikTok mutates the DOM constantly; a full document scan on every
       // mutation batch is the hot path. Cap sweeps to ~1/sec; filtering is
       // cosmetic and must remain completely separate from TikTok's API.
+      if (document.hidden) return 0;
       const now = Date.now();
       if (now - lastSweep < 900) return 0;
       lastSweep = now;
@@ -152,43 +155,32 @@ export function installAdblock(enabled = true): void {
     sweepThrottled();
     let timer: number | null = null;
     const warmupTimers: number[] = [];
-    let adObserver: MutationObserver | null = null;
+    let unsubscribeMutations: (() => void) | null = null;
     const schedule = (): void => {
-      if (timer !== null) return;
+      if (timer !== null || document.hidden) return;
       timer = window.setTimeout(() => {
         timer = null;
         sweepThrottled();
       }, 250);
     };
     const onMutations = (mutations: MutationRecord[]): void => {
-      if (timer !== null) return;
+      if (timer !== null || document.hidden) return;
       for (let i = 0; i < mutations.length; i++) {
-        const added = mutations[i].addedNodes;
-        for (let j = 0; j < added.length; j++) {
-          if (added[j] instanceof Element) {
-            schedule();
-            return;
-          }
+        if (hasElementNodes(mutations[i].addedNodes)) {
+          schedule();
+          return;
         }
       }
     };
-    try {
-      adObserver = new MutationObserver(onMutations);
-      adObserver.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-      });
-    } catch {
-      // ignore
-    }
+    unsubscribeMutations = subscribeElementMutations(onMutations);
     warmupTimers.push(window.setTimeout(schedule, 1000));
     warmupTimers.push(window.setTimeout(schedule, 3000));
     warmupTimers.push(window.setTimeout(schedule, 8000));
     window.addEventListener(
       "beforeunload",
       () => {
-        adObserver?.disconnect();
-        adObserver = null;
+        unsubscribeMutations?.();
+        unsubscribeMutations = null;
         if (timer !== null) {
           window.clearTimeout(timer);
           timer = null;

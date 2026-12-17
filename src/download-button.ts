@@ -3,6 +3,8 @@
 // (avoiding TikTok's right action rail and visible Comments drawer) with a
 // safe fixed top-right fallback when no stage is visible.
 
+import { hasElementNodes, subscribeElementMutations } from "./dom-observer";
+
 const HUD_ID = "tiktok-lyte-hud";
 const HUD_STYLE_ID = "tiktok-lyte-hud-style";
 
@@ -118,7 +120,7 @@ const ACTION_RAIL_SELECTOR =
 let busy = false;
 let revertTimer: number | undefined;
 let positionRaf: number | undefined;
-let domObserver: MutationObserver | null = null;
+let unsubscribeDomObserver: (() => void) | null = null;
 let cleanupBound = false;
 
 function ensureStyles(): void {
@@ -268,22 +270,19 @@ function updateHudPosition(): void {
   const topEdge = Math.max(baseRect.top, 60);
 
   if (stage) {
-    const drawers = stage.querySelectorAll(COMMENT_DRAWER_SELECTOR);
-    for (const drawer of drawers) {
-      if (visibleIntersectionArea(drawer) <= 0) continue;
-      const dr = drawer.getBoundingClientRect();
-      if (dr.left > baseRect.left + 180 && dr.left < rightEdge + 24) {
-        rightEdge = Math.min(rightEdge, dr.left - 12);
-      }
-    }
-
-    const rails = stage.querySelectorAll(ACTION_RAIL_SELECTOR);
-    for (const rail of rails) {
-      if (visibleIntersectionArea(rail) <= 0) continue;
-      const rr = rail.getBoundingClientRect();
-      const overlapsTop = rr.top < topEdge + 72 && rr.bottom > topEdge;
-      if (overlapsTop && rr.left > baseRect.left + 160 && rr.left < rightEdge + 12) {
-        rightEdge = Math.min(rightEdge, rr.left - 12);
+    const obstructions = stage.querySelectorAll(`${COMMENT_DRAWER_SELECTOR}, ${ACTION_RAIL_SELECTOR}`);
+    for (const node of obstructions) {
+      if (visibleIntersectionArea(node) <= 0) continue;
+      const rect = node.getBoundingClientRect();
+      if (node.matches(COMMENT_DRAWER_SELECTOR)) {
+        if (rect.left > baseRect.left + 180 && rect.left < rightEdge + 24) {
+          rightEdge = Math.min(rightEdge, rect.left - 12);
+        }
+      } else {
+        const overlapsTop = rect.top < topEdge + 72 && rect.bottom > topEdge;
+        if (overlapsTop && rect.left > baseRect.left + 160 && rect.left < rightEdge + 12) {
+          rightEdge = Math.min(rightEdge, rect.left - 12);
+        }
       }
     }
   }
@@ -307,9 +306,10 @@ function updateHudPosition(): void {
 }
 
 function schedulePositionUpdate(): void {
-  if (positionRaf !== undefined) return;
+  if (positionRaf !== undefined || document.hidden) return;
   positionRaf = window.requestAnimationFrame(() => {
     positionRaf = undefined;
+    if (document.hidden) return;
     try {
       updateHudPosition();
     } catch {
@@ -354,19 +354,13 @@ export function installDownloadButton(): void {
     cleanupBound = true;
 
     const onViewportChange = (): void => schedulePositionUpdate();
-    const hasElementNode = (nodes: NodeList): boolean => {
-      for (let i = 0; i < nodes.length; i++) {
-        if (nodes[i] instanceof Element) return true;
-      }
-      return false;
-    };
     const onDomMutation = (mutations: MutationRecord[]): void => {
-      if (positionRaf !== undefined) return;
+      if (positionRaf !== undefined || document.hidden) return;
       const hud = document.getElementById(HUD_ID);
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (hud && (m.target === hud || hud.contains(m.target))) continue;
-        if (hasElementNode(m.addedNodes) || hasElementNode(m.removedNodes)) {
+        if (hasElementNodes(m.addedNodes) || hasElementNodes(m.removedNodes)) {
           schedulePositionUpdate();
           return;
         }
@@ -375,18 +369,15 @@ export function installDownloadButton(): void {
     window.addEventListener("scroll", onViewportChange, { capture: true, passive: true });
     window.addEventListener("resize", onViewportChange, { passive: true });
 
-    if (document.documentElement) {
-      domObserver = new MutationObserver(onDomMutation);
-      domObserver.observe(document.documentElement, { childList: true, subtree: true });
-    }
+    unsubscribeDomObserver = subscribeElementMutations(onDomMutation);
 
     window.addEventListener(
       "beforeunload",
       () => {
         window.removeEventListener("scroll", onViewportChange, true);
         window.removeEventListener("resize", onViewportChange);
-        domObserver?.disconnect();
-        domObserver = null;
+        unsubscribeDomObserver?.();
+        unsubscribeDomObserver = null;
         if (revertTimer !== undefined) {
           window.clearTimeout(revertTimer);
           revertTimer = undefined;

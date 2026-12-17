@@ -167,26 +167,13 @@ pub(super) struct ProbedMediaStreams {
     pub audio_codec: Option<String>,
 }
 
-fn is_ffmpeg_h264_codec(codec: &str) -> bool {
-    matches!(
-        codec.trim().to_ascii_lowercase().as_str(),
-        "h264" | "avc" | "avc1" | "avc3" | "libx264"
-    )
-}
-
-fn is_ffmpeg_aac_codec(codec: &str) -> bool {
-    matches!(codec.trim().to_ascii_lowercase().as_str(), "aac" | "mp4a")
-}
-
 impl ProbedMediaStreams {
     pub(super) fn is_h264_video(&self) -> bool {
-        self.video_codec
-            .as_deref()
-            .is_some_and(is_ffmpeg_h264_codec)
+        self.video_codec.as_deref().is_some_and(super::is_avc_codec)
     }
 
     pub(super) fn is_aac_audio(&self) -> bool {
-        self.audio_codec.as_deref().is_some_and(is_ffmpeg_aac_codec)
+        self.audio_codec.as_deref().is_some_and(super::is_aac_codec)
     }
 
     pub(super) fn has_video(&self) -> bool {

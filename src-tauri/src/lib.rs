@@ -42,7 +42,10 @@ const INIT_JS: &str = include_str!("../../frontend/tiktok-tools.js");
 
 /// WebView2 browser arguments for the main and auxiliary windows.
 const DEFAULT_WEBVIEW_BROWSER_ARGS: &str = "\
---disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,Translate \
+--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,\
+CalculateNativeWinOcclusion,Translate,BackForwardCache \
+--disk-cache-size=67108864 \
+--media-cache-size=33554432 \
 --disable-direct-composition-video-overlays \
 --no-first-run \
 --autoplay-policy=no-user-gesture-required \
@@ -488,6 +491,14 @@ fn pause_media_for_hidden(w: &WebviewWindow) {
                         .all(is_window_hidden_in_tray);
                     if all_hidden {
                         webview_sleep::trim_process_tree_working_set();
+                        std::thread::sleep(std::time::Duration::from_millis(2200));
+                        if is_window_hidden_in_tray(&w_thread)
+                            && tiktok_app_windows(w_thread.app_handle())
+                                .iter()
+                                .all(is_window_hidden_in_tray)
+                        {
+                            webview_sleep::trim_process_tree_working_set();
+                        }
                     }
                 }
             });
@@ -665,9 +676,15 @@ fn watch_app_windows(app: AppHandle) {
     #[cfg(windows)]
     let mut audio_synced: Option<(bool, std::time::Instant)> = None;
     #[cfg(windows)]
+    let mut last_endpoint_check = std::time::Instant::now();
+    #[cfg(windows)]
     const STARTUP_AUDIO_RECONCILE: std::time::Duration = std::time::Duration::from_secs(2);
     #[cfg(windows)]
     const VISIBLE_AUDIO_RECONCILE: std::time::Duration = std::time::Duration::from_secs(15);
+    #[cfg(windows)]
+    const VISIBLE_ENDPOINT_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+    #[cfg(windows)]
+    const HIDDEN_ENDPOINT_POLL: std::time::Duration = std::time::Duration::from_secs(15);
     let mut startup_ticks = 0u32;
     let mut startup_reported = false;
 
@@ -697,6 +714,8 @@ fn watch_app_windows(app: AppHandle) {
         let mut current_foreground_labels: HashSet<String> = HashSet::new();
         #[cfg(windows)]
         let mut any_foreground = false;
+        #[cfg(windows)]
+        let mut foreground_gained = false;
 
         for win in &windows {
             let label = win.label().to_string();
@@ -726,6 +745,7 @@ fn watch_app_windows(app: AppHandle) {
                     any_foreground = true;
                     current_foreground_labels.insert(label.clone());
                     if !last_foreground_labels.contains(&label) {
+                        foreground_gained = true;
                         let _ = win.eval(
                             "if (window.__tiktoklyteEnsureForegroundAudio) \
                              window.__tiktoklyteEnsureForegroundAudio();",
@@ -739,10 +759,18 @@ fn watch_app_windows(app: AppHandle) {
 
         #[cfg(windows)]
         {
-            let endpoints = audio::active_render_endpoint_ids();
-            if endpoints != last_endpoints {
-                _audio_keepalive = audio::register_app_sessions_with_mute(all_hidden);
-                last_endpoints = endpoints;
+            let endpoint_poll = if all_hidden {
+                HIDDEN_ENDPOINT_POLL
+            } else {
+                VISIBLE_ENDPOINT_POLL
+            };
+            if last_endpoint_check.elapsed() >= endpoint_poll {
+                let endpoints = audio::active_render_endpoint_ids();
+                if endpoints != last_endpoints {
+                    _audio_keepalive = audio::register_app_sessions_with_mute(all_hidden);
+                    last_endpoints = endpoints;
+                }
+                last_endpoint_check = std::time::Instant::now();
             }
             let interval = if all_hidden {
                 HIDDEN_POLL
@@ -764,7 +792,10 @@ fn watch_app_windows(app: AppHandle) {
                 audio::sync(mode);
                 audio_synced = Some((all_hidden, std::time::Instant::now()));
             }
-            if any_foreground && audio::ensure_foreground_audio_ready() {
+            if any_foreground
+                && (foreground_gained || due)
+                && audio::ensure_foreground_audio_ready()
+            {
                 diag!("[TikTok-Lyte] Watchdog: foreground audio session unmuted");
             }
             last_foreground_labels = current_foreground_labels;

@@ -43,9 +43,7 @@ fn load(app: &AppHandle) -> Map<String, Value> {
     if let Ok(text) = std::fs::read_to_string(&path) {
         if let Ok(Value::Object(map)) = serde_json::from_str(&text) {
             let mut merged = defaults();
-            for (k, v) in map {
-                merged.insert(k, v);
-            }
+            merged.extend(map);
             return merged;
         }
     }
@@ -195,9 +193,7 @@ pub fn init(app: &AppHandle) -> SettingsState {
 
 fn merge_with_defaults(map: &Map<String, Value>) -> Value {
     let mut merged = defaults();
-    for (k, v) in map {
-        merged.insert(k.clone(), v.clone());
-    }
+    merged.extend(map.iter().map(|(k, v)| (k.clone(), v.clone())));
     Value::Object(merged)
 }
 

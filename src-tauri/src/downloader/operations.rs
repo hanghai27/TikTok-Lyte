@@ -189,34 +189,29 @@ fn collect_audio_extraction_sources(
 
     let mut video_urls = Vec::new();
     let mut seen_video = HashSet::new();
-    let push_video = |list: &mut Vec<String>, seen: &mut HashSet<String>, url: &str| {
-        let clean = url.trim();
-        if !clean.is_empty() && seen.insert(clean.to_string()) {
-            list.push(clean.to_string());
+    let mut push_format_videos = |fmt: &MediaFormat| {
+        for url in std::iter::once(fmt.video_url.as_str())
+            .chain(fmt.fallback_urls.iter().map(String::as_str))
+        {
+            let clean = url.trim();
+            if !clean.is_empty() && seen_video.insert(clean.to_string()) {
+                video_urls.push(clean.to_string());
+            }
         }
     };
 
     if let Some(it) = item {
         // Prefer progressive MP4s first since they always bundle audio + video.
         for fmt in it.formats.iter().filter(|f| !f.requires_mux) {
-            push_video(&mut video_urls, &mut seen_video, &fmt.video_url);
-            for fb in &fmt.fallback_urls {
-                push_video(&mut video_urls, &mut seen_video, fb);
-            }
+            push_format_videos(fmt);
         }
     }
     if let Some(fmt) = selected_format {
-        push_video(&mut video_urls, &mut seen_video, &fmt.video_url);
-        for fb in &fmt.fallback_urls {
-            push_video(&mut video_urls, &mut seen_video, fb);
-        }
+        push_format_videos(fmt);
     }
     if let Some(it) = item {
         for fmt in &it.formats {
-            push_video(&mut video_urls, &mut seen_video, &fmt.video_url);
-            for fb in &fmt.fallback_urls {
-                push_video(&mut video_urls, &mut seen_video, fb);
-            }
+            push_format_videos(fmt);
         }
     }
 
@@ -554,7 +549,7 @@ pub async fn download_post_selection(
             downloader_window_label.unwrap_or("downloader"),
         ))
     };
-    let referer = "https://www.tiktok.com/".to_string();
+    let referer = TIKTOK_REFERER.to_string();
     let ffmpeg_path = find_ffmpeg_binary_with_app(app);
     let ua = user_agent
         .filter(|value| !value.trim().is_empty())

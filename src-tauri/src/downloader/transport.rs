@@ -317,7 +317,7 @@ pub fn run_curl_text(
         "--user-agent",
         DEFAULT_UA,
         "--referer",
-        referer.unwrap_or("https://www.tiktok.com/"),
+        referer.unwrap_or(TIKTOK_REFERER),
         "--header",
         "Accept-Language: en-US,en;q=0.9",
         "--header",
@@ -403,14 +403,13 @@ fn inspect_via_http_cascade(
 
     let mut best: Option<InspectedPost> = None;
 
-    if let Ok(html) = run_curl_text(&page_url, cookie_header, Some("https://www.tiktok.com/")) {
+    if let Ok(html) = run_curl_text(&page_url, cookie_header, Some(TIKTOK_REFERER)) {
         best = extract_post_from_html_with_user(&html, Some(&video_id), user_hint.as_deref());
     }
 
     if best.as_ref().map_or(true, |p| p.items.is_empty()) {
         let embed_url = format!("https://www.tiktok.com/embed/v2/{video_id}");
-        if let Ok(html) = run_curl_text(&embed_url, cookie_header, Some("https://www.tiktok.com/"))
-        {
+        if let Ok(html) = run_curl_text(&embed_url, cookie_header, Some(TIKTOK_REFERER)) {
             if let Some(post) =
                 extract_post_from_html_with_user(&html, Some(&video_id), user_hint.as_deref())
             {
@@ -433,7 +432,7 @@ fn inspect_via_http_cascade(
                 "https://www.tiktok.com/oembed?url={}",
                 percent_encode_component(oembed_target)
             );
-            if let Ok(raw) = run_curl_text(&oembed_url, None, Some("https://www.tiktok.com/")) {
+            if let Ok(raw) = run_curl_text(&oembed_url, None, Some(TIKTOK_REFERER)) {
                 if let Some(meta_post) = extract_oembed_metadata(&raw, Some(&video_id)) {
                     post = merge_inspected_post(post, meta_post);
                 }

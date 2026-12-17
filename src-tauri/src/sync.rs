@@ -6,6 +6,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::settings::SettingsState;
 
+const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_UPDATE_YML_BYTES: u64 = 256 * 1024;
+
 /// One shared HTTP client for all sync/update checks — avoids rebuilding the
 /// TLS connector per call. Per-request timeouts are set on each builder.
 fn http_client() -> &'static reqwest::Client {
@@ -184,10 +187,26 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
 
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_MANIFEST_BYTES)
+    {
+        return json!({
+            "state": "error",
+            "message": "Tệp manifest vượt quá kích thước cho phép."
+        });
+    }
+
     let body = match response.text().await {
         Ok(t) => t,
         Err(e) => return json!({ "state": "error", "message": e.to_string() }),
     };
+    if body.len() as u64 > MAX_MANIFEST_BYTES {
+        return json!({
+            "state": "error",
+            "message": "Tệp manifest vượt quá kích thước cho phép."
+        });
+    }
     let manifest: Manifest = match serde_json::from_str(&body) {
         Ok(m) => m,
         Err(e) => {
@@ -291,17 +310,30 @@ pub async fn update_check(app: AppHandle) -> Result<Value, String> {
     } else {
         format!("{feed}/latest.yml")
     };
-    let text = http_client()
+    let response = http_client()
         .get(&yml_url)
         .timeout(Duration::from_secs(10))
         .send()
         .await
         .map_err(|e| e.to_string())?
         .error_for_status()
-        .map_err(|e| e.to_string())?
-        .text()
-        .await
         .map_err(|e| e.to_string())?;
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_UPDATE_YML_BYTES)
+    {
+        return Ok(json!({
+            "state": "error",
+            "message": "Tệp latest.yml vượt quá kích thước cho phép."
+        }));
+    }
+    let text = response.text().await.map_err(|e| e.to_string())?;
+    if text.len() as u64 > MAX_UPDATE_YML_BYTES {
+        return Ok(json!({
+            "state": "error",
+            "message": "Tệp latest.yml vượt quá kích thước cho phép."
+        }));
+    }
 
     // latest.yml is YAML; we only need the top-level `version:` scalar.
     let remote_version = text

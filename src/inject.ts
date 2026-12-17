@@ -12,8 +12,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { installAdblock } from "./adblock";
+import { subscribeElementMutations } from "./dom-observer";
 import { activateDownload, installDownloadButton } from "./download-button";
-
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -37,7 +37,7 @@ function fixPictureSources(root: ParentNode = document): void {
 }
 
 let pictureFixTimer: number | undefined;
-let pictureObserver: MutationObserver | null = null;
+let unsubscribePictureObserver: (() => void) | null = null;
 const pendingPictureRoots = new Set<Element>();
 
 function flushPictureFixes(): void {
@@ -82,12 +82,7 @@ function installPictureSourceFix(): void {
     document.addEventListener("DOMContentLoaded", () => fixPictureSources(), { once: true });
   }
   // TikTok mutates the feed constantly — scope fixes to newly added subtrees.
-  const root = document.documentElement || document;
-  pictureObserver = new MutationObserver(schedulePictureFix);
-  pictureObserver.observe(root, {
-    childList: true,
-    subtree: true,
-  });
+  unsubscribePictureObserver = subscribeElementMutations(schedulePictureFix);
 }
 
 if (!window.__tiktoklyteInjectEntryInstalled) {
@@ -125,8 +120,8 @@ if (!window.__tiktoklyteInjectEntryInstalled) {
     "beforeunload",
     () => {
       document.removeEventListener("keydown", onDownloadShortcut, true);
-      pictureObserver?.disconnect();
-      pictureObserver = null;
+      unsubscribePictureObserver?.();
+      unsubscribePictureObserver = null;
       pendingPictureRoots.clear();
       if (pictureFixTimer !== undefined) {
         window.clearTimeout(pictureFixTimer);

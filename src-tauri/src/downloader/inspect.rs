@@ -117,28 +117,13 @@ fn tag_blocks<'a>(source: &'a str, tag: &str) -> Vec<&'a str> {
 
 fn audio_codec_rank(codecs: &str) -> u8 {
     let c = codecs.trim().to_ascii_lowercase();
-    if c.contains("mp4a") || c.contains("aac") {
+    if is_aac_codec(&c) {
         3
     } else if c.contains("opus") {
         0
     } else {
         1
     }
-}
-
-fn matches_codec_token(lower: &str, token: &str) -> bool {
-    lower
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|part| part == token)
-}
-
-fn is_avc_codec(codecs: &str) -> bool {
-    let c = codecs.trim().to_ascii_lowercase();
-    c.contains("avc1")
-        || c.contains("avc3")
-        || c.contains("h264")
-        || c.contains("h.264")
-        || matches_codec_token(&c, "avc")
 }
 
 fn is_hevc_codec(codecs: &str) -> bool {

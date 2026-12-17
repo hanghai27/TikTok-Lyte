@@ -99,6 +99,9 @@
         }
       });
       darkCanvasObserver.observe(document, { childList: true, subtree: true });
+      window.addEventListener('beforeunload', function () {
+        darkCanvasObserver.disconnect();
+      }, { once: true });
     }
   }
 
@@ -157,24 +160,126 @@
 
   // ── Network Cache Hook (Early, catches TikTok feed/detail JSON) ──────────
   var _ttnowItemCache = new Map<string, { payload: string; ts: number }>();
-  var _TTNOW_CACHE_TTL_MS = 10 * 60 * 1000;
+  var _ttnowCacheBytes = 0;
+  var _TTNOW_CACHE_TTL_MS = 5 * 60 * 1000;
+  var _TTNOW_CACHE_MAX_ITEMS = 40;
+  var _TTNOW_CACHE_MAX_BYTES = 2 * 1024 * 1024;
+  var _TTNOW_MAX_SINGLE_PAYLOAD_BYTES = 512 * 1024;
+  var _TTNOW_MAX_INGEST_TEXT_BYTES = 4 * 1024 * 1024;
+
+  function pickRecordFields(src: TikTokApiRecord | null, keys: readonly string[]): TikTokApiRecord | undefined {
+    if (!src) return undefined;
+    var out: TikTokApiRecord = {};
+    var hasAny = false;
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (src[k] !== undefined) {
+        out[k] = src[k];
+        hasAny = true;
+      }
+    }
+    return hasAny ? out : undefined;
+  }
+
+  function compactImagePostForCache(raw: unknown): TikTokApiRecord | undefined {
+    var post = asTikTokApiRecord(raw);
+    if (!post) return undefined;
+    var images = asUnknownArray(post.images);
+    if (!images) return undefined;
+    var compactImages: TikTokApiRecord[] = [];
+    for (var i = 0; i < images.length; i++) {
+      var entry = pickRecordFields(asTikTokApiRecord(images[i]), [
+        'imageWidth', 'width', 'imageHeight', 'height',
+        'imageURL', 'display_image', 'imageUrl', 'thumbnail'
+      ]);
+      if (entry) compactImages.push(entry);
+    }
+    return compactImages.length ? { images: compactImages } : undefined;
+  }
+
+  function compactTikTokItemForCache(rawItem: TikTokApiRecord): TikTokApiRecord | null {
+    var item = asTikTokApiRecord(rawItem.itemInfo?.itemStruct) || rawItem;
+    var id = String(item.id || item.aweme_id || '');
+    if (!/^\d{15,22}$/.test(id)) return null;
+    if (!item.video && !item.imagePost && !item.image_post_info) return null;
+
+    var compact: TikTokApiRecord = {};
+    var scalarKeys = [
+      'id', 'aweme_id', 'videoId', 'desc', 'caption', 'title',
+      'createTime', 'create_time', 'nickname', 'authorName',
+      'authorUniqueId', 'username'
+    ];
+    for (var i = 0; i < scalarKeys.length; i++) {
+      var sk = scalarKeys[i];
+      if (item[sk] !== undefined) compact[sk] = item[sk];
+    }
+    if (typeof item.author === 'string') {
+      compact.author = item.author;
+    } else {
+      var slimAuthor = pickRecordFields(asTikTokApiRecord(item.author), [
+        'uniqueId', 'unique_id', 'shortId', 'nickname', 'name'
+      ]);
+      if (slimAuthor) compact.author = slimAuthor;
+    }
+    var slimMusic = pickRecordFields(asTikTokApiRecord(item.music), [
+      'title', 'authorName', 'author', 'playUrl', 'play_url'
+    ]);
+    if (slimMusic) compact.music = slimMusic;
+    var slimVideo = pickRecordFields(asTikTokApiRecord(item.video), [
+      'width', 'Width', 'height', 'Height', 'bitrate',
+      'originCover', 'cover', 'dynamicCover', 'origin_cover',
+      'bitrateInfo', 'bit_rate', 'video_dash_manifest', 'dashManifest',
+      'downloadAddr', 'download_addr', 'playAddr', 'play_addr'
+    ]);
+    if (slimVideo) compact.video = slimVideo;
+    var slimImagePost = compactImagePostForCache(item.imagePost);
+    if (slimImagePost) compact.imagePost = slimImagePost;
+    var slimImageInfo = compactImagePostForCache(item.image_post_info);
+    if (slimImageInfo) compact.image_post_info = slimImageInfo;
+    return compact;
+  }
+
+  function deleteCacheEntry(id: string): void {
+    var prev = _ttnowItemCache.get(id);
+    if (!prev) return;
+    _ttnowItemCache.delete(id);
+    _ttnowCacheBytes = Math.max(0, _ttnowCacheBytes - prev.payload.length);
+  }
+
+  function pruneTikTokItemCache(
+    maxItems: number = _TTNOW_CACHE_MAX_ITEMS,
+    maxBytes: number = _TTNOW_CACHE_MAX_BYTES
+  ): void {
+    if (_ttnowItemCache.size === 0) return;
+    var now = Date.now();
+    _ttnowItemCache.forEach(function (entry, key) {
+      if (now - entry.ts > _TTNOW_CACHE_TTL_MS) {
+        deleteCacheEntry(key);
+      }
+    });
+    while (_ttnowItemCache.size > maxItems || _ttnowCacheBytes > maxBytes) {
+      var oldest = _ttnowItemCache.keys().next().value;
+      if (oldest === undefined) break;
+      deleteCacheEntry(oldest);
+    }
+  }
+
   function cacheTikTokItem(item: TikTokApiRecord): void {
     if (!item || typeof item !== 'object') return;
-    var id = String(item.id || item.aweme_id || item.itemInfo?.itemStruct?.id || '');
-    if (!/^\d{15,22}$/.test(id)) return;
+    var slim = compactTikTokItemForCache(item);
+    if (!slim) return;
+    var id = String(slim.id || slim.aweme_id || '');
     var payload = '';
     try {
-      payload = JSON.stringify(item);
+      payload = JSON.stringify(slim);
     } catch (_) {
       return;
     }
-    if (!payload) return;
-    if (_ttnowItemCache.has(id)) _ttnowItemCache.delete(id);
+    if (!payload || payload.length > _TTNOW_MAX_SINGLE_PAYLOAD_BYTES) return;
+    deleteCacheEntry(id);
     _ttnowItemCache.set(id, { payload: payload, ts: Date.now() });
-    if (_ttnowItemCache.size > 120) {
-      var oldest = _ttnowItemCache.keys().next().value;
-      if (oldest !== undefined) _ttnowItemCache.delete(oldest);
-    }
+    _ttnowCacheBytes += payload.length;
+    pruneTikTokItemCache(_TTNOW_CACHE_MAX_ITEMS, _TTNOW_CACHE_MAX_BYTES);
   }
 
   function getCachedTikTokItem(id: string): string {
@@ -182,20 +287,10 @@
     var entry = _ttnowItemCache.get(id);
     if (!entry) return '';
     if (Date.now() - entry.ts > _TTNOW_CACHE_TTL_MS) {
-      _ttnowItemCache.delete(id);
+      deleteCacheEntry(id);
       return '';
     }
     return entry.payload || '';
-  }
-
-  function pruneExpiredTikTokItemCache(): void {
-    if (_ttnowItemCache.size === 0) return;
-    var now = Date.now();
-    _ttnowItemCache.forEach(function (entry, key) {
-      if (now - entry.ts > _TTNOW_CACHE_TTL_MS) {
-        _ttnowItemCache.delete(key);
-      }
-    });
   }
 
   function cacheRecordList(value: unknown): void {
@@ -208,7 +303,9 @@
   }
 
   function ingestTikTokJsonText(text: string): void {
-    if (!text || text.length < 40 || text.charAt(0) !== '{') return;
+    if (!text || text.length < 40 || text.length > _TTNOW_MAX_INGEST_TEXT_BYTES || text.charAt(0) !== '{') {
+      return;
+    }
     try {
       const parsed: unknown = JSON.parse(text);
       const data = asTikTokApiRecord(parsed);
@@ -287,6 +384,8 @@
   function start() {
     if (window.__tiktoklyteEngineStarted) return;
     window.__tiktoklyteEngineStarted = true;
+    const pageAbort = typeof AbortController === 'function' ? new AbortController() : null;
+    const pageSignal = pageAbort?.signal;
     try {
       window.__tiktoklyte_is_dm = function () {
         return location.pathname === '/messages' || location.pathname.indexOf('/messages/') === 0;
@@ -429,7 +528,7 @@
           || target.closest('[class*="puzzle"]')) {
           e.preventDefault();
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       var styleParent = document.head || document.documentElement;
       if (styleParent && !document.getElementById('TikTok-Lyte-captcha-fix')) {
@@ -588,7 +687,7 @@
         if (t.tagName === 'VIDEO' || t.closest(PLAYER_SEL)) {
           e.preventDefault();
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       document.addEventListener('dblclick', function (e) {
         if (window.__tiktoklyte_is_dm()) return;
@@ -602,7 +701,7 @@
             if (sel) sel.removeAllRanges();
           } catch (_) {}
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       // ── 3. Smart Scroll Targeting ────────────────────────────────────────
       var _scrollContainerCache: { el: Element | null; at: number } = { el: null, at: 0 };
@@ -749,7 +848,7 @@
             ev.target.__ttnowGuardSrc = '';
           }
           mountGuardMark(ev.target, true);
-        }, true);
+        }, { capture: true, signal: pageSignal });
       });
 
       function maybeStartupUnmute(v: HTMLVideoElement | null): void {
@@ -916,16 +1015,16 @@
       // each media element receives its handlers only once and prune distant
       // paused buffers to keep GPU/decoder memory low.
       function scanVideoElements() {
-        if (!isTikTokPage || window.__tiktoklyte_is_dm()) return;
+        if (!isTikTokPage || document.hidden || window.__tiktoklyte_is_dm()) return;
         var videos = document.querySelectorAll('video');
-        var shouldPruneOffscreen = !document.hidden && videos.length > 3;
+        var shouldPruneOffscreen = videos.length > 2;
         var viewportH = window.innerHeight || 800;
         for (var i = 0; i < videos.length; i++) {
           var vid = videos[i];
           setupVideoListeners(vid);
           if (shouldPruneOffscreen && vid !== activeVideo && vid.paused && !vid.dataset.ttnowPrunedSrc) {
             var rect = vid.getBoundingClientRect();
-            if (rect.bottom < -viewportH * 2.5 || rect.top > viewportH * 3.5) {
+            if (rect.bottom < -viewportH * 1.5 || rect.top > viewportH * 1.5) {
               releaseVideoDecoderBuffer(vid, true);
             }
           }
@@ -1282,8 +1381,8 @@
           var reason = err instanceof Error ? err.message : (typeof err === 'string' ? err : String(err));
           try { console.error('[TikTok-Lyte] open_downloader_window failed:', err); } catch (_) {}
           showToast(reason
-            ? ('Could not open TikTok-Lyte Downloader: ' + reason)
-            : 'Could not open TikTok-Lyte Downloader');
+            ? ('Không thể mở Trình tải xuống TikTok-Lyte: ' + reason)
+            : 'Không thể mở Trình tải xuống TikTok-Lyte');
           return false;
         }
       }
@@ -1537,7 +1636,7 @@
           dx: 0, dy: 0, active: false, bailed: false, moved: false,
           savedTrackStyle: ctx.track ? ctx.track.getAttribute('style') : null
         };
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       document.addEventListener('pointermove', function (e) {
         if (!_carouselDrag) return;
@@ -1558,7 +1657,7 @@
           d.ctx.track.style.transition = 'none';
           d.ctx.track.style.transform = 'translateX(' + d.dx + 'px)';
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       function resetCarouselDrag() {
         if (!_carouselDrag) return null;
@@ -1581,10 +1680,10 @@
         if (d.dx < 0 && d.ctx.next) d.ctx.next.click();
         else if (d.dx > 0 && d.ctx.prev) d.ctx.prev.click();
         if (d.moved) { _suppressClickUntil = Date.now() + 400; _suppressClickWrap = d.ctx.wrap; }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
-      document.addEventListener('pointercancel', resetCarouselDrag, true);
-      window.addEventListener('blur', resetCarouselDrag);
+      document.addEventListener('pointercancel', resetCarouselDrag, { capture: true, signal: pageSignal });
+      window.addEventListener('blur', resetCarouselDrag, { signal: pageSignal });
 
       document.addEventListener('click', function (e) {
         const target = asElement(e.target);
@@ -1594,7 +1693,7 @@
           e.preventDefault();
           e.stopPropagation();
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       // ── Unified Debounced MutationObserver (Zero full-page innerText) ────
       var _scanTimer: number | null = null;
@@ -1658,6 +1757,7 @@
       stageMutationObserver.observe(document.documentElement, { childList: true, subtree: true });
 
       window.addEventListener('beforeunload', function () {
+        pageAbort?.abort();
         stageMutationObserver.disconnect();
         observer.disconnect();
         if (_scanTimer !== null) window.clearTimeout(_scanTimer);
@@ -1668,28 +1768,32 @@
         }
         _themeTimers = [];
         document.querySelectorAll<HTMLVideoElement>('video').forEach(mountGuardReleaseTree);
+        _ttnowItemCache.clear();
+        _ttnowCacheBytes = 0;
         _playingAudios = [];
         _scrollContainerCache = { el: null, at: 0 };
+        _suppressClickWrap = null;
+        _carouselDrag = null;
         activeVideo = null;
       }, { once: true });
 
       window.addEventListener('scroll', function () {
         scheduleStageScan();
-      }, { capture: true, passive: true });
+      }, { capture: true, passive: true, signal: pageSignal });
       window.addEventListener('resize', function () {
         scheduleStageScan();
-      }, { passive: true });
+      }, { passive: true, signal: pageSignal });
 
       if (document.readyState === 'complete') {
         scanVideoElements();
       } else {
-        window.addEventListener('load', scanVideoElements, { once: true });
+        window.addEventListener('load', scanVideoElements, { once: true, signal: pageSignal });
       }
 
       // ── 5b. Pause-on-Minimize & Resume-on-Restore ────────────────────────
       window.__onWindowHidden = function () {
         _scrollContainerCache = { el: null, at: 0 };
-        pruneExpiredTikTokItemCache();
+        pruneTikTokItemCache(8, 512 * 1024);
         var v = fallbackActiveVideo();
         var wasPlaying = !!(v && !v.paused);
         _playingAudios = Array.from(document.querySelectorAll('audio')).filter(function (a) { return !a.paused; });
@@ -1709,13 +1813,13 @@
           _mutedByHide = !v.muted;
           if (!v.muted) v.muted = true;
         }
-        // Flush decoder/network readahead buffers on offscreen videos and set
+        // Flush decoder/network readahead buffers on non-active/offscreen videos and set
         // preload='none' everywhere so delayed WebView2 suspension drops RAM/VRAM.
         var vh = window.innerHeight || 800;
         document.querySelectorAll<HTMLVideoElement>('video').forEach(function (vid) {
           if (vid !== v) {
             var rect = vid.getBoundingClientRect();
-            if (rect.bottom < 0 || rect.top > vh) {
+            if (rect.bottom < -vh * 0.25 || rect.top > vh * 1.25) {
               releaseVideoDecoderBuffer(vid, true);
               return;
             }
@@ -1775,7 +1879,7 @@
           window.__tiktoklyteEnsureForegroundAudio();
         }
         syncPollTick();
-      });
+      }, { signal: pageSignal });
 
       // ── Theme Background Sync (TTNOWBG:r,g,b) ────────────────────────────
       var _lastThemeBgKey: string | null = null;
@@ -2083,19 +2187,18 @@
         } else if (key === 'r') {
           window.location.reload();
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       window.addEventListener('focusout', function (e) {
         if (isTextField(asElement(e.target)) && !isTextField(asElement(document.activeElement))) {
           window.__tiktoklyte_typing = false;
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
       // ── 7. Adaptive Idle-Aware Polling (Handle + Stage + BG Sync) ────────
       var POLL_ACTIVE_MS = 1000;
       var POLL_IDLE_MS = 5000;
       var POLL_DEEP_IDLE_MS = 15000;
-      var POLL_HIDDEN_MS = 30000;
       var USER_IDLE_AFTER_MS = 15000;
       var USER_DEEP_IDLE_AFTER_MS = 60000;
       var _lastActivity = Date.now();
@@ -2105,7 +2208,6 @@
       var _lastReportedHandle = '';
 
       function pollIntervalMs() {
-        if (document.hidden) return POLL_HIDDEN_MS;
         var idleFor = Date.now() - _lastActivity;
         if (idleFor >= USER_DEEP_IDLE_AFTER_MS) return POLL_DEEP_IDLE_MS;
         if (idleFor >= USER_IDLE_AFTER_MS) return POLL_IDLE_MS;
@@ -2114,7 +2216,7 @@
 
       function pollTick() {
         _pollTimer = null;
-        if (_pollRunning) return;
+        if (document.hidden || _pollRunning) return;
         _pollRunning = true;
         try {
           var handle = getTikTokUserHandle();
@@ -2139,7 +2241,7 @@
       }
 
       function armPollTick() {
-        if (_pollTimer !== null) return;
+        if (_pollTimer !== null || document.hidden) return;
         _pollTimer = window.setTimeout(pollTick, pollIntervalMs());
       }
 
@@ -2156,9 +2258,9 @@
         syncPollTick();
       }
 
-      window.addEventListener('pointerdown', markUserActive, { capture: true, passive: true });
-      window.addEventListener('keydown', markUserActive, { capture: true, passive: true });
-      window.addEventListener('wheel', markUserActive, { capture: true, passive: true });
+      window.addEventListener('pointerdown', markUserActive, { capture: true, passive: true, signal: pageSignal });
+      window.addEventListener('keydown', markUserActive, { capture: true, passive: true, signal: pageSignal });
+      window.addEventListener('wheel', markUserActive, { capture: true, passive: true, signal: pageSignal });
       armPollTick();
 
       // ── 8. Global External Link Opener ───────────────────────────────────
@@ -2208,7 +2310,7 @@
           e.stopImmediatePropagation();
           window.__tiktoklyte_open(a.href || href);
         }
-      }, true);
+      }, { capture: true, signal: pageSignal });
 
     } catch (e) {
       try { console.error('[TikTok-Lyte] init failed:', e); } catch (_) {}
