@@ -943,7 +943,13 @@ fn builds_finalize_mp4_args_for_copy_and_adaptive_h264_transcode_modes() {
     let video = Path::new("in.mp4");
     let audio = Path::new("in_audio.m4a");
 
-    let args = ffmpeg::build_finalize_mp4_args(video, None, true, true, true);
+    let args = ffmpeg::build_finalize_mp4_args_for_mode(
+        video,
+        None,
+        ffmpeg::resolve_finalize_encode_mode(true),
+        true,
+        true,
+    );
     let h264_aac_copy = to_strs(args);
     assert_eq!(
         h264_aac_copy,
@@ -1039,7 +1045,13 @@ fn builds_finalize_mp4_args_for_copy_and_adaptive_h264_transcode_modes() {
             ffmpeg::preferred_transcode_mode_with_latch(true),
             ffmpeg::VideoEncodeMode::Libx264
         );
-        let mf_args = ffmpeg::build_finalize_mp4_args(video, None, false, true, true);
+        let mf_args = ffmpeg::build_finalize_mp4_args_for_mode(
+            video,
+            None,
+            ffmpeg::resolve_finalize_encode_mode(false),
+            true,
+            true,
+        );
         assert_eq!(
             to_strs(mf_args),
             vec![
@@ -1079,7 +1091,13 @@ fn builds_finalize_mp4_args_for_copy_and_adaptive_h264_transcode_modes() {
             ffmpeg::preferred_transcode_mode_with_latch(true),
             ffmpeg::VideoEncodeMode::Libx264
         );
-        let vt_args = ffmpeg::build_finalize_mp4_args(video, None, false, true, true);
+        let vt_args = ffmpeg::build_finalize_mp4_args_for_mode(
+            video,
+            None,
+            ffmpeg::resolve_finalize_encode_mode(false),
+            true,
+            true,
+        );
         assert_eq!(
             to_strs(vt_args),
             vec![

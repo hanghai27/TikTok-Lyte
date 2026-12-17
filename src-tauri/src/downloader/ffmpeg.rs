@@ -384,9 +384,7 @@ fn preferred_transcode_mode() -> VideoEncodeMode {
 
 fn push_video_encode_args(args: &mut Vec<std::ffi::OsString>, mode: VideoEncodeMode) {
     match mode {
-        VideoEncodeMode::Copy => {
-            args.extend(["-c:v".into(), "copy".into()]);
-        }
+        VideoEncodeMode::Copy => args.extend(["-c:v".into(), "copy".into()]),
         #[cfg(target_os = "windows")]
         VideoEncodeMode::MediaFoundation => {
             args.extend([
@@ -478,20 +476,13 @@ pub(super) fn build_finalize_mp4_args_for_mode(
     args
 }
 
-/// Build FFmpeg arguments using `-c:v copy` for H.264 or the current platform's H.264 encoder.
-pub(super) fn build_finalize_mp4_args(
-    input_mp4: &Path,
-    optional_audio: Option<&Path>,
-    video_is_h264: bool,
-    has_audio: bool,
-    audio_is_aac: bool,
-) -> Vec<std::ffi::OsString> {
-    let mode = if video_is_h264 {
+/// Resolve the active `VideoEncodeMode`: `-c:v copy` for H.264, otherwise platform encoder.
+pub(super) fn resolve_finalize_encode_mode(video_is_h264: bool) -> VideoEncodeMode {
+    if video_is_h264 {
         VideoEncodeMode::Copy
     } else {
         preferred_transcode_mode()
-    };
-    build_finalize_mp4_args_for_mode(input_mp4, optional_audio, mode, has_audio, audio_is_aac)
+    }
 }
 
 /// Remux H.264 instantly (`-c:v copy`) or transcode HEVC/AV1/VP9 to H.264 + AAC MP4,
@@ -504,7 +495,6 @@ pub(super) fn finalize_mp4_ffmpeg(
     audio_probe: Option<&ProbedMediaStreams>,
     output_mp4: &Path,
 ) -> Result<(), String> {
-    let video_is_h264 = video_probe.is_h264_video();
     let (has_audio, audio_is_aac) = if optional_audio.is_some() {
         (
             true,
@@ -513,43 +503,32 @@ pub(super) fn finalize_mp4_ffmpeg(
     } else {
         (video_probe.has_audio(), video_probe.is_aac_audio())
     };
-    let mode = if video_is_h264 {
-        VideoEncodeMode::Copy
-    } else {
-        preferred_transcode_mode()
+    let mode = resolve_finalize_encode_mode(video_probe.is_h264_video());
+    let run_mode = |encode_mode: VideoEncodeMode| {
+        let args = build_finalize_mp4_args_for_mode(
+            input_mp4,
+            optional_audio,
+            encode_mode,
+            has_audio,
+            audio_is_aac,
+        );
+        run_ffmpeg_atomic(
+            ffmpeg,
+            &args,
+            output_mp4,
+            "compat",
+            "mp4",
+            encode_mode.operation_name(),
+        )
     };
-    let args =
-        build_finalize_mp4_args_for_mode(input_mp4, optional_audio, mode, has_audio, audio_is_aac);
-    let primary_res = run_ffmpeg_atomic(
-        ffmpeg,
-        &args,
-        output_mp4,
-        "compat",
-        "mp4",
-        mode.operation_name(),
-    );
 
-    let Err(primary_err) = primary_res else {
+    let Err(primary_err) = run_mode(mode) else {
         return Ok(());
     };
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     if mode.supports_libx264_fallback() {
-        let fallback_args = build_finalize_mp4_args_for_mode(
-            input_mp4,
-            optional_audio,
-            VideoEncodeMode::Libx264,
-            has_audio,
-            audio_is_aac,
-        );
-        return match run_ffmpeg_atomic(
-            ffmpeg,
-            &fallback_args,
-            output_mp4,
-            "compat",
-            "mp4",
-            VideoEncodeMode::Libx264.operation_name(),
-        ) {
+        return match run_mode(VideoEncodeMode::Libx264) {
             Ok(()) => {
                 let _ = PREFERRED_H264_ENCODER_FAILED.set(true);
                 Ok(())
