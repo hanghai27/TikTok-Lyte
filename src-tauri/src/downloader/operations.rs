@@ -434,12 +434,8 @@ async fn download_bundle_mode(
             requires_mux: fmt.requires_mux,
             audio_url: resolve_fallback_audio_url(fmt, post, has_ffmpeg),
         };
-        let fallback_candidates = collect_item_fallback_candidates(
-            item,
-            fmt,
-            has_ffmpeg,
-            post.music_url.as_deref(),
-        );
+        let fallback_candidates =
+            collect_item_fallback_candidates(item, fmt, has_ffmpeg, post.music_url.as_deref());
         let ffmpeg_ref = Arc::clone(&shared_ffmpeg);
         let ref_ref = Arc::clone(&shared_referer);
         let ua_ref = Arc::clone(&shared_ua);

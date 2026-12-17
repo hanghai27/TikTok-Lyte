@@ -144,14 +144,11 @@ TikTok website changes cannot be guaranteed to self-repair automatically. Keep t
   before any shell command runs.
 - No telemetry. Diagnostics are opt-in (`diag!` logs in debug builds only).
 
-## Tuyên bố miễn trừ trách nhiệm pháp lý
+## Legal Disclaimer
 
-⚠️ Legal Disclaimer: TikTok-Now is an independent, unofficial open-source desktop client authored by hanghai27 (@hanghai27). It is not affiliated with, sponsored by, or endorsed by TikTok Ltd. or ByteDance Ltd. TikTok is a registered trademark of its respective owner.
+⚠️ **Legal Disclaimer:** TikTok-Lyte is an independent, unofficial open-source desktop client authored by [@hanghai27](https://github.com/hanghai27). It is not affiliated with, sponsored by, or endorsed by TikTok Ltd. or ByteDance Ltd. TikTok is a registered trademark of its respective owner.
 
-The application is provided "as is" without warranty of any kind. Use it responsibly and in
-compliance with the TikTok Terms of Service and applicable laws in your jurisdiction.
-Downloading or redistributing TikTok content may be restricted by those terms; the authors
-accept no liability for how the software is used.
+The application is provided "as is" without warranty of any kind. Use it responsibly and in compliance with the TikTok Terms of Service and applicable laws in your jurisdiction. Downloading or redistributing TikTok content may be restricted by those terms; the authors accept no liability for how the software is used.
 
 ## License
 
