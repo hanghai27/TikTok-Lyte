@@ -373,7 +373,10 @@ pub(super) fn preferred_transcode_mode_with_latch(preferred_failed: bool) -> Vid
 fn preferred_transcode_mode() -> VideoEncodeMode {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
-        let failed = PREFERRED_H264_ENCODER_FAILED.get().copied().unwrap_or(false);
+        let failed = PREFERRED_H264_ENCODER_FAILED
+            .get()
+            .copied()
+            .unwrap_or(false);
         preferred_transcode_mode_with_latch(failed)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
