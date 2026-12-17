@@ -402,6 +402,10 @@ async fn download_bundle_mode(
             pick_item_format_with_ffmpeg(item, None, has_ffmpeg)
         };
         let Some(fmt) = chosen else {
+            indexed_results.push((
+                idx,
+                Err("Mục này không có định dạng tải xuống khả dụng.".to_string()),
+            ));
             completed_items += 1;
             emit_bundle_progress(app, downloader_window_label, completed_items, item_count);
             continue;
@@ -466,6 +470,10 @@ async fn download_bundle_mode(
     }
 
     let (saved_paths, warning) = summarize_bundle_results(indexed_results);
+    if saved_paths.is_empty() {
+        return Err(warning.unwrap_or_else(|| "Tải bài đăng thất bại.".to_string()));
+    }
+
     let caption_path = save_caption_file(
         app,
         post.clone(),
@@ -487,10 +495,6 @@ async fn download_bundle_mode(
         .ok(),
         Err(_) => None,
     };
-
-    if saved_paths.is_empty() && caption_path.is_none() {
-        return Err(warning.unwrap_or_else(|| "Tải bài đăng thất bại.".to_string()));
-    }
 
     Ok(DownloadOutcome {
         saved_paths,

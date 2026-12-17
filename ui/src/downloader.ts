@@ -272,17 +272,19 @@
     const hasPost = Boolean(currentPost && Array.isArray(items) && items.length);
     const slideIdx = currentSlideIndex();
     const hasAnyVideo = hasPost && items.some(item => item.kind === "video");
-    const isImageOnlyPost = Boolean(hasPost && !items.some(item => item.kind === "video"));
+    const hasMusicUrl = Boolean(hasPost && currentPost?.musicUrl);
+    const isImageOnlyPost = Boolean(hasPost && !hasAnyVideo);
 
     slideSelect.disabled = busy || !hasPost;
     formatSelect.disabled = busy || !hasPost;
     prevSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx <= 0;
     nextSlideBtn.disabled = busy || !hasPost || items.length <= 1 || slideIdx >= items.length - 1;
     downloadSelectedBtn.disabled = busy || !hasPost;
+    const showAudioBtn = hasAnyVideo || hasMusicUrl;
     const canDownloadAudio = Boolean(
-      hasAnyVideo && (currentPost?.musicUrl || currentPost?.ffmpegAvailable)
+      hasMusicUrl || (hasAnyVideo && currentPost?.ffmpegAvailable)
     );
-    downloadAudioBtn.hidden = !hasAnyVideo;
+    downloadAudioBtn.hidden = !showAudioBtn;
     downloadAudioBtn.disabled = busy || !canDownloadAudio;
     downloadAudioBtn.title = currentPost?.musicUrl
       ? "Tải trực tiếp music.playUrl hoặc remux sang M4A không mã hóa lại"
@@ -615,11 +617,12 @@
       updateUrlControls();
     }
     renderMetaChips(post);
+    const hasAnyVideo = Array.isArray(post.items) && post.items.some(item => item.kind === "video");
     engineBadge.textContent = post.ffmpegAvailable
       ? "FFmpeg · H.264 / M4A"
       : post.musicUrl
-        ? "MP4 · M4A trực tiếp"
-        : "MP4 trực tiếp";
+        ? (hasAnyVideo ? "MP4 · M4A trực tiếp" : "Ảnh · M4A trực tiếp")
+        : (hasAnyVideo ? "MP4 trực tiếp" : "Ảnh gốc");
     engineBadge.setAttribute("data-ready", post.ffmpegAvailable ? "ffmpeg" : "progressive");
     captionInput.value = post.caption || "";
 

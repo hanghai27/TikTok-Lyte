@@ -1379,7 +1379,14 @@ async fn download_post_selection(
 ) -> Result<downloader::DownloadOutcome, String> {
     let source_label = source_window_label(&app);
     let cookie_header = downloader::tiktok_auth_cookies(&app, &source_label);
-    let post_url = post.post_url.clone();
+    let is_photo_post = !post.items.is_empty() && post.items.iter().all(|i| i.kind == "image");
+    let post_url = if downloader::video_id_from_url(&post.post_url).is_some() {
+        post.post_url.clone()
+    } else if !post.video_id.trim().is_empty() {
+        downloader::canonical_post_url(&post.username, &post.video_id, is_photo_post)
+    } else {
+        post.post_url.clone()
+    };
     let first_attempt = downloader::download_post_selection(
         &app,
         post,

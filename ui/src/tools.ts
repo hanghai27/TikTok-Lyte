@@ -1432,10 +1432,25 @@
             if (!cand.paused && cand.readyState > 1) { pv = cand; break; }
           }
           pv = pv || allVids[0] || null;
-          var anchor = pv ? (findPostContainerForMedia(pv) || pv) : null;
+          var media: Element | null = pv;
+          if (!media) {
+            var allImgs = document.querySelectorAll('img');
+            var bestArea = 0;
+            for (var ii = 0; ii < allImgs.length; ii++) {
+              var im = allImgs[ii];
+              if (!isPostImage(im)) continue;
+              var r = im.getBoundingClientRect();
+              var area = Math.max(0, r.width) * Math.max(0, r.height);
+              if (area > bestArea) {
+                bestArea = area;
+                media = im;
+              }
+            }
+          }
+          var anchor = media ? (findPostContainerForMedia(media) || media) : null;
           if (!anchor) return '';
           return extractFromReactFiber(anchor, id)
-            || extractSeedFromDom(anchor, pv, targetUrl || '', id)
+            || extractSeedFromDom(anchor, media, targetUrl || '', id)
             || '';
         } catch (_) {
           return '';
