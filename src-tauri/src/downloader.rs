@@ -199,7 +199,7 @@ fn emit_byte_progress(sink: &DownloadProgressSink, done: u64, speed_bps: f64) {
     );
 }
 
-pub(super) fn current_progress_sink() -> Option<DownloadProgressSink> {
+fn current_progress_sink() -> Option<DownloadProgressSink> {
     PROGRESS_SINK
         .lock()
         .unwrap_or_else(|e| e.into_inner())
