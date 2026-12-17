@@ -219,9 +219,7 @@ async fn sync_check_inner(app: &AppHandle, url: &str) -> Value {
     {
         Ok(text) => text,
         Err(BoundedReadError::TooLarge(msg)) => return json!({ "state": "error", "message": msg }),
-        Err(BoundedReadError::Transport(msg)) => {
-            return json!({ "state": "error", "message": msg })
-        }
+        Err(BoundedReadError::Transport(msg)) => return json!({ "state": "error", "message": msg }),
     };
     let manifest: Manifest = match serde_json::from_str(&body) {
         Ok(m) => m,
