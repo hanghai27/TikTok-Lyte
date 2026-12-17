@@ -476,19 +476,22 @@ fn pause_media_for_hidden(w: &WebviewWindow) {
     let _ = w.eval_with_callback(PAUSE_JS, move |_report| {
         diag!("[TikTok-Lyte] Watchdog pause report: {}", _report);
         #[cfg(windows)]
-        std::thread::spawn(move || {
-            // Let JS finish releasing detached/offscreen media buffers before suspending.
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            if is_window_hidden_in_tray(&w_sleep) {
-                set_page_sleep(&w_sleep, true);
-                let all_hidden = tiktok_app_windows(w_sleep.app_handle())
-                    .iter()
-                    .all(is_window_hidden_in_tray);
-                if all_hidden {
-                    webview_sleep::trim_process_tree_working_set();
+        {
+            let w_thread = w_sleep.clone();
+            std::thread::spawn(move || {
+                // Let JS finish releasing detached/offscreen media buffers before suspending.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                if is_window_hidden_in_tray(&w_thread) {
+                    set_page_sleep(&w_thread, true);
+                    let all_hidden = tiktok_app_windows(w_thread.app_handle())
+                        .iter()
+                        .all(is_window_hidden_in_tray);
+                    if all_hidden {
+                        webview_sleep::trim_process_tree_working_set();
+                    }
                 }
-            }
-        });
+            });
+        }
     });
     #[cfg(debug_assertions)]
     if !PAUSE_RECHECK_IN_FLIGHT.swap(true, Ordering::Relaxed) {
